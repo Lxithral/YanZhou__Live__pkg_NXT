@@ -1046,9 +1046,42 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const host = process.env.HOST || '127.0.0.1';
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT 必须为 1–65535 的整数。');
     await app.listen(port, host);
-    const lanAddress = primaryLanAddress();
+    // 只有真正监听非回环地址时才提示局域网入口，避免与「仅本机可访问」提示自相矛盾。
+    const exposedToLan = host !== '127.0.0.1' && host !== '::1' && host !== 'localhost';
+    const lanAddress = exposedToLan ? primaryLanAddress() : null;
     const lanBase = lanAddress ? `http://${lanAddress}:${port}` : null;
-    console.log(`\n烟洲直播包装服务已启动\n控制面板：http://localhost:${port}/control.html\n歌词控制台：http://localhost:${port}/lyrics.html\nOBS 浏览器来源：http://localhost:${port}/overlay.html\n设置文件：${path.join(ROOT, 'settings.json')}\n按 Ctrl+C 可保存设置并退出。\n${lanBase ? `局域网访问：${lanBase}/control.html（歌词：${lanBase}/lyrics.html）\n` : ''}${host === '127.0.0.1' ? '当前仅本机可访问；如需局域网访问，请用 start.cmd 启动或设置 HOST=0.0.0.0。\n' : ''}`);
+    const lines = [
+      '',
+      '烟洲直播包装服务已启动。',
+      exposedToLan
+        ? '本机是局域网内的 OBS 显示端，在 OBS 里按下表添加浏览器来源即可。'
+        : '当前为仅本机模式：包装输出和控制都在这台电脑上完成。',
+      '',
+      '【本机 OBS 浏览器来源】宽 1920 × 高 1080，自定义帧率 60：',
+      `  http://localhost:${port}/overlay.html`,
+      '',
+    ];
+    if (lanBase) {
+      lines.push(
+        '【控制电脑】在同一局域网的电脑或手机浏览器地址栏填入：',
+        `  控制面板：${lanBase}/control.html`,
+        `  歌词控制台：${lanBase}/lyrics.html`,
+        '',
+      );
+    } else if (exposedToLan) {
+      lines.push('【控制电脑】未检测到本机的局域网 IP，请检查网络连接后重启服务。', '');
+    } else {
+      lines.push(
+        '【本机控制】',
+        `  控制面板：http://localhost:${port}/control.html`,
+        `  歌词控制台：http://localhost:${port}/lyrics.html`,
+        '',
+        '需要局域网内的其他电脑控制时：双击 start.cmd（或设置 HOST=0.0.0.0）后重启。',
+        '',
+      );
+    }
+    lines.push(`设置文件：${path.join(ROOT, 'settings.json')}`, '按 Ctrl+C 可保存设置并退出。');
+    console.log(lines.join('\n'));
     let shuttingDown = false;
     const shutdown = async () => {
       if (shuttingDown) return;
