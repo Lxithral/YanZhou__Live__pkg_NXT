@@ -1,3 +1,10 @@
+# Launch script behind start.cmd. Installs a local Node.js runtime when needed,
+# then runs server/server.js in the foreground.
+# NOTE: keep this file ASCII-only. Windows PowerShell 5.1 reads BOM-less scripts
+# as ANSI, where multi-byte characters in comments can swallow the line that
+# follows them (this once silently disabled the LAN default below).
+param([switch]$Local)
+
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -62,10 +69,10 @@ try {
         & $npm ci --no-audit --no-fund
         if ($LASTEXITCODE -ne 0) { throw 'Application dependency installation failed. Check the network and run start.cmd again.' }
     }
-    # 默认监听所有网卡，方便同一局域网内的其他电脑打开控制面板；
-    # start.cmd local 会预设 HOST=127.0.0.1，只监听本机。
-    if (!$env:HOST) { $env:HOST = '0.0.0.0' }
-    & $node (Join-Path $root 'server\server.js')
+    # server.js listens on all interfaces by default so other LAN devices can
+    # control it; -Local (start.cmd local) passes --local to listen on 127.0.0.1.
+    if ($Local) { & $node (Join-Path $root 'server\server.js') '--local' }
+    else { & $node (Join-Path $root 'server\server.js') }
     exit $LASTEXITCODE
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)

@@ -1043,7 +1043,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     app = await createPackagingServer();
     const port = Number(process.env.PORT || 3000);
-    const host = process.env.HOST || '127.0.0.1';
+    // 直接默认监听所有网卡供局域网控制；--local（start.cmd local）只监听本机。
+    // HOST 环境变量仍可显式指定监听地址。
+    const host = process.argv.includes('--local') ? '127.0.0.1' : (process.env.HOST || '0.0.0.0');
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT 必须为 1–65535 的整数。');
     await app.listen(port, host);
     // 只有真正监听非回环地址时才提示局域网入口，避免与「仅本机可访问」提示自相矛盾。
@@ -1076,7 +1078,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         `  控制面板：http://localhost:${port}/control.html`,
         `  歌词控制台：http://localhost:${port}/lyrics.html`,
         '',
-        '需要局域网内的其他电脑控制时：双击 start.cmd（或设置 HOST=0.0.0.0）后重启。',
+        '需要局域网内的其他电脑控制时：双击 start.cmd 重新启动（不带 local 参数）。',
         '',
       );
     }
