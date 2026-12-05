@@ -1,13 +1,4 @@
 import { createModuleLayer } from '../core/module-layer.js';
-import './host-appearance.js';
-
-const HostAppearance = globalThis.HostAppearance;
-export const HOSTS_STYLES = [
-  { id: 'h', name: '烟洲新闻', hint: '蓝白新闻条' },
-  { id: 'g', name: '烟洲校色', hint: '绛红双线边框' },
-  { id: 'i', name: '烟洲印记', hint: '绛红边与淡校徽' },
-];
-export const DEFAULT_HOSTS_STYLE = 'h';
 const STYLE_ID = 'yanzhou-hosts-renderer-style';
 let ribbonSequence = 0;
 
@@ -33,16 +24,6 @@ function installStyles() {
   sheet.id = STYLE_ID;
   sheet.textContent = CSS;
   document.head.append(sheet);
-}
-
-export function hostsAppearance(slot) {
-  const appearance = HostAppearance.template(slot.style ?? 'h');
-  if (slot.customColors) {
-    appearance.tagColor = slot.accentColor.toLowerCase();
-    appearance.textColor = slot.textColor.toLowerCase();
-    appearance.customized = true;
-  }
-  return appearance;
 }
 
 export function createHostsRenderer(container) {
@@ -203,6 +184,3 @@ export function createHostsRenderer(container) {
     },
   };
 }
-
-/* 旧版四条字幕条（H/G/I 样式）渲染代码已停用，保留在 git 历史中；
-   public/js/render/host-appearance.js 与样式文件未删除，需要时可恢复。 */

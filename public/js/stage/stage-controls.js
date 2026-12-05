@@ -43,8 +43,10 @@ export function queueManagement(queue, command, limit = 30) {
   return queue;
 }
 export function hasVisibleHosts(hosts) {
-  return Boolean(hosts.visible && hosts.slots?.some((slot, index) =>
-    index < hosts.slotCount && !slot.hidden && hosts.people?.some(({ id }) => id === slot.personId)));
+  const index = Math.min(3, Math.max(0, Math.trunc(Number(hosts.activeSlot) || 0)));
+  const slot = hosts.slots?.[index];
+  return Boolean(hosts.visible && index < hosts.slotCount && slot && !slot.hidden &&
+    hosts.people?.some(({ id }) => id === slot.personId));
 }
 export function bindStageControls({ send, edit, toast }) {
   let settings;
@@ -56,6 +58,7 @@ export function bindStageControls({ send, edit, toast }) {
   let pendingMove;
   let undoMove;
   let pickerSlot = null;
+  let pendingHostSlot;
   const editors = new Map();
   const areas = {};
   for (const kind of ['hosts', 'program']) {
@@ -73,7 +76,6 @@ export function bindStageControls({ send, edit, toast }) {
     const status = node('div', '', 'stage-source');
     status.setAttribute('role', 'status');
     title.append(status);
-    const top = kind === 'hosts' ? node('div', undefined, 'stage-top') : null;
     const slots = node('div', undefined, 'stage-slots');
     const current = node('div', undefined, 'stage-current');
     const next = node('div', undefined, 'stage-next');
@@ -101,13 +103,7 @@ export function bindStageControls({ send, edit, toast }) {
       if (event.target !== hotkeys || event.isComposing || event.repeat || event.ctrlKey || event.altKey || event.metaKey || !ready) return;
       const module = settings.modules[kind];
       if (event.key === '0') edit(kind, { visible:!module.visible });
-      /* 单条显隐热键 1–4 已停用（画面只显示一位）：
-      else if (kind === 'hosts' && /^[1-4]$/u.test(event.key)) {
-        const index = Number(event.key) - 1;
-        if (index >= module.slotCount) return;
-        command(kind, { action:'slot', index, patch:{ hidden:!module.slots[index].hidden } });
-      }
-      */ else if (kind === 'program' && ['ArrowLeft','ArrowRight'].includes(event.key)) {
+      else if (kind === 'program' && ['ArrowLeft','ArrowRight'].includes(event.key)) {
         command(kind, { action:'navigate', direction:event.key === 'ArrowLeft' ? -1 : 1 });
       } else return;
       event.preventDefault();
@@ -115,10 +111,9 @@ export function bindStageControls({ send, edit, toast }) {
     const now = node('div', undefined, 'stage-now');
     now.append(current, next);
     area.append(title);
-    if (top) area.append(top);
     area.append(hotkeys, now, quickHead, quick, slots, library);
     grid.append(area);
-    areas[kind] = { area, badge, state, status, top, slots, current, next, quick, library, list, libraryCount };
+    areas[kind] = { area, badge, state, status, slots, current, next, quick, library, list, libraryCount };
   }
   sortable(areas.program.list);
   const sortTools = node('div', undefined, 'stage-sort-tools');
@@ -159,22 +154,6 @@ export function bindStageControls({ send, edit, toast }) {
     areas.hosts.slots.querySelector(`[data-focus-key="pick-person-${pickerSlot}"]`)?.focus({ preventScroll:true });
     pickerSlot = null;
   });
-  const hostPosition = node('div', undefined, 'stage-position');
-  hostPosition.append(node('strong', '字幕条位置'));
-  for (const [key, caption] of [['x','X 坐标（左边距）'],['bottom','Y 坐标（底边距）']]) {
-    const label = node('label', caption);
-    const input = node('input');
-    input.className = 'text-input';
-    input.type = 'number'; input.min = '0'; input.max = key === 'x' ? '1920' : '1080';
-    input.dataset.position = key;
-    input.setAttribute('aria-label', caption);
-    input.oninput = () => {
-      if (!ready || !Number.isFinite(input.valueAsNumber)) return;
-      const hosts = settings.modules.hosts;
-      edit('hosts', key === 'x' ? { x:input.valueAsNumber } : { y:1080 - 160 * hosts.scale - input.valueAsNumber });
-    };
-    label.append(input); hostPosition.append(label);
-  }
   let drag;
   const programOrder = () => settings?.modules.program.items?.map(({ id }) => id) ?? [];
   const sameOrder = (first, second) => first.length === second.length && first.every((id, i) => id === second[i]);
@@ -400,6 +379,22 @@ export function bindStageControls({ send, edit, toast }) {
     cell.dataset.recordId = item.id;
     return cell;
   }
+  function activateHostSlot(index) {
+    const hosts = settings.modules.hosts;
+    edit('hosts', { activeSlot:index, slotCount:Math.max(hosts.slotCount, index + 1) });
+  }
+  function selectHostSlot(index, personId) {
+    if (!ready || request) return false;
+    const hosts = settings.modules.hosts;
+    const slot = hosts.slots?.[index];
+    if (!slot || !hosts.people?.some(({ id }) => id === (personId ?? slot.personId))) return false;
+    if (slot.hidden || (personId !== undefined && personId !== slot.personId)) {
+      if (!command('hosts', { action:'slot', index, patch:{ hidden:false, ...(personId !== undefined && { personId }) } })) return false;
+      // 管理命令落盘后再改当前槽位与启用数量，避免旧快照覆盖同时发出的 patch。
+      pendingHostSlot = index;
+    } else activateHostSlot(index);
+    return true;
+  }
   function openPersonPicker(index) {
     if (!ready || request) return;
     pickerSlot = index;
@@ -412,7 +407,7 @@ export function bindStageControls({ send, edit, toast }) {
   function renderPersonPicker() {
     const { hosts } = settings.modules;
     if (pickerSlot === null) return;
-    if (pickerSlot >= hosts.slotCount) { personPicker.close(); return; }
+    if (!hosts.slots?.[pickerSlot]) { personPicker.close(); return; }
     const slot = hosts.slots[pickerSlot];
     const query = pickerSearch.value.trim().normalize('NFKC').toLowerCase();
     const results = hosts.people.filter(({ name, title }) =>
@@ -420,10 +415,7 @@ export function bindStageControls({ send, edit, toast }) {
     pickerStatus.textContent = results.length ? `找到 ${results.length} 位人物` : '没有匹配的人物';
     pickerResults.replaceChildren(...results.map((person) => {
       const option = button('', () => {
-        if (command('hosts', { action:'slot', index:pickerSlot, patch:{ personId:person.id } })) {
-          personPicker.close();
-          edit('hosts', { activeSlot: pickerSlot });
-        }
+        if (selectHostSlot(pickerSlot, person.id)) personPicker.close();
       }, `pick-result-${person.id}`, 'stage-person-option');
       option.setAttribute('aria-pressed', String(slot.personId === person.id));
       option.disabled = !ready || Boolean(request);
@@ -439,7 +431,7 @@ export function bindStageControls({ send, edit, toast }) {
       const person = people.find(({ id }) => id === slot.personId);
       const card = node('div', undefined, 'stage-slot');
       card.dataset.slot = index;
-      card.dataset.state = index === active && person && !slot.hidden ? (hosts.visible ? 'live' : 'cued') : 'hidden';
+      card.dataset.state = index === active && index < hosts.slotCount && person && !slot.hidden ? (hosts.visible ? 'live' : 'cued') : 'hidden';
       card.style.cursor = person ? 'pointer' : '';
       const name = node('div', undefined, 'stage-slot-person');
       name.textContent = person?.name ?? '未选择人物';
@@ -451,7 +443,7 @@ export function bindStageControls({ send, edit, toast }) {
       }, `pick-person-${index}`, 'stage-slot-picker');
       pick.setAttribute('aria-haspopup', 'dialog');
       pick.setAttribute('aria-label', `为第 ${index + 1} 个框选择人物`);
-      card.onclick = () => { if (person) edit('hosts', { activeSlot: index }); };
+      card.onclick = () => { if (person) selectHostSlot(index); };
       card.append(name, meta, pick);
       return card;
     }));
@@ -602,19 +594,6 @@ export function bindStageControls({ send, edit, toast }) {
         areas[kind].state.classList.toggle('is-live', on);
         areas[kind].area.dataset.live = String(on);
       }
-      areas.hosts.top.replaceChildren();
-      /* 「显示数量 1–4 位」已去掉：固定四个框，一次只上屏一位。
-      const count = node('div', undefined, 'stage-count');
-      count.append(node('span', '显示数量'));
-      const numbers = node('div', undefined, 'stage-count-buttons');
-      for (let n = 1; n <= 4; n++) {
-        const b = button(`${n} 位`, () => edit('hosts', { slotCount:n }), `count-${n}`);
-        b.setAttribute('aria-pressed', String(hosts.slotCount === n)); numbers.append(b);
-      }
-      count.append(numbers);
-      areas.hosts.top.append(count,hostPosition);
-      */
-      /* 字幕条位置（X/Y）已去掉，位置在预览里拖动或在下方位置段调整。 */
       renderHostSlots(hosts);
       if (personPicker.open) renderPersonPicker();
       const index = items.findIndex((p) => p.id === program.selectedId);
@@ -642,9 +621,6 @@ export function bindStageControls({ send, edit, toast }) {
       pendingFocus = undefined;
       if (refocus) document.querySelector(`[data-focus-key="${CSS.escape(refocus)}"]`)?.focus({ preventScroll:true });
     }
-    for (const input of hostPosition.querySelectorAll('input')) {
-      if (document.activeElement !== input) input.value = Math.round(input.dataset.position === 'x' ? hosts.x : 1080 - 160 * hosts.scale - hosts.y);
-    }
     refreshEnabled();
   }
   return {
@@ -652,6 +628,7 @@ export function bindStageControls({ send, edit, toast }) {
     navigateProgram: () => command('program',{ action:'navigate', direction:1 }),
     disconnected() {
       followUps = [];
+      pendingHostSlot = undefined;
       if (pendingMove) last = undefined;
       pendingMove = undefined; undoMove = undefined; sortingEnabled = false;
       cancelDrag();
@@ -670,6 +647,11 @@ export function bindStageControls({ send, edit, toast }) {
         undoMove = !pendingMove.undo && sameOrder(pendingMove.after, programOrder()) ? pendingMove : undefined;
       } else if (savingKind) {
         editors.delete(savingKind); renderLibraries(savingKind);
+      }
+      if (pendingHostSlot !== undefined) {
+        const index = pendingHostSlot;
+        pendingHostSlot = undefined;
+        if (message.type !== 'error' && ready) activateHostSlot(index);
       }
       savingKind = null; pendingMove = undefined;
       const next = followUps.shift();

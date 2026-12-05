@@ -91,8 +91,6 @@ const MODULES = {
     name: '人物信息条',
     create: createHostsRenderer,
     fields: [
-      { key: 'label', id: 'hostsLabel', kind: 'text' },
-      { key: 'slotCount', id: 'hostsSlotCount', numberId: 'hostsSlotCountNumber', kind: 'raw' },
       { key: 'scale', id: 'hostsScale', numberId: 'hostsScaleNumber', kind: 'percent' },
       { key: 'opacity', id: 'hostsOpacity', numberId: 'hostsOpacityNumber', kind: 'opacity' },
     ],
@@ -472,12 +470,6 @@ function renderControls() {
       if (field.kind === 'color') {
         $(field.id).style.background = module[field.key];
         setInput(field.hexId, module[field.key].toUpperCase());
-        if (field.enabledBy) {
-          const enabled = Boolean(module[field.enabledBy]);
-          $(field.id).disabled = !enabled;
-          $(field.hexId).disabled = !enabled;
-          $(field.id).closest('.field').classList.toggle('is-disabled', !enabled);
-        }
       } else if (field.kind === 'boolean') {
         $(field.id).checked = Boolean(module[field.key]);
       } else if (field.kind === 'select') {
@@ -486,15 +478,7 @@ function renderControls() {
         const percent = Math.round(module[field.key] * 100);
         updateRange(field.id, percent);
         setInput(field.numberId, percent);
-      } else if (field.kind === 'choice') {
-        const value = module[field.key] ?? field.fallback;
-        for (const button of $(field.id).querySelectorAll('button')) {
-          const checked = button.dataset.value === value;
-          button.setAttribute('aria-checked', String(checked));
-          button.tabIndex = checked ? 0 : -1;
-        }
-        if (field.hintId) $(field.hintId).textContent = field.options.find(({ id }) => id === value)?.hint ?? '';
-      } else if (field.kind === 'opacity' || field.kind === 'weight' || field.kind === 'raw') {
+      } else if (field.kind === 'opacity' || field.kind === 'weight') {
         updateRange(field.id, module[field.key]);
         setInput(field.numberId, module[field.key]);
       } else {
@@ -593,30 +577,7 @@ function rebuildFocus() {
   fitFocus();
 }
 
-function renderHostPicker() {
-  const pick = $('hostsActivePick');
-  if (!pick) return;
-  const hosts = settings.modules.hosts;
-  const people = hosts.people ?? [];
-  const active = Number.isInteger(hosts.activeSlot) ? hosts.activeSlot : 0;
-  pick.replaceChildren(...(hosts.slots ?? []).slice(0, Math.max(1, hosts.slotCount)).map((slot, index) => {
-    const person = people.find(({ id }) => id === slot.personId);
-    const item = document.createElement('button');
-    item.type = 'button';
-    item.className = 'host-pick-item';
-    item.setAttribute('aria-pressed', String(index === active));
-    item.disabled = !ready || !person;
-    const name = document.createElement('strong');
-    name.textContent = person?.name ?? '未选人';
-    const title = document.createElement('small');
-    title.textContent = person?.title ?? '';
-    item.append(name, title);
-    item.onclick = () => edit('hosts', { activeSlot: index });
-    return item;
-  }));
-}
 function render() {
-  renderHostPicker();
   stageControls.render(settings, ready);
   renderTicketControl();
   speechAsr.update(sharedAsr, ready);
@@ -1098,47 +1059,6 @@ function bindAnimationFields(moduleId, animation) {
   }
 }
 
-function bindChoiceField(moduleId, field) {
-  const group = $(field.id);
-  const buttons = field.options.map(({ id, name, hint }) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.setAttribute('role', 'radio');
-    button.dataset.value = id;
-    button.title = hint;
-    // 缩略图直接用原项目的 presetPreview 渲染真实样式，再按按钮尺寸缩放。
-    button.innerHTML = '<span class="style-thumb" aria-hidden="true"></span><span class="style-name"></span>';
-    const HostAppearance = globalThis.HostAppearance;
-    button.querySelector('.style-thumb').append(HostAppearance.presetPreview({ title: '主持人', names: '张三、李四', appearance: HostAppearance.template(id) }));
-    button.querySelector('.style-name').textContent = name;
-    button.addEventListener('click', () => {
-      edit(moduleId, { [field.key]: id });
-      flush();
-    });
-    return button;
-  });
-  group.replaceChildren(...buttons);
-  const fitThumbs = () => {
-    for (const thumb of group.querySelectorAll('.style-thumb')) {
-      const visual = thumb.querySelector('.host-visual');
-      if (!visual || !visual.offsetWidth || !thumb.clientWidth) continue;
-      const scale = Math.min((thumb.clientWidth - 12) / visual.offsetWidth, (thumb.clientHeight - 8) / visual.offsetHeight);
-      visual.style.transform = `translate(-50%, -50%) scale(${scale})`;
-    }
-  };
-  new ResizeObserver(fitThumbs).observe(group);
-  document.fonts?.ready.then(fitThumbs);
-  group.addEventListener('keydown', (event) => {
-    const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    const index = buttons.indexOf(document.activeElement);
-    const target = buttons[(Math.max(0, index) + step + buttons.length) % buttons.length];
-    target.focus();
-    target.click();
-  });
-}
-
 function bindFields() {
   for (const moduleId of MODULE_ORDER) {
     const meta = MODULES[moduleId];
@@ -1152,11 +1072,9 @@ function bindFields() {
         $(field.id).addEventListener('change', (event) => edit(moduleId, { [field.key]: event.target.checked }));
       } else if (field.kind === 'color') {
         bindColorField(moduleId, field);
-      } else if (field.kind === 'choice') {
-        bindChoiceField(moduleId, field);
       } else if (field.kind === 'percent') {
         bindRangeField(moduleId, field, 100);
-      } else if (field.kind === 'opacity' || field.kind === 'weight' || field.kind === 'raw') {
+      } else if (field.kind === 'opacity' || field.kind === 'weight') {
         bindRangeField(moduleId, field, 1);
       }
     }

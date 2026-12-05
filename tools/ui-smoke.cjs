@@ -1,192 +1,108 @@
-const { spawn } = require('node:child_process');
-const fs = require('node:fs');
+const assert = require('node:assert/strict');
 const path = require('node:path');
-const WebSocket = require('ws');
+const { runBrowserTask, waitFor } = require('./browser-fixture.cjs');
 
-const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-const PORT = 9224;
-const BASE = 'http://127.0.0.1:3000';
-const PROFILE = path.join(__dirname, '.tmp', 'chrome-ui');
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-async function json(url, options) {
-  const res = await fetch(url, options);
-  if (!res.ok) throw new Error(`${url} -> ${res.status}`);
-  return res.json();
-}
-
-async function waitDevtools() {
-  for (let i = 0; i < 80; i += 1) {
-    try {
-      const v = await json(`http://127.0.0.1:${PORT}/json/version`);
-      if (v.webSocketDebuggerUrl) return v;
-    } catch {}
-    await sleep(150);
-  }
-  throw new Error('devtools did not start');
-}
-
-function connect(wsUrl) {
-  const socket = new WebSocket(wsUrl);
-  const pending = new Map();
-  const listeners = new Map();
-  let id = 1;
-  const errors = [];
-  socket.on('message', (raw) => {
-    const msg = JSON.parse(String(raw));
-    if (msg.id) {
-      const p = pending.get(msg.id);
-      if (!p) return;
-      pending.delete(msg.id);
-      msg.error ? p.reject(new Error(msg.error.message)) : p.resolve(msg.result);
-      return;
-    }
-    if (msg.method === 'Runtime.exceptionThrown') errors.push(`exception: ${msg.params.exceptionDetails.text}`);
-    if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') errors.push(`log: ${msg.params.entry.text}`);
-    if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
-      errors.push(`console: ${msg.params.args.map((a) => a.value ?? a.description).join(' ')}`);
-    }
-    const set = listeners.get(msg.method);
-    if (set) for (const fn of set) fn(msg.params);
-  });
-  const ready = new Promise((res, rej) => { socket.once('open', res); socket.once('error', rej); });
-  return {
-    ready,
-    errors,
-    send(method, params = {}) {
-      const mid = id++;
-      return new Promise((resolve, reject) => {
-        pending.set(mid, { resolve, reject });
-        socket.send(JSON.stringify({ id: mid, method, params }));
-      });
-    },
-    close() { socket.close(); },
-  };
-}
-
-async function evaluate(client, expression) {
-  const { result, exceptionDetails } = await client.send('Runtime.evaluate', {
-    expression, returnByValue: true, awaitPromise: true, userGesture: true,
-  });
-  if (exceptionDetails) throw new Error(`page error: ${exceptionDetails.text} ${exceptionDetails.exception?.description || ''}`);
-  return result.value;
-}
-
-const failures = [];
-function check(name, condition, detail) {
-  if (condition) console.log(`PASS ${name}`);
-  else { failures.push(name); console.log(`FAIL ${name}${detail ? ` -> ${JSON.stringify(detail)}` : ''}`); }
-}
-
-async function patchModule(module, values) {
-  const socket = new WebSocket('ws://127.0.0.1:3000/ws', { headers: { Origin: BASE } });
-  await new Promise((res, rej) => { socket.once('open', res); socket.once('error', rej); });
-  const ack = new Promise((res) => {
-    socket.on('message', (raw) => {
-      const msg = JSON.parse(String(raw));
-      if (msg.type === 'saved') res(true);
-      if (msg.type === 'error') res(false);
-    });
-  });
-  socket.send(JSON.stringify({ type: 'patch', id: `smoke-${Date.now()}`, patch: { modules: { [module]: values } } }));
-  const ok = await ack;
-  socket.close();
-  return ok;
-}
-
-async function main() {
-  const initial = await json(`${BASE}/api/state`);
-  const initialModules = JSON.parse(JSON.stringify(initial.settings.modules));
-  fs.mkdirSync(path.dirname(PROFILE), { recursive: true });
-  fs.rmSync(PROFILE, { recursive: true, force: true });
-  fs.mkdirSync(PROFILE, { recursive: true });
-  const chrome = spawn(CHROME, [
-    '--headless=new', '--disable-gpu', '--hide-scrollbars',
-    `--remote-debugging-port=${PORT}`, `--user-data-dir=${PROFILE}`,
-    '--no-first-run', '--no-default-browser-check', '--force-device-scale-factor=1', 'about:blank',
-  ], { stdio: 'ignore' });
-
-  let client;
-  try {
-    await waitDevtools();
-    const target = await json(`http://127.0.0.1:${PORT}/json/new?${encodeURIComponent(`${BASE}/control.html`)}`, { method: 'PUT' });
-    client = connect(target.webSocketDebuggerUrl);
-    await client.ready;
-    await client.send('Page.enable');
-    await client.send('Runtime.enable');
-    await client.send('Log.enable');
-    await client.send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
-    await sleep(2200);
-
-    check('three module buttons', await evaluate(client, `document.querySelectorAll('[data-module-button]').length`) === 3);
-    check('connected status', /已连接/.test(await evaluate(client, `document.getElementById('connectionStatus').textContent`)));
-    check('only logo panel visible', await evaluate(client, `[...document.querySelectorAll('[data-module-panel]')].filter(p=>!p.hidden).map(p=>p.dataset.modulePanel).join(',')`) === 'logo');
-
-    await evaluate(client, `document.querySelector('[data-module-button="hosts"]').click()`);
-    await sleep(260);
-    check('switch to hosts', await evaluate(client, `document.getElementById('propertiesTitle').textContent.trim()`) === '主持字幕设置');
-    check('hosts panel shown', await evaluate(client, `![...document.querySelectorAll('[data-module-panel]')].find(p=>p.dataset.modulePanel==='hosts').hidden`));
-    check('visibility toggle label follows', /主持字幕/.test(await evaluate(client, `document.getElementById('visibilityTitle').textContent`)));
-
-    await evaluate(client, `(() => { const el = document.getElementById('hostsNames'); el.value = '测试甲\\n测试乙'; el.dispatchEvent(new Event('input', { bubbles: true })); return el.value; })()`);
-    await sleep(500);
-    let state = await json(`${BASE}/api/state`);
-    check('hosts names reach server', state.settings.modules.hosts.names === '测试甲\n测试乙', state.settings.modules.hosts.names);
-
-    await evaluate(client, `(() => { const el = document.getElementById('hostsEnter'); el.value = 'slide-right'; el.dispatchEvent(new Event('change', { bubbles: true })); return el.value; })()`);
-    await sleep(400);
-    state = await json(`${BASE}/api/state`);
-    check('hosts enter animation saved', state.settings.modules.hosts.animation.enter === 'slide-right', state.settings.modules.hosts.animation.enter);
-
-    // 快捷定位右下（hosts 面板）
-    await evaluate(client, `document.querySelector('[data-module-panel="hosts"] [data-position="bottom-right"]').click()`);
-    await sleep(420);
-    state = await json(`${BASE}/api/state`);
-    check('preset moves hosts to bottom-right', state.settings.modules.hosts.x > 1000 && state.settings.modules.hosts.y > 800, { x: state.settings.modules.hosts.x, y: state.settings.modules.hosts.y });
-
-    // 回到 logo 面板并拖动预览里的挂角
-    await evaluate(client, `document.querySelector('[data-module-button="logo"]').click()`);
-    await sleep(300);
-    const before = (await json(`${BASE}/api/state`)).settings.modules.logo;
-    const box = await evaluate(client, `(() => { const el = document.querySelector('.preview-canvas .module-layer'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-    check('logo layer measurable in preview', !!box, box);
-    if (box) {
-      await client.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1, buttons: 1 });
-      await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x + 40, y: box.y + 30, button: 'left', buttons: 1 });
-      await sleep(60);
-      await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x + 40, y: box.y + 30, button: 'left', buttons: 0 });
-      await sleep(500);
-      const after = (await json(`${BASE}/api/state`)).settings.modules.logo;
-      check('dragging preview moves the module', after.x !== before.x || after.y !== before.y, { before: [before.x, before.y], after: [after.x, after.y] });
-    }
-
-    // 显示开关
-    const beforeVisible = (await json(`${BASE}/api/state`)).settings.modules.logo.visible;
-    await evaluate(client, `document.getElementById('moduleVisible').click()`);
-    await sleep(420);
-    check('visibility toggle reaches server', (await json(`${BASE}/api/state`)).settings.modules.logo.visible === !beforeVisible);
-
-    // 预览里的退出动画（隐藏 -> 显示）
-    await evaluate(client, `document.getElementById('moduleVisible').click()`);
-    await sleep(500);
-
-    check('no console errors', client.errors.length === 0, client.errors.slice(0, 4));
-    const shot = await client.send('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(__dirname, '.tmp', 'ui-final.png'), Buffer.from(shot.data, 'base64'));
-  } finally {
-    if (client) client.close();
-    chrome.kill();
+runBrowserTask('ui-smoke', async ({ page, state, patch, command, modules, output }) => {
+  let checks = 0;
+  const check = (name, value) => { assert.ok(value, name); checks += 1; console.log(`PASS ${name}`); };
+  const saved = (predicate, label) => waitFor(async () => { const current = await state(); return predicate(current) && current; }, label);
+  const control = await page('control.html');
+  const overlay = await page('overlay.html', { transparent: true });
+  check('seven module tabs', await control.evaluate(`document.querySelectorAll('[data-module-button]').length === 7`));
+  for (const id of modules) {
+    await control.click(`[data-module-button="${id}"]`);
+    check(`${id} tab opens its settings`, await control.evaluate(`[...document.querySelectorAll('[data-module-panel]')].filter(p => !p.hidden).map(p => p.dataset.modulePanel).join(',') === ${JSON.stringify(id)}`));
   }
 
-  // 还原初始设置
-  for (const [module, values] of Object.entries(initialModules)) {
-    await patchModule(module, values);
-  }
-  const restored = (await json(`${BASE}/api/state`)).settings.modules;
-  check('settings restored', JSON.stringify(restored) === JSON.stringify(initialModules));
+  await control.click('[data-module-button="logo"]');
+  await control.fill('#logoTitle', '烟洲校园艺术节');
+  await saved((value) => value.settings.modules.logo.title === '烟洲校园艺术节' && value.savedRevision === value.revision, 'logo title saved');
+  await overlay.wait(`document.getElementById('overlay-canvas').textContent.includes('烟洲校园艺术节')`, 'logo reaches output');
+  check('logo edit reaches disk and output', true);
+  await control.fill('#logoVariant', 'rhythm', 'change');
+  await saved((value) => value.settings.modules.logo.variant === 'rhythm', 'rhythm logo');
+  await control.fill('#logoVariant', 'school', 'change');
+  await saved((value) => value.settings.modules.logo.variant === 'school', 'school logo');
+  check('both logo variants can be selected', true);
 
-  console.log(failures.length ? `\n${failures.length} check(s) failed: ${failures.join(', ')}` : '\nAll UI checks passed');
-  process.exitCode = failures.length ? 1 : 0;
-}
+  await control.click('[data-module-button="hosts"]');
+  await control.fill('#hostsEnter', 'slide-right', 'change');
+  await saved((value) => value.settings.modules.hosts.animation.enter === 'slide-right', 'hosts animation');
+  check('current animation controls save', true);
+  await patch('hosts', { slotCount: 2, activeSlot: 0 });
+  await command('hosts:manage', { action: 'slot', index: 3, patch: { hidden: true } });
+  await control.wait(`document.querySelector('.stage-slot[data-slot="0"]')?.dataset.state === 'live'`, 'initial host slot');
+  await control.click('.stage-slot[data-slot="3"]');
+  await saved((value) => {
+    const hosts = value.settings.modules.hosts;
+    return hosts.activeSlot === 3 && hosts.slotCount === 4 && !hosts.slots[3].hidden;
+  }, 'fourth host enabled and selected');
+  await overlay.wait(`document.querySelector('.solo-name-text')?.textContent === '许清和'`, 'selected host output');
+  check('selecting a previously disabled host slot produces output', true);
+  await control.click('.stage-slot[data-slot="1"]');
+  await overlay.wait(`document.querySelector('.solo-name-text')?.textContent === '陈星河'`, 'second host output');
+  check('host switch reaches output', true);
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+  await control.click('[data-module-button="program"]');
+  await control.click('.stage-quick-cell[data-record-id="demo-program-3"]');
+  await saved((value) => value.settings.modules.program.selectedId === 'demo-program-3', 'program switch');
+  check('program quick switch saves the selected record', true);
+  await control.click('#programAutoHideAfterTear');
+  await saved((value) => value.settings.modules.program.autoHideAfterTear, 'ticket auto hide');
+  await control.click('#programTear');
+  await saved((value) => value.stage.ticket.tornAt !== null, 'ticket torn');
+  await saved((value) => !value.settings.modules.program.visible, 'ticket automatically hides');
+  check('tearing the ticket automatically hides the program', true);
+  await control.click('#moduleVisible');
+  await saved((value) => value.settings.modules.program.visible, 'program restored');
+
+  await control.click('[data-module-button="countdown"]');
+  await control.fill('#countdownLabel', '距离演出');
+  await saved((value) => value.settings.modules.countdown.label === '距离演出', 'countdown label');
+  await overlay.wait(`document.querySelector('.countdown-label')?.textContent === '距离演出' && document.querySelector('[data-part="seconds"]')?.textContent !== '--'`, 'countdown output');
+  check('countdown label and timer render', true);
+
+  const lyrics = await page('lyrics.html');
+  check('lyrics desk loads the fixture library', await lyrics.evaluate(`document.getElementById('current-song').textContent === '青春的回响' && document.querySelectorAll('#timeline-list > li').length === 8`));
+  const before = (await state()).settings.modules.lyrics.manual.current;
+  await lyrics.click('#next');
+  await saved((value) => value.settings.modules.lyrics.manual.current !== before, 'manual next line');
+  await overlay.wait(`document.querySelector('.lyrics-main')?.textContent.includes('在烟洲遇见每一束光')`, 'manual lyric output');
+  check('manual lyric advance reaches output', true);
+
+  await lyrics.click('#open-import');
+  await lyrics.fill('#lrc-input', '[00:00.00]新的舞台\n[00:06.00]新的回响');
+  await lyrics.click('#parse');
+  await lyrics.fill('#song-title', '界面检查导入曲');
+  await lyrics.wait(`!document.getElementById('load').disabled`, 'parsed import ready');
+  await lyrics.click('#load');
+  await lyrics.wait(`!document.getElementById('import-dialog').open && document.getElementById('current-song').textContent === '界面检查导入曲'`, 'import saved and loaded');
+  check('LRC import saves to the temporary library and loads', true);
+  await lyrics.click('#manual-list .lyric-row');
+  await lyrics.click('[data-push="manual"]');
+  await overlay.wait(`document.querySelector('.lyrics-main')?.textContent.includes('新的舞台')`, 'imported lyric output');
+  check('imported lyrics can be pushed', true);
+
+  await control.click('[data-module-button="logo"]');
+  const position = (await state()).settings.modules.logo;
+  await control.evaluate(`document.getElementById('previewStage').focus()`);
+  await control.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+  await control.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+  await saved((value) => value.settings.modules.logo.x === position.x + 1, 'preview keyboard nudge');
+  check('preview arrow key moves the selected module by one pixel', true);
+  const visible = (await state()).settings.modules.logo.visible;
+  await control.click('#moduleVisible');
+  await saved((value) => value.settings.modules.logo.visible !== visible, 'module hidden');
+  await control.click('#moduleVisible');
+  await saved((value) => value.settings.modules.logo.visible === visible, 'module shown');
+  check('visibility toggle saves both states', true);
+  await control.screenshot(path.join(output, 'ui-final.png'));
+
+  const beforeClear = (await state()).settings.modules;
+  await control.click('#emergencyClear');
+  await saved((value) => ['hosts', 'program', 'lyrics', 'speech'].every((id) => !value.settings.modules[id].visible), 'emergency clear');
+  const cleared = (await state()).settings.modules;
+  check('emergency clear removes temporary modules and preserves corner marks', ['logo', 'eventMark', 'countdown'].every((id) => cleared[id].visible === beforeClear[id].visible));
+  check('browser pages have no runtime or resource errors', [control, overlay, lyrics].every((client) => !client.errors.length));
+  console.log(`All ${checks} UI checks passed. Diagnostic screenshot: tools/.tmp/ui-final.png`);
+}).catch((error) => { console.error(error); process.exitCode = 1; });

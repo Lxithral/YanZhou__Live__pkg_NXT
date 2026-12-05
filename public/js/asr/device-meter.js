@@ -159,7 +159,8 @@ export function createDeviceMeter({ select, list, constraints = {}, media = navi
     starting = true;
     try {
       if (!window.isSecureContext) {
-        setProblem('麦克风需通过本机地址使用：localhost:3000 或 127.0.0.1:3000。');
+        const port = location.port ? `:${location.port}` : '';
+        setProblem(`麦克风需通过本机地址使用：http://localhost${port} 或 http://127.0.0.1${port}。`);
         return;
       }
       if (!media) {

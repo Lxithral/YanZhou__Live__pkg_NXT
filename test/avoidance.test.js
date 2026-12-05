@@ -1,6 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveAvoidance, AVOID_GAP } from '../public/js/stage/stage-avoidance.js';
+import { hasVisibleHosts } from '../public/js/stage/stage-controls.js';
+
+test('host visibility follows the active slot rather than other assigned slots', () => {
+  const hosts = {
+    visible:true, slotCount:2, activeSlot:0,
+    people:[{ id:'first' }, { id:'second' }],
+    slots:[
+      { personId:'first', hidden:false }, { personId:'second', hidden:false },
+      { personId:'first', hidden:true }, { personId:'second', hidden:false },
+    ],
+  };
+  assert.equal(hasVisibleHosts(hosts), true);
+  assert.equal(hasVisibleHosts({ ...hosts, visible:false }), false);
+  assert.equal(hasVisibleHosts({ ...hosts, activeSlot:2, slotCount:4 }), false, 'hidden current slot stays hidden');
+  assert.equal(hasVisibleHosts({ ...hosts, activeSlot:3 }), false, 'current slot outside the enabled range stays hidden');
+  assert.equal(hasVisibleHosts({ ...hosts, activeSlot:3, slotCount:4 }), true);
+  assert.equal(hasVisibleHosts({ ...hosts, slots:[{ personId:null, hidden:false }, ...hosts.slots.slice(1)] }), false, 'another assigned slot must not make an empty current slot appear live');
+  assert.equal(hasVisibleHosts({ ...hosts, people:[{ id:'second' }] }), false, 'a deleted current person is not visible');
+  const { activeSlot, ...legacy } = hosts;
+  assert.equal(hasVisibleHosts(legacy), true, 'legacy configurations default to the first slot');
+});
 
 const origin = { dx: 0, dy: 0 };
 const rect = (x, y, w, h) => ({ x, y, w, h });

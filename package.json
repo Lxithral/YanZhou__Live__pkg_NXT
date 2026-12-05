@@ -6,7 +6,13 @@
   "description": "Local HTML broadcast graphics and live control panel",
   "scripts": {
     "start": "node server/server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "check:ui": "node tools/ui-smoke.cjs",
+    "check:layout": "node tools/layout-check.cjs",
+    "screenshots": "node tools/screenshots.cjs"
+  },
+  "engines": {
+    "node": ">=22"
   },
   "dependencies": {
     "opencc-js": "1.4.2",
