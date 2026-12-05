@@ -1,54 +1,104 @@
 <div align="center">
 
-<img src="assets/A12.png" alt="烟洲校徽" width="72" height="72">
+<img src="assets/A12.png" alt="烟洲校徽" width="80" height="80">
 
 # 烟洲直播包装
 
 [![GitHub Stars](https://img.shields.io/github/stars/Lxithral/YanZhou__Live__pkg_NXT?style=flat-square&logo=github&label=Stars&color=C4A66A)](https://github.com/Lxithral/YanZhou__Live__pkg_NXT/stargazers) [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
 
-校园活动的 OBS 直播包装：浏览器播控，透明实时输出。
+**校园活动的 OBS 直播包装：浏览器播控，透明实时输出。**
 
-[快速开始](#quick-start) · [使用指南](docs/usage.md) · [歌词台预览](docs/screenshots/lyrics-desk.png)
+[![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org/) [![JavaScript ES Modules](https://img.shields.io/badge/JavaScript-ES_Modules-F7DF1E?style=flat-square&logo=javascript&logoColor=black)](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Modules) [![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=flat-square&logo=html5&logoColor=white)](https://developer.mozilla.org/en-US/docs/Web/HTML) [![CSS](https://img.shields.io/badge/CSS-663399?style=flat-square&logo=css&logoColor=white)](https://developer.mozilla.org/en-US/docs/Web/CSS) [![WebSocket](https://img.shields.io/badge/WebSocket-Realtime-4D6BFE?style=flat-square)](https://developer.mozilla.org/en-US/docs/Web/API/WebSocket) [![OBS 1920×1080](https://img.shields.io/badge/OBS-1920%C3%971080-302E31?style=flat-square&logo=obsstudio&logoColor=white)](https://obsproject.com/)
+
+[功能模块](#features) · [快速开始](#quick-start) · [现场播控](#live-control) · [使用指南](docs/usage.md) · [开发检查](#development)
 
 </div>
 
 ![主控台](docs/screenshots/control-panel.png)
 
-支持 **Logo、人物信息条、节目单、歌词、语音字幕、活动角标、倒计时**，可调整位置、大小与动画，自动避让并同步至 OBS。
+面向艺术节、歌唱比赛和校园晚会，将人物、节目、歌词与活动标识集中到一个控制台。主控台、歌词台和 OBS 输出共享状态，支持实时预览、自动保存，以及多页面同步控制。
+
+<a id="features"></a>
+
+## 功能模块
+
+| 模块 | 主要功能 |
+| --- | --- |
+| **Logo** | 校徽标题与节拍线挂角两种样式；校徽样式可调整文字、字重与颜色。 |
+| **人物信息条** | 红金飘带、校徽与楷体姓名；四个人物槽位快速切换，当前只显示一位，附带金色粒子效果。 |
+| **节目单** | 演出票根样式，管理节目资料与播放顺序；长内容自动滚动，支持撕票动画和撕票后隐藏。 |
+| **歌词** | LRC 导入、双语歌词、时间轴与手动推送；曲库保存、播放顺序和语音时间轴纠偏。 |
+| **语音字幕** | 选择麦克风或浏览器标签页音源，通过百炼实时识别生成主持人字幕。 |
+| **活动角标** | 独立显示活动标识，可调整位置、大小、透明度与出入场动画。 |
+| **倒计时** | 设置活动标签和目标时间，以分钟、秒显示剩余时间，到点归零。 |
+
+模块支持显隐、定位、缩放和出入场动画。自动避让会根据实际内容调整显示位置，优先保护歌词与语音字幕；预览背景和选择框不会进入 OBS 输出。
+
+<details>
+<summary><strong>展开歌词台预览</strong> · 时间轴、手动推送与语音纠偏</summary>
+
+![歌词台](docs/screenshots/lyrics-desk.png)
+
+</details>
+
+[查看 OBS 透明输出示例 →](docs/screenshots/overlay-modules.png)
 
 <a id="quick-start"></a>
 
 ## 快速开始
 
-Windows 双击 [start.cmd](start.cmd)，保留启动窗口；或在 **Node.js 22+** 环境中运行：
+**1 · 启动服务**
+
+Windows 双击 [start.cmd](start.cmd)，保留启动窗口。也可在 **Node.js 22+** 环境中运行：
 
 ```sh
 npm ci
 npm start
 ```
 
-| 页面 | 地址 |
-| --- | --- |
-| 主控台 | `http://localhost:3000/control.html` |
-| 歌词台 | `http://localhost:3000/lyrics.html` |
-| OBS 输出 | `http://localhost:3000/overlay.html` |
+**2 · 打开播控页面**
 
-OBS 添加「浏览器」来源，使用输出页地址，设置 **1920 × 1080、60 fps**，关闭「不可见时关闭来源」和「场景激活时刷新浏览器」。
+| 页面 | 本机地址 | 用途 |
+| --- | --- | --- |
+| 主控台 | `http://localhost:3000/control.html` | 调整包装、管理人物与节目、实时预览。 |
+| 歌词台 | `http://localhost:3000/lyrics.html` | 导入歌曲、控制时间轴、手动推送与纠偏。 |
+| OBS 输出 | `http://localhost:3000/overlay.html` | 透明浏览器来源，叠加到直播画面。 |
 
-默认允许局域网控制，无登录鉴权，请在可信网络使用；仅本机使用可运行 `start.cmd local`。常规包装和歌词可离线工作，语音识别需要百炼 API Key 与网络，音频采集请在本机 `localhost` 页面操作。
+**3 · 接入 OBS**
 
-操作、热键、识别配置与备份说明见 [使用指南](docs/usage.md)。
+添加「浏览器」来源，填入输出页地址，设置 **1920 × 1080、60 fps**，关闭「不可见时关闭来源」和「场景激活时刷新浏览器」。控制台与 OBS 使用相同的渲染逻辑，刷新或重连后会重新取得最新状态。
 
-## 开发
+默认允许局域网控制，无登录鉴权，请在可信网络使用。仅本机使用可运行 `start.cmd local`；局域网设备将地址中的 `localhost` 换成直播机 IP 即可控制。
+
+<a id="live-control"></a>
+
+## 现场播控
+
+- **人物与节目**：提前录入资料，点击人物卡片切换当前主持人，通过节目网格或左右按钮换节目；节目顺序支持拖动调整。
+- **歌词推送**：导入 LRC 并保存到曲库，选择时间轴或手动作为输出源。时间轴支持进度跳转与微调，手动模式支持逐句和定时切句。
+- **画面调整**：在预览中拖动模块，使用坐标或四角定位微调；方向键可移动 1 px，按住 `Shift` 移动 10 px。热键按焦点区域生效。
+- **紧急清屏**：一键隐藏人物、节目、歌词和语音字幕，保留 Logo、活动角标与倒计时。
+
+常规包装与歌词可以离线工作。**语音字幕和歌词纠偏需要百炼 API Key 与网络**，两者共用一路采集；在直播机的 `localhost` 页面配置和采集音频，远程普通 HTTP 页面只用于播控。
+
+操作步骤、全部热键、识别配置和现场限制见 [使用指南](docs/usage.md)。
+
+<a id="development"></a>
+
+## 技术与开发
+
+前端使用原生 **HTML、CSS、JavaScript ES Modules**，无需构建即可加载；服务端由 **Node.js HTTP + WebSocket** 提供页面与状态同步。人物和节目保存在 [settings.json](settings.json)，歌曲保存在 [config/lyrics/](config/lyrics/) 独立 JSON 文件中，无需数据库。
 
 ```sh
-npm test              # Node 测试
-npm run check:ui      # 界面联动
-npm run check:layout  # 响应式布局
-npm run screenshots   # 更新截图
+npm test              # 服务、歌词、资料管理与识别协议等测试
+npm run check:ui      # 三个页面与主要播控行为
+npm run check:layout  # 7 个尺寸、深浅主题，共 112 个场景
+npm run screenshots   # 更新三张文档截图
 ```
 
-浏览器检查使用临时配置，自动查找 Chrome／Edge；可用 `BROWSER_PATH` 指定浏览器。
+浏览器命令自动查找 Chrome／Edge，可用 `BROWSER_PATH` 指定浏览器；使用临时配置、临时曲库、独立浏览器资料和随机回环端口，不接触现场设置与凭证。报告和失败截图输出到 `tools/.tmp/`。
+
+换电脑或备份现场时，请同时保留设置与歌词曲库，百炼凭证单独保管。配置结构、备份规则与目录说明见 [使用指南](docs/usage.md#settings)。
 
 ## Star 趋势
 
