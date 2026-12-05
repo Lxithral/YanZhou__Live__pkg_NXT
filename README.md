@@ -1,33 +1,108 @@
+<a id="top"></a>
+
+<div align="center">
+
+<img src="assets/A12.png" alt="烟洲校徽" width="88" height="88">
+
 # 烟洲直播包装
 
-本地 Node.js 服务提供控制面板、直播歌词台与 OBS 透明浏览器来源。浏览器内调整内容，OBS 实时同步；不使用 obs-websocket，不需要前端构建或数据库。运行环境为 **Node.js 22 及以上**。
+**面向校园活动的 OBS 直播包装与现场播控**
 
-当前包含七个包装模块：
+七个包装模块 · 一个控制台 · 透明实时输出
 
-| 模块 | 当前功能 |
+![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-417E38?style=flat-square&logo=nodedotjs&logoColor=white) ![OBS 透明输出](https://img.shields.io/badge/OBS-1920_%C3%97_1080-772B2C?style=flat-square&logo=obsstudio&logoColor=white) ![WebSocket 实时同步](https://img.shields.io/badge/WebSocket-%E5%AE%9E%E6%97%B6%E5%90%8C%E6%AD%A5-C4A66A?style=flat-square)
+
+[界面预览](#preview) · [快速开始](#quick-start) · [功能一览](#features) · [操作指南](#control-panel) · [直播歌词台](#lyrics-desk) · [设置备份](#settings) · [开发与检查](#development)
+
+</div>
+
+---
+
+本地 Node.js 服务连接控制面板、直播歌词台与 OBS 浏览器来源。浏览器内修改，画面实时同步；原生 HTML／CSS／JavaScript，无需前端构建、数据库或 obs-websocket。
+
+<a id="preview"></a>
+
+## 界面预览
+
+<p align="center">
+  <a href="docs/screenshots/control-panel.png">
+    <img src="docs/screenshots/control-panel.png" alt="主控台：模块切换、实时画面预览和人物资料管理" width="100%">
+  </a>
+  <br>
+  <sub>主控台 · 模块显隐、画面预览与内容管理，在一页内完成</sub>
+</p>
+
+<details>
+<summary><strong>查看直播歌词台</strong> · 时间轴、手动推送与语音纠偏</summary>
+
+![直播歌词台](docs/screenshots/lyrics-desk.png)
+
+</details>
+
+<p align="center">
+  <a href="docs/screenshots/control-panel.png">主控台原图</a> ·
+  <a href="docs/screenshots/lyrics-desk.png">歌词台原图</a> ·
+  <a href="docs/screenshots/overlay-modules.png">OBS 透明输出示例</a>
+</p>
+
+<a id="features"></a>
+
+## 功能一览
+
+| 模块 | 现场操作与画面效果 |
 | --- | --- |
-| Logo 挂角 | 「校徽与标题」和「YZBTVS 节拍线」两种样式。校徽样式支持主副标题、校徽显隐、文字颜色和字重。 |
-| 人物信息条 | 四个备选人物槽位，一次显示当前一位。红金飘带、校徽、楷体姓名与上方班级／身份信息，换人及退场带金色粒子效果。 |
-| 节目单 | 人物之外独立的节目资料库，支持上一项、下一项、快选与排序；以「票根 · 艺术节」节目卡展示，支持撕票和撕票后自动隐藏。 |
-| 歌词字幕 | LRC 时间轴或手动逐句推送，支持中英对照，语音识别可用于时间轴纠偏。 |
-| 主持人语音字幕 | 浏览器采集音源，经百炼云端识别后上屏；支持清屏和字幕外观调整。 |
-| 活动角标 | 歌手大赛角标图，支持显隐、大小、透明度与位置调整。 |
-| 倒计时 | 设置标签与目标时间，以「分／秒」显示剩余时间，到点停在零。 |
+| **Logo 挂角** | 「校徽与标题」和「YZBTVS 节拍线」两种样式，支持主副标题、校徽显隐、文字颜色与字重。 |
+| **人物信息条** | 四个备选槽位，一次显示一位。红金飘带、楷体姓名与身份信息，换人及退场带金色粒子效果。 |
+| **节目单** | 独立节目资料库，快选、前后切换与排序；「票根 · 艺术节」卡片支持撕票和撕票后自动隐藏。 |
+| **歌词字幕** | LRC 时间轴或手动逐句推送，支持中英对照，语音识别可用于时间轴纠偏。 |
+| **主持人语音字幕** | 浏览器采集音源，经百炼云端识别后上屏，支持清屏与字幕外观调整。 |
+| **活动角标** | 歌手大赛角标图，支持显隐、大小、透明度与位置调整。 |
+| **倒计时** | 设置标签与目标时间，以「分／秒」显示剩余时间，到点停在零。 |
 
-所有模块都支持整体显隐、缩放、透明度、位置与独立出入场动画。常规包装、节目单、倒计时、歌词手动和时间轴在依赖安装后可离线运行；**主持人语音识别和歌词语音纠偏依赖阿里云百炼及网络连接**，不需要本地模型、WSL 或 Python。
+所有模块都支持整体显隐、缩放、透明度、位置与独立出入场动画，并共用自动避让与实时同步。
 
-## 启动与 OBS 接入
+> [!NOTE]
+> 常规包装、节目单、倒计时和歌词手动／时间轴在依赖安装后可离线运行。主持人语音识别与歌词语音纠偏依赖阿里云百炼和网络连接，无需本地模型、WSL 或 Python。
 
-1. Windows 双击 [start.cmd](start.cmd)。也可在项目目录首次运行 `npm ci`，再运行 `npm start`。保留启动窗口。
-2. 浏览器打开 `http://localhost:3000/control.html`。
-3. OBS 添加「浏览器」来源，URL 填 `http://localhost:3000/overlay.html`，宽度 1920、高度 1080。
-4. 浏览器来源自定义帧率建议设为 60；关闭「不可见时关闭来源」与「场景激活时刷新浏览器」。OBS 输出帧率也建议设为 60。
+<a id="quick-start"></a>
 
-包装输出页透明，控制面板的背景、安全区与选择框不会进入 OBS。主控台、歌词台和输出页使用同一个服务与 WebSocket 状态，刷新或重连会重新取得最新设置。
+## 快速开始
 
-[start.cmd](start.cmd) 与 `npm start` 默认监听 **`0.0.0.0:3000`**，同一局域网设备可通过 `http://直播机的局域网IP:3000/control.html` 控制。服务**没有登录或身份鉴权**；能访问该服务的设备可以修改直播内容和配置，应在可信网络使用。仅在直播机本机操作时，使用 `start.cmd local` 或 `node server/server.js --local`，监听地址为 `127.0.0.1:3000`。`HOST` 可指定其他监听地址，`PORT` 可更换端口，修改后须同步更新浏览器及 OBS 地址。Windows 首次开放局域网访问时可能需要允许防火墙访问。
+**1 · 启动本地服务**
+
+Windows 双击 [start.cmd](start.cmd)，保留启动窗口。也可在 **Node.js 22 及以上**的环境中执行：
+
+```sh
+npm ci
+npm start
+```
+
+**2 · 打开工作页面**
+
+| 页面 | 本机地址 | 用途 |
+| --- | --- | --- |
+| 主控台 | `http://localhost:3000/control.html` | 调整模块、管理人物与节目、预览画面。 |
+| 歌词台 | `http://localhost:3000/lyrics.html` | 导入 LRC、手动推送、时间轴与语音纠偏。 |
+| OBS 输出 | `http://localhost:3000/overlay.html` | 透明浏览器来源，直接叠加在直播画面上。 |
+
+**3 · 接入 OBS**
+
+添加「浏览器」来源，填入输出页地址，宽度设为 **1920**、高度设为 **1080**。浏览器来源与 OBS 输出帧率均建议设为 **60 fps**，并关闭「不可见时关闭来源」与「场景激活时刷新浏览器」。
+
+包装输出页透明，控制面板的背景、安全区与选择框不会进入 OBS。主控台、歌词台和输出页共用 WebSocket 状态，刷新或重连会重新取得最新设置。
+
+<details>
+<summary><strong>局域网控制、端口与音频采集限制</strong></summary>
+
+[start.cmd](start.cmd) 与 `npm start` 默认监听 **`0.0.0.0:3000`**，同一局域网设备可通过 `http://直播机的局域网IP:3000/control.html` 控制。服务**没有登录或身份鉴权**；能访问该服务的设备可以修改直播内容和配置，应在可信网络使用。
+
+仅在直播机本机操作时，使用 `start.cmd local` 或 `node server/server.js --local`，监听地址为 `127.0.0.1:3000`。`HOST` 可指定其他监听地址，`PORT` 可更换端口，修改后须同步更新浏览器及 OBS 地址。Windows 首次开放局域网访问时可能需要允许防火墙访问。
 
 **音频采集请在直播机的 `localhost` 或 `127.0.0.1` 页面操作。** 远程设备通过普通局域网 HTTP 地址可以控制包装，但浏览器不把它视为安全上下文，不能进行本项目的麦克风／浏览器音源采集。远程控制不会绕过这项浏览器限制。
+
+</details>
+
+<a id="control-panel"></a>
 
 ## 控制面板
 
@@ -41,8 +116,6 @@
 拖动时约每秒 30 次同步位置，松手后写盘。界面显示自动保存与连接状态。主题可跟随系统或选择深／浅色；预览背景可选实色灰底、浅色底或中性灰棋盘格，主预览与局部放大共用选择，并保存在当前浏览器，不影响输出画面。
 
 顶部「歌词台」在同一标签页切换，「打开输出页」另开标签页。现场彩排时，先确认七个模块的实际位置与可见状态，再测试歌词走表和现场音源。
-
-![控制面板](docs/screenshots/control-panel.png)
 
 ### 实际热键
 
@@ -96,13 +169,15 @@ H/G/I 多条人物外观及自定义配色已退出当前界面。服务端仍�
 
 默认 Logo 在 X 112、Y 70，节目卡在 X 1280、Y 770，可在预览中调整。若需修改滚动参数，参见 [perf-scroll.js](public/js/motion/perf-scroll.js) 的 `PERF_SCROLL` 与 [intro-scroll.js](public/js/motion/intro-scroll.js) 的 `INTRO_SCROLL`。
 
-![OBS 模块输出示例](docs/screenshots/overlay-modules.png)
+[查看 OBS 透明输出示例 →](docs/screenshots/overlay-modules.png)
 
 ## 倒计时
 
 在「倒计时」中填写标签与目标时间，再打开显示开关。目标时间可写为 `19:30`、`19:30:00`（按当天计算），或 `2026-12-05T19:30` 这类日期时间。标签留空时只显示数字；目标为空或无法解析时显示 `-- 分 -- 秒`。
 
 倒计时显示总分钟数和秒数，每 250 ms 更新一次，剩余秒数向上取整，达到或超过目标后保持 `00 分 00 秒`。只填钟点时，已经过去的时间不会自动改到明天。计算使用**每个浏览器的本地时钟**；无时区日期时间按该设备本地时区解析，跨设备使用时应先校准系统时间和时区。
+
+<a id="lyrics-desk"></a>
 
 ## 直播歌词台
 
@@ -118,8 +193,6 @@ OBS 和主预览只显示当前一句歌词，整句一次点亮。带中英对�
 - **D 列下一首**：默认收起。A 列进入结束前 15 秒且有下一首时展开，可预览并手动载入下一首，不会自动换歌。
 
 输出源可选时间轴或手动。停止推送后保持「待推送」。输出源与会话进度随设置保存；Node 重启后恢复上次推送源，时间轴暂停在保存位置，手动字幕恢复保存内容。若已停止推送，重启后仍保持停止。OBS 短时断线时，时间轴会依最后收到的速率走到文档末尾，手动字幕保留最后一条画面；浏览器音频采集需要重新启动。
-
-![直播歌词台](docs/screenshots/lyrics-desk.png)
 
 ### 百炼实时识别配置
 
@@ -147,6 +220,8 @@ C 列启动采集，A 列推送时间轴并播放后，勾选「时间轴自动�
 
 请用现场伴奏和人声彩排：间奏、重复段落、网络抖动都会影响识别与匹配。断网、额度不足或音频积压时可停止采集，处理后手动重新启动；已推送的普通歌词仍可继续操作。
 
+<a id="settings"></a>
+
 ## 设置保存与备份
 
 日常设置保存在 [settings.json](settings.json)，歌词曲库保存在 [config/lyrics/](config/lyrics/)。画面先实时更新，连续输入在停止约 120 ms 后合并写盘；「已保存」表示对应版本已写入，正常退出会保存最后修改。手工编辑前先退出服务，损坏或不合规的配置会导致启动报错，原文件保留。
@@ -166,6 +241,9 @@ C 列启动采集，A 列推送时间轴并播放后，勾选「时间轴自动�
 当前歌曲引用在曲库找不到时，服务会跳过该歌曲并显示提示，其他设置仍可使用；不会仅因此立即改写设置文件，可从曲库重选或重新导入。
 
 ### 设置结构要点
+
+<details>
+<summary><strong>展开 JSON 示例与字段范围</strong></summary>
 
 以下仅展示关键字段，**不是可直接覆盖完整设置的配置文件**；各模块还包含自己的内容、位置、动画和兼容字段。
 
@@ -208,6 +286,8 @@ Logo 的 `variant` 为 `school` 或 `rhythm`，标题、校徽显隐、颜色与
 
 服务端字段范围：颜色为六位 HEX，坐标 X 0–1920／Y 0–1080，`scale` 0.25–3，`opacity` 0–100。**服务端接受动画时长 100–3000 ms；当前界面只提供 200–2000 ms**，不要把界面滑条范围误认为配置校验的完整范围。实际拖动位置还受模块尺寸与安全区约束。
 
+</details>
+
 ## 自动避让
 
 - 实际重叠时才触发。Logo 与活动角标固定；歌词和语音字幕按可见文字优先占位，透明留白可重叠，节目卡、人物条和倒计时随后避让，人物条优先靠中。
@@ -216,6 +296,9 @@ Logo 的 `variant` 为 `school` 或 `rhythm`，标题、校徽显隐、颜色与
 - 主预览拖动期间冻结避让，松手后重算；OBS 在拖动时实时避让。工具栏开关保存在 `layout.autoAvoid`。
 
 ## 文件结构
+
+<details>
+<summary><strong>展开项目目录</strong> · 服务端、前端与维护工具</summary>
 
 ```text
 server/                 Node HTTP、WebSocket、资料库与字幕会话
@@ -252,6 +335,10 @@ docs/screenshots/       当前三张界面／输出截图
 
 静态服务将 `/xxx` 映射至 `public/xxx`，将 `/assets/xxx` 映射至 `assets/xxx`。模块定位、缩放、透明度与动画共用 [module-layer.js](public/js/core/module-layer.js)，自动避让位于 [stage-avoidance.js](public/js/stage/stage-avoidance.js)。
 
+</details>
+
+<a id="development"></a>
+
 ## 开发与检查
 
 ```sh
@@ -269,4 +356,24 @@ npm run screenshots
 
 三个浏览器命令共用 [browser-fixture.cjs](tools/browser-fixture.cjs)：自动创建临时演示配置、临时曲库与浏览器资料，服务和浏览器调试端口均随机分配并只监听回环地址；不接触现场设置、曲库、凭证或现有浏览器资料，也不建立云端 ASR 连接。自动查找 Chrome 或 Edge，找不到时用环境变量 `BROWSER_PATH` 指向浏览器可执行文件。报告与失败截图输出到 [tools/.tmp/](tools/.tmp/)，临时服务与浏览器在完成后关闭。
 
-当前验证结果：**122 项 Node 测试、24 项界面检查、112 个布局场景通过**，三张截图已生成并核对。以上检查不涵盖 OBS 实际出画延迟或真实云端识别效果，现场仍需彩排。
+当前验证结果：
+
+| Node 测试 | 界面联动 | 响应式布局 | 文档截图 |
+| :---: | :---: | :---: | :---: |
+| **122 / 122** | **24 / 24** | **112 / 112** | **3 张已核对** |
+
+以上检查不涵盖 OBS 实际出画延迟或真实云端识别效果，现场仍需彩排。
+
+---
+
+<div align="center">
+
+[返回顶部 ↑](#top)
+
+**烟洲直播包装 · YanZhou Live**
+
+如果这套工具帮到了你的直播，欢迎点一颗 Star。
+
+[![GitHub Stars](https://img.shields.io/github/stars/Lxithral/YanZhou__Live__pkg_NXT?style=flat-square&logo=github&label=Stars&color=C4A66A)](https://github.com/Lxithral/YanZhou__Live__pkg_NXT/stargazers) [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
+
+</div>
