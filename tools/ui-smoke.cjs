@@ -8,7 +8,7 @@ runBrowserTask('ui-smoke', async ({ page, state, patch, command, modules, output
   const saved = (predicate, label) => waitFor(async () => { const current = await state(); return predicate(current) && current; }, label);
   const control = await page('control.html');
   const overlay = await page('overlay.html', { transparent: true });
-  check('seven module tabs', await control.evaluate(`document.querySelectorAll('[data-module-button]').length === 7`));
+  check('nine module tabs', await control.evaluate(`document.querySelectorAll('[data-module-button]').length === 9`));
   for (const id of modules) {
     await control.click(`[data-module-button="${id}"]`);
     check(`${id} tab opens its settings`, await control.evaluate(`[...document.querySelectorAll('[data-module-panel]')].filter(p => !p.hidden).map(p => p.dataset.modulePanel).join(',') === ${JSON.stringify(id)}`));
@@ -98,9 +98,37 @@ runBrowserTask('ui-smoke', async ({ page, state, patch, command, modules, output
   check('visibility toggle saves both states', true);
   await control.screenshot(path.join(output, 'ui-final.png'));
 
+  // 底部导播条点击激活热键防误触与双页切换过渡检查
+  check('live deck has nine tally buttons', await control.evaluate(`document.querySelectorAll('#liveDeck .deck-tally').length === 9`));
+  const cdBefore = (await state()).settings.modules.countdown.visible;
+  await control.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '7', code: 'Digit7', text: '7' });
+  await control.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '7', code: 'Digit7' });
+  await new Promise((r) => setTimeout(r, 200));
+  check('unarmed deck hotkey 7 is ignored', (await state()).settings.modules.countdown.visible === cdBefore);
+  await control.send('Page.bringToFront');
+  await control.evaluate(`document.querySelector('.deck-hotkey-pad').focus()`);
+  await control.wait(`document.querySelector('.live-deck').classList.contains('is-hotkeys-active')`, 'deck hotkeys armed');
+  await control.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '7', code: 'Digit7', text: '7' });
+  await control.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '7', code: 'Digit7' });
+  await saved((value) => value.settings.modules.countdown.visible === !cdBefore, 'armed deck hotkey toggles countdown');
+  await control.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '7', code: 'Digit7', text: '7' });
+  await control.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '7', code: 'Digit7' });
+  await saved((value) => value.settings.modules.countdown.visible === cdBefore, 'countdown restored via hotkey');
+  await control.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+  await control.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+  await control.wait(`!document.querySelector('.live-deck').classList.contains('is-hotkeys-active')`, 'escape disarms deck hotkeys');
+  check('deck click-to-activate hotkey lifecycle works', true);
+
+  // 顶部导航切换过渡（主控台 ↔ 歌词台）
+  await control.click('.page-nav a[href="/lyrics.html"]');
+  await control.wait(`location.pathname === '/lyrics.html' && !!document.querySelector('.lyric-workspace') && document.querySelectorAll('#live-deck .deck-tally').length === 9`, 'navigated to lyrics');
+  await control.click('.page-nav a[href="/control.html"]');
+  await control.wait(`location.pathname === '/control.html' && !!document.querySelector('.app-shell') && document.querySelectorAll('#liveDeck .deck-tally').length === 9`, 'navigated back to control');
+  check('control and lyrics page transition works cleanly', true);
+
   const beforeClear = (await state()).settings.modules;
   await control.click('#emergencyClear');
-  await saved((value) => ['hosts', 'program', 'lyrics', 'speech'].every((id) => !value.settings.modules[id].visible), 'emergency clear');
+  await saved((value) => ['hosts', 'program', 'lyrics', 'speech', 'ticker', 'scoreboard'].every((id) => !value.settings.modules[id].visible), 'emergency clear');
   const cleared = (await state()).settings.modules;
   check('emergency clear removes temporary modules and preserves corner marks', ['logo', 'eventMark', 'countdown'].every((id) => cleared[id].visible === beforeClear[id].visible));
   check('browser pages have no runtime or resource errors', [control, overlay, lyrics].every((client) => !client.errors.length));

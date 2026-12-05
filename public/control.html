@@ -7,8 +7,10 @@
   <title>控制台</title>
   <script src="/js/core/secure-shim.js"></script>
   <script src="/js/core/theme.js"></script>
+  <script src="/js/core/page-transition.js"></script>
   <link rel="icon" type="image/x-icon" href="/assets/favicon.ico" sizes="16x16 32x32 48x48 64x64">
   <link rel="stylesheet" href="/css/control.css">
+  <link rel="stylesheet" href="/css/live-deck.css">
 </head>
 <body class="control-page">
   <header class="app-header">
@@ -16,8 +18,8 @@
       <span class="brand-mark" role="img" aria-label="烟洲直播包装" title="烟洲直播包装"></span>
     </div>
     <nav class="page-nav" aria-label="页面">
-      <a href="/control.html" aria-current="page">主控台</a>
-      <a href="/lyrics.html">歌词台</a>
+      <a href="/control.html" aria-current="page"><span class="page-nav-pill" aria-hidden="true"></span><span class="page-nav-label" data-nav-label="control">主控台</span></a>
+      <a href="/lyrics.html"><span class="page-nav-label" data-nav-label="lyrics">歌词台</span></a>
     </nav>
     <div class="header-actions">
       <button type="button" class="button emergency-clear" id="emergencyClear" title="撤下节目、人物和字幕，保留角标" disabled>应急清屏</button>
@@ -42,52 +44,59 @@
       <div class="module-list" role="tablist" aria-label="包装模块列表">
         <div class="module-card active">
           <button type="button" class="module-item active" data-module-button="logo" role="tab" aria-selected="true">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>Logo 挂角</strong></span><span class="module-state" data-module-state="logo">—</span><span class="module-summary" data-module-summary="logo"></span><span class="module-foot"><span class="module-detail" data-module-detail="logo"></span><span class="module-map" aria-hidden="true"><span class="module-map-frame"><span class="module-map-rect" data-module-map="logo"></span></span></span></span></span>
+            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>Logo 挂角</strong></span><span class="module-state" data-module-state="logo">—</span><span class="module-summary" data-module-summary="logo"></span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="logo" aria-label="隐藏Logo 挂角">隐藏</button>
         </div>
         <div class="module-card">
           <button type="button" class="module-item" data-module-button="hosts" role="tab" aria-selected="false">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>人物信息条</strong></span><span class="module-state" data-module-state="hosts">—</span><span class="module-summary" data-module-summary="hosts"></span><span class="module-foot"><span class="module-detail" data-module-detail="hosts"></span><span class="module-map" aria-hidden="true"><span class="module-map-frame"><span class="module-map-rect" data-module-map="hosts"></span></span></span></span></span>
+            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>人物信息条</strong></span><span class="module-state" data-module-state="hosts">—</span><span class="module-summary" data-module-summary="hosts"></span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="hosts" aria-label="隐藏人物信息条">隐藏</button>
         </div>
         <div class="module-card">
           <button type="button" class="module-item" data-module-button="program" role="tab" aria-selected="false">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>节目单</strong></span><span class="module-state" data-module-state="program">—</span><span class="module-summary" data-module-summary="program"></span><span class="module-foot"><span class="module-detail" data-module-detail="program"></span><span class="module-map" aria-hidden="true"><span class="module-map-frame"><span class="module-map-rect" data-module-map="program"></span></span></span></span></span>
+            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>节目单</strong></span><span class="module-state" data-module-state="program">—</span><span class="module-summary" data-module-summary="program"></span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="program" aria-label="隐藏节目单">隐藏</button>
         </div>
         <div class="module-card">
           <button type="button" class="module-item" data-module-button="lyrics" role="tab" aria-selected="false">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>歌词字幕</strong></span><span class="module-state" data-module-state="lyrics">—</span><span class="module-summary" data-module-summary="lyrics"></span><span class="module-foot"><span class="module-detail" data-module-detail="lyrics"></span><span class="module-map" aria-hidden="true"><span class="module-map-frame"><span class="module-map-rect" data-module-map="lyrics"></span></span></span></span></span>
+            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>歌词字幕</strong></span><span class="module-state" data-module-state="lyrics">—</span><span class="module-summary" data-module-summary="lyrics"></span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="lyrics" aria-label="隐藏歌词字幕">隐藏</button>
         </div>
         <div class="module-card">
           <button type="button" class="module-item" data-module-button="speech" role="tab" aria-selected="false">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>语音字幕</strong></span><span class="module-state" data-module-state="speech">—</span><span class="module-summary" data-module-summary="speech"></span><span class="module-foot"><span class="module-detail" data-module-detail="speech"></span><span class="module-map" aria-hidden="true"><span class="module-map-frame"><span class="module-map-rect" data-module-map="speech"></span></span></span></span></span>
+            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>语音字幕</strong></span><span class="module-state" data-module-state="speech">—</span><span class="module-summary" data-module-summary="speech"></span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="speech" aria-label="隐藏语音字幕">隐藏</button>
         </div>
         <div class="module-card">
           <button type="button" class="module-item" data-module-button="eventMark" role="tab" aria-selected="false">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>活动角标</strong></span><span class="module-state" data-module-state="eventMark">—</span><span class="module-summary" data-module-summary="eventMark"></span><span class="module-foot"><span class="module-detail" data-module-detail="eventMark"></span><span class="module-map" aria-hidden="true"><span class="module-map-frame"><span class="module-map-rect" data-module-map="eventMark"></span></span></span></span></span>
+            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>活动角标</strong></span><span class="module-state" data-module-state="eventMark">—</span><span class="module-summary" data-module-summary="eventMark"></span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="eventMark" aria-label="隐藏活动角标">隐藏</button>
         </div>
         <div class="module-card">
           <button type="button" class="module-item" data-module-button="countdown" role="tab" aria-selected="false">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>倒计时</strong></span><span class="module-state" data-module-state="countdown">—</span><span class="module-summary" data-module-summary="countdown"></span><span class="module-foot"><span class="module-detail" data-module-detail="countdown"></span><span class="module-map" aria-hidden="true"><span class="module-map-frame"><span class="module-map-rect" data-module-map="countdown"></span></span></span></span></span>
+            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>倒计时</strong></span><span class="module-state" data-module-state="countdown">—</span><span class="module-summary" data-module-summary="countdown"></span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="countdown" aria-label="隐藏倒计时">隐藏</button>
         </div>
+        <div class="module-card">
+          <button type="button" class="module-item" data-module-button="ticker" role="tab" aria-selected="false">
+            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>公告条</strong></span><span class="module-state" data-module-state="ticker">—</span><span class="module-summary" data-module-summary="ticker"></span></span>
+          </button>
+          <button type="button" class="module-toggle" data-module-visibility="ticker" aria-label="隐藏公告条">隐藏</button>
+        </div>
+        <div class="module-card">
+          <button type="button" class="module-item" data-module-button="scoreboard" role="tab" aria-selected="false">
+            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>评分卡</strong></span><span class="module-state" data-module-state="scoreboard">—</span><span class="module-summary" data-module-summary="scoreboard"></span></span>
+          </button>
+          <button type="button" class="module-toggle" data-module-visibility="scoreboard" aria-label="隐藏评分卡">隐藏</button>
+        </div>
       </div>
-      <dl class="sidebar-help">
-        <div><dt>拖动</dt><dd>选中后拖动</dd></div>
-        <div><dt>方向键</dt><dd>聚焦预览，移动 1 px</dd></div>
-        <div><dt>Shift</dt><dd>方向键移动 10 px</dd></div>
-      </dl>
     </aside>
     <main class="monitor-column">
       <div class="section-heading">
@@ -105,6 +114,7 @@
             <span class="tool-separator"></span>
             <label class="check-label" for="safeAreaToggle"><input type="checkbox" id="safeAreaToggle" checked><span>安全区</span></label>
             <label class="check-label" for="autoAvoidToggle" title="优先避让字幕，两个角标位置固定"><input type="checkbox" id="autoAvoidToggle" checked><span>自动避让</span></label>
+            <label class="check-label" for="lockLayoutToggle" title="锁定后禁止在预览画布误拖模块位置"><input type="checkbox" id="lockLayoutToggle"><span>锁定布局</span></label>
           </div>
         </div>
         <div class="preview-stage" id="previewStage" data-background="checker" tabindex="0" aria-label="位置预览，可拖动或用方向键移动">
@@ -134,6 +144,7 @@
         <div class="ticket-controls" id="programTicketControls" hidden>
           <button type="button" class="button" id="programTear" aria-describedby="programTearHint" disabled>撕开票根</button>
           <label class="check-label" for="programAutoHideAfterTear"><input type="checkbox" id="programAutoHideAfterTear"><span>撕票后隐藏</span></label>
+          <label class="check-label" for="programAutoLoadLyrics" title="切到已关联歌词的节目时自动预载到 00:00 待命"><input type="checkbox" id="programAutoLoadLyrics" checked><span>自动预载歌词</span></label>
           <p id="programTearHint" class="ticket-hint"></p>
         </div>
         <div class="module-panel" data-module-panel="logo">
@@ -381,14 +392,23 @@
         </div>
         <div class="module-panel" data-module-panel="eventMark" hidden>
           <details class="settings-section" open>
-            <summary><h3><span>01</span>外观</h3></summary>
+            <summary><h3><span>01</span>显示内容</h3></summary>
             <div class="field-grid">
+              <div class="field field-wide"><label class="field-label" for="eventMarkLabel">上方小字 <span class="hint">可留空</span></label><input class="text-input" id="eventMarkLabel" type="text" maxlength="40" autocomplete="off" placeholder="烟洲中学"></div>
+              <div class="field field-wide"><label class="field-label" for="eventMarkTitle">活动名称</label><input class="text-input" id="eventMarkTitle" type="text" maxlength="80" autocomplete="off" placeholder="第四届歌手大赛"></div>
+              <div class="field field-wide"><div class="field-line"><label class="field-label" for="eventMarkShowMark">显示左侧图标 <span class="hint">关闭后仅显示文字</span></label><label class="switch"><input id="eventMarkShowMark" type="checkbox" checked aria-label="显示左侧图标"><span></span></label></div></div>
+            </div>
+          </details>
+          <details class="settings-section">
+            <summary><h3><span>02</span>外观</h3></summary>
+            <div class="field-grid">
+              <div class="field"><label class="field-label" for="eventMarkTextColor">文字颜色</label><div class="color-control"><button type="button" class="color-swatch" id="eventMarkTextColor" aria-label="文字颜色，打开取色器"></button><input id="eventMarkTextColorHex" class="hex-input" type="text" maxlength="7" aria-label="文字颜色十六进制值" spellcheck="false"></div></div>
               <div class="field"><label class="field-label" for="eventMarkScale">整体大小</label><div class="slider-line"><input id="eventMarkScale" class="range-input" type="range" min="25" max="300" step="1"><div class="number-unit"><input id="eventMarkScaleNumber" type="number" min="25" max="300" step="1" aria-label="整体大小百分比"><span>%</span></div></div></div>
               <div class="field"><label class="field-label" for="eventMarkOpacity">不透明度</label><div class="slider-line"><input id="eventMarkOpacity" class="range-input" type="range" min="0" max="100" step="1"><div class="number-unit"><input id="eventMarkOpacityNumber" type="number" min="0" max="100" step="1" aria-label="不透明度百分比"><span>%</span></div></div></div>
             </div>
           </details>
           <details class="settings-section">
-            <summary><h3><span>02</span>位置</h3></summary>
+            <summary><h3><span>03</span>位置</h3></summary>
             <div class="field-grid">
               <div class="field">
                 <div class="field-line"><label class="field-label" for="eventMarkX">水平 X</label><div class="number-unit"><input id="eventMarkX" type="number" min="0" max="1920" step="1" aria-label="水平 X 像素"><span>px</span></div></div>
@@ -403,7 +423,7 @@
             </div>
           </details>
           <details class="settings-section">
-            <summary><h3><span>03</span>出场 / 退场</h3></summary>
+            <summary><h3><span>04</span>出场 / 退场</h3></summary>
             <div class="field-grid">
               <div class="field"><label class="field-label" for="eventMarkEnter">出场动画</label><select class="select-input" id="eventMarkEnter"></select></div>
               <div class="field"><label class="field-label" for="eventMarkExit">退场动画</label><select class="select-input" id="eventMarkExit"></select></div>
@@ -451,10 +471,98 @@
             </div>
           </details>
         </div>
+        <div class="module-panel" data-module-panel="ticker" hidden>
+          <details class="settings-section" open>
+            <summary><h3><span>01</span>公告内容</h3></summary>
+            <div class="field-grid">
+              <div class="field"><label class="field-label" for="tickerLabel">左侧标签 <span class="hint">可留空</span></label><input class="text-input" id="tickerLabel" type="text" maxlength="40" autocomplete="off" placeholder="现场通知"></div>
+              <div class="field"><label class="field-label" for="tickerScrollMode">显示方式</label><select class="select-input" id="tickerScrollMode"><option value="scroll">横向滚动</option><option value="static">静态横幅</option></select></div>
+              <div class="field field-wide"><label class="field-label" for="tickerText">公告文案 <span class="hint">换行自动以 · 串联</span></label><textarea class="text-input textarea-input" id="tickerText" rows="3" maxlength="1000" placeholder="输入要推送的现场公告…"></textarea></div>
+              <div class="field field-wide"><div class="ticker-actions"><button type="button" class="button primary" id="tickerPushLive">推送并上屏</button><button type="button" class="button" id="tickerSavePreset">存为常用</button></div></div>
+              <div class="field field-wide"><label class="field-label">常用公告 <span class="hint">点击直接上屏</span></label><div class="ticker-preset-list" id="tickerPresetList"></div></div>
+            </div>
+          </details>
+          <details class="settings-section">
+            <summary><h3><span>02</span>外观</h3></summary>
+            <div class="field-grid">
+              <div class="field"><label class="field-label" for="tickerAccent">标签色</label><div class="color-control"><button type="button" class="color-swatch" id="tickerAccent" aria-label="标签色，打开取色器"></button><input id="tickerAccentHex" class="hex-input" type="text" maxlength="7" aria-label="标签色十六进制值" spellcheck="false"></div></div>
+              <div class="field"><label class="field-label" for="tickerTextColor">文字颜色</label><div class="color-control"><button type="button" class="color-swatch" id="tickerTextColor" aria-label="文字颜色，打开取色器"></button><input id="tickerTextColorHex" class="hex-input" type="text" maxlength="7" aria-label="文字颜色十六进制值" spellcheck="false"></div></div>
+              <div class="field field-wide"><label class="field-label" for="tickerSpeed">滚动速度</label><div class="slider-line"><input id="tickerSpeed" class="range-input" type="range" min="30" max="240" step="5"><div class="number-unit"><input id="tickerSpeedNumber" type="number" min="30" max="240" step="5" aria-label="滚动速度像素每秒"><span>px/s</span></div></div></div>
+              <div class="field"><label class="field-label" for="tickerScale">整体大小</label><div class="slider-line"><input id="tickerScale" class="range-input" type="range" min="25" max="300" step="1"><div class="number-unit"><input id="tickerScaleNumber" type="number" min="25" max="300" step="1" aria-label="整体大小百分比"><span>%</span></div></div></div>
+              <div class="field"><label class="field-label" for="tickerOpacity">不透明度</label><div class="slider-line"><input id="tickerOpacity" class="range-input" type="range" min="0" max="100" step="1"><div class="number-unit"><input id="tickerOpacityNumber" type="number" min="0" max="100" step="1" aria-label="不透明度百分比"><span>%</span></div></div></div>
+            </div>
+          </details>
+          <details class="settings-section">
+            <summary><h3><span>03</span>位置</h3></summary>
+            <div class="field-grid">
+              <div class="field">
+                <div class="field-line"><label class="field-label" for="tickerX">水平 X</label><div class="number-unit"><input id="tickerX" type="number" min="0" max="1920" step="1" aria-label="水平 X 像素"><span>px</span></div></div>
+                <input id="tickerXRange" class="range-input" type="range" min="0" max="1920" step="1">
+                <div class="range-caption"><span>0 px · 左</span><span id="tickerXMax">1920 px · 右</span></div>
+              </div>
+              <div class="field">
+                <div class="field-line"><label class="field-label" for="tickerY">垂直 Y</label><div class="number-unit"><input id="tickerY" type="number" min="0" max="1080" step="1" aria-label="垂直 Y 像素"><span>px</span></div></div>
+                <input id="tickerYRange" class="range-input" type="range" min="0" max="1080" step="1">
+                <div class="range-caption"><span>0 px · 上</span><span id="tickerYMax">1080 px · 下</span></div>
+              </div>
+            </div>
+          </details>
+          <details class="settings-section">
+            <summary><h3><span>04</span>出场 / 退场</h3></summary>
+            <div class="field-grid">
+              <div class="field"><label class="field-label" for="tickerEnter">出场动画</label><select class="select-input" id="tickerEnter"></select></div>
+              <div class="field"><label class="field-label" for="tickerExit">退场动画</label><select class="select-input" id="tickerExit"></select></div>
+              <div class="field field-wide"><label class="field-label" for="tickerDuration">动画时长</label><div class="slider-line"><input id="tickerDuration" class="range-input" type="range" min="200" max="2000" step="50"><div class="number-unit"><input id="tickerDurationNumber" type="number" min="200" max="2000" step="50" aria-label="动画时长毫秒"><span>ms</span></div></div></div>
+            </div>
+          </details>
+        </div>
+        <div class="module-panel" data-module-panel="scoreboard" hidden>
+          <details class="settings-section" open>
+            <summary><h3><span>01</span>评分与榜单</h3></summary>
+            <div class="field-grid">
+              <div class="field"><label class="field-label" for="scoreboardViewMode">卡片模式</label><select class="select-input" id="scoreboardViewMode"><option value="single">单人亮分卡</option><option value="ranking">实时得分榜</option></select></div>
+              <div class="field"><label class="field-label" for="scoreboardTopCount">榜单人数</label><div class="slider-line"><input id="scoreboardTopCount" class="range-input" type="range" min="1" max="12" step="1"><div class="number-unit"><input id="scoreboardTopCountNumber" type="number" min="1" max="12" step="1" aria-label="榜单人数"><span>名</span></div></div></div>
+              <div class="field"><label class="field-label" for="scoreboardLabel">单人卡标签</label><input class="text-input" id="scoreboardLabel" type="text" maxlength="40" autocomplete="off" placeholder="现场得分"></div>
+              <div class="field"><label class="field-label" for="scoreboardBoardTitle">榜单标题</label><input class="text-input" id="scoreboardBoardTitle" type="text" maxlength="40" autocomplete="off" placeholder="实时得分榜"></div>
+              <div class="field field-wide"><div id="scoreboardManager"></div></div>
+            </div>
+          </details>
+          <details class="settings-section">
+            <summary><h3><span>02</span>外观</h3></summary>
+            <div class="field-grid">
+              <div class="field"><label class="field-label" for="scoreboardScale">整体大小</label><div class="slider-line"><input id="scoreboardScale" class="range-input" type="range" min="25" max="300" step="1"><div class="number-unit"><input id="scoreboardScaleNumber" type="number" min="25" max="300" step="1" aria-label="整体大小百分比"><span>%</span></div></div></div>
+              <div class="field"><label class="field-label" for="scoreboardOpacity">不透明度</label><div class="slider-line"><input id="scoreboardOpacity" class="range-input" type="range" min="0" max="100" step="1"><div class="number-unit"><input id="scoreboardOpacityNumber" type="number" min="0" max="100" step="1" aria-label="不透明度百分比"><span>%</span></div></div></div>
+            </div>
+          </details>
+          <details class="settings-section">
+            <summary><h3><span>03</span>位置</h3></summary>
+            <div class="field-grid">
+              <div class="field">
+                <div class="field-line"><label class="field-label" for="scoreboardX">水平 X</label><div class="number-unit"><input id="scoreboardX" type="number" min="0" max="1920" step="1" aria-label="水平 X 像素"><span>px</span></div></div>
+                <input id="scoreboardXRange" class="range-input" type="range" min="0" max="1920" step="1">
+                <div class="range-caption"><span>0 px · 左</span><span id="scoreboardXMax">1920 px · 右</span></div>
+              </div>
+              <div class="field">
+                <div class="field-line"><label class="field-label" for="scoreboardY">垂直 Y</label><div class="number-unit"><input id="scoreboardY" type="number" min="0" max="1080" step="1" aria-label="垂直 Y 像素"><span>px</span></div></div>
+                <input id="scoreboardYRange" class="range-input" type="range" min="0" max="1080" step="1">
+                <div class="range-caption"><span>0 px · 上</span><span id="scoreboardYMax">1080 px · 下</span></div>
+              </div>
+            </div>
+          </details>
+          <details class="settings-section">
+            <summary><h3><span>04</span>出场 / 退场</h3></summary>
+            <div class="field-grid">
+              <div class="field"><label class="field-label" for="scoreboardEnter">出场动画</label><select class="select-input" id="scoreboardEnter"></select></div>
+              <div class="field"><label class="field-label" for="scoreboardExit">退场动画</label><select class="select-input" id="scoreboardExit"></select></div>
+              <div class="field field-wide"><label class="field-label" for="scoreboardDuration">动画时长</label><div class="slider-line"><input id="scoreboardDuration" class="range-input" type="range" min="200" max="2000" step="50"><div class="number-unit"><input id="scoreboardDurationNumber" type="number" min="200" max="2000" step="50" aria-label="动画时长毫秒"><span>ms</span></div></div></div>
+            </div>
+          </details>
+        </div>
         <div class="save-status" id="saveStatus" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l4 4L19 6"/></svg><div><strong id="saveText">读取设置…</strong><small id="saveDetail"></small></div></div>
       </section>
     </aside>
   </div>
+  <footer id="liveDeck" class="live-deck"></footer>
   <div class="color-picker" id="colorPicker" hidden>
     <div class="picker-area" id="pickerArea"><div class="picker-dot" id="pickerDot"></div></div>
     <div class="picker-hue" id="pickerHue"><div class="picker-hue-dot" id="pickerHueDot"></div></div>

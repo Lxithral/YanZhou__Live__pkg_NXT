@@ -4,6 +4,7 @@ import { createLyricsRenderer } from './render/lyrics-renderer.js';
 import { bindAsrControls } from './asr/asr-controls.js';
 
 import { initThemedSelects } from './core/themed-select.js';
+import { createLiveDeck } from './core/live-deck.js';
 
 const $ = (id) => document.getElementById(id);
 initThemedSelects();
@@ -24,6 +25,9 @@ let reconnectDelay = 500;
 let requestNumber = 0;
 let saveError = '';
 let lyricsVisible = true;
+let fullSettings = null;
+let stageState = null;
+let speechState = null;
 let entries = [];
 let importDoc = [];
 let importFits = true;
@@ -102,6 +106,30 @@ function send(type, payload, onAccepted) {
 const transport = (action, value = null) => send('lyrics:transport', { action, value });
 const manual = (action, value = null) => send('lyrics:manual', { action, value });
 const push = (source) => send('lyrics:onair', { source });
+const sendRaw = (packet) => {
+  if (!ready || socket?.readyState !== WebSocket.OPEN) return;
+  socket.send(JSON.stringify(packet));
+};
+const liveDeck = createLiveDeck({
+  mount: $('live-deck'),
+  onToggleModule: (moduleId, visible) => sendRaw({
+    type: 'patch', id: `${instance}-${++requestNumber}`, patch: { modules: { [moduleId]: { visible } } },
+  }),
+  onNavigateProgram: (direction) => send('program:manage', { action: 'navigate', direction }),
+  onTearTicket: (cycle, torn) => sendRaw({
+    type: 'program:ticket-set', id: `${instance}-${++requestNumber}`, cycle, torn,
+  }),
+  onCycleHost(index, person) {
+    sendRaw({ type: 'patch', id: `${instance}-${++requestNumber}`, patch: { modules: { hosts: { activeSlot: index } } } });
+    message(`当前主持人：${person.name}`);
+  },
+  onLyricTransport: (action, value) => transport(action, value),
+  onLyricManual: (action, value) => manual(action, value),
+  onLyricSource: (source) => push(source),
+  onClearSpeech: () => sendRaw({ type: 'speech:clear' }),
+  onEmergencyClear: () => $('emergency-clear').click(),
+  onNotify: message,
+});
 
 function renderList(id, lines, display, select) {
   const list = $(id);
@@ -309,6 +337,8 @@ function connect() {
   socket.addEventListener('message', ({ data }) => {
     const state = JSON.parse(data);
     if (state.type === 'state') {
+      fullSettings = state.settings;
+      if (state.stage) stageState = state.stage;
       const module = state.settings.modules.lyrics;
       if (!module) return;
       lyricsVisible = module.visible;
@@ -319,6 +349,17 @@ function connect() {
       }
       updateOutput();
       updateControls();
+      liveDeck.update({ connected: ready, settings: fullSettings, stage: stageState, lyricClock: clock, speechState });
+    } else if (state.type === 'program:ticket') {
+      stageState = { ...(stageState ?? {}), ticket: state.ticket };
+      liveDeck.update({ stage: stageState });
+    } else if (state.type === 'program:lyric-cue') {
+      if (state.status === 'loaded') message(`已随节目《${state.programTitle}》自动预载《${state.songTitle}》（00:00 待命）`);
+      else if (state.status === 'playing') message(`播放中未打断：节目《${state.programTitle}》关联《${state.songTitle}》`);
+      else if (state.status === 'missing') message(`节目《${state.programTitle}》关联的歌词不在曲库中`);
+    } else if (state.type === 'speech:state') {
+      speechState = state;
+      liveDeck.update({ speechState });
     } else if (state.type === 'lyrics:state') {
       if (!ready && !state.doc) return;
       if (!ready) {
@@ -354,6 +395,7 @@ function connect() {
         pending.delete(state.id);
       }
       renderState(state);
+      liveDeck.update({ connected: ready, settings: fullSettings, stage: stageState, lyricClock: clock, speechState });
     } else if (state.type === 'lyrics:songs') {
       songCatalog = state.songs;
       selectedSong = state.activeId;
@@ -388,6 +430,8 @@ function connect() {
     correctionFeedback = undefined;
     cancelSeekPreview();
     asr.update(undefined, false);
+    speechState = { text: '' };
+    liveDeck.update({ connected: false, speechState });
     if (pending.size) message('部分操作未收到确认。重连后请核对当前状态。');
     pending.clear();
     if (importRequest) {
@@ -637,6 +681,7 @@ $('manual-column').addEventListener('keydown', (event) => {
   const action = { Enter: 1, ArrowRight: 1, ' ': 1, ArrowLeft: -1, Escape: 0 }[event.key];
   if (action === undefined) return;
   event.preventDefault();
+  event.stopPropagation();
   if (action) manual('step', action);
   else manual('clear');
 });

@@ -8,7 +8,7 @@ const WebSocket = require('ws');
 
 const ROOT = path.resolve(__dirname, '..');
 const OUTPUT_DIR = path.join(__dirname, '.tmp');
-const MODULE_IDS = ['logo', 'hosts', 'program', 'lyrics', 'speech', 'eventMark', 'countdown'];
+const MODULE_IDS = ['logo', 'hosts', 'program', 'lyrics', 'speech', 'eventMark', 'countdown', 'ticker', 'scoreboard'];
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function waitFor(probe, label, timeoutMs = 8000) {
@@ -133,7 +133,7 @@ async function openPage(devtools, url, { width = 1920, height = 1080, transparen
     await page.wait(`document.readyState === 'complete'`, 'page load');
     if (url.endsWith('/control.html')) await page.wait(`document.getElementById('connectionText')?.textContent.includes('已连接')`, 'control connection');
     if (url.endsWith('/lyrics.html')) await page.wait(`document.getElementById('connection')?.textContent.includes('已连接')`, 'lyrics connection');
-    if (url.endsWith('/overlay.html')) await page.wait(`document.querySelectorAll('#overlay-canvas > .module-layer').length === 7`, 'overlay renderers');
+    if (url.endsWith('/overlay.html')) await page.wait(`document.querySelectorAll('#overlay-canvas > .module-layer').length === ${MODULE_IDS.length}`, 'overlay renderers');
     await page.settle();
     return page;
   } catch (error) { client.close(); throw error; }

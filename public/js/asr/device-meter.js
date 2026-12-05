@@ -27,6 +27,11 @@ function installStyles() {
   document.head.append(style);
 }
 
+function insecureContextMessage() {
+  const port = location.port ? `:${location.port}` : '';
+  return `局域网 HTTP 无法调用浏览器音频采集，请在本机打开 http://localhost${port} 采集（或在 Chrome / Edge 访问 chrome://flags/#unsafely-treat-insecure-origin-as-secure，将 ${location.origin} 加入白名单后重启浏览器）。`;
+}
+
 function explainDeviceError(error) {
   if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') {
     return '麦克风未授权：地址栏 → 麦克风 → 允许；Windows 设置 → 隐私和安全性 → 麦克风 → 允许桌面应用访问麦克风。';
@@ -77,9 +82,9 @@ export function createDeviceMeter({ select, list, constraints = {}, media = navi
     }
   }
 
-  function setProblem(text) {
+  function setProblem(text, retry = Boolean(text) && !tab) {
     problem = text;
-    showHint(text, Boolean(text) && !tab);
+    showHint(text, retry);
   }
 
   function paint(row, ratio) {
@@ -159,8 +164,7 @@ export function createDeviceMeter({ select, list, constraints = {}, media = navi
     starting = true;
     try {
       if (!window.isSecureContext) {
-        const port = location.port ? `:${location.port}` : '';
-        setProblem(`麦克风需通过本机地址使用：http://localhost${port} 或 http://127.0.0.1${port}。`);
+        setProblem(insecureContextMessage(), false);
         return;
       }
       if (!media) {
@@ -230,6 +234,11 @@ export function createDeviceMeter({ select, list, constraints = {}, media = navi
       return row;
     });
     list.replaceChildren(...rows);
+    if (!window.isSecureContext) {
+      list.hidden = true;
+      showHint(insecureContextMessage(), false);
+      return;
+    }
     list.hidden = tab;
     if (tab) showHint('启动识别时选择共享标签页音频。');
     else showHint(problem, Boolean(problem));
@@ -271,5 +280,6 @@ export function createDeviceMeter({ select, list, constraints = {}, media = navi
     if (context?.state === 'suspended') context.resume().catch(() => {});
     if (visible && !paused && !meters.size) start();
   }, { passive: true });
+  render();
   return { render, refresh, setPaused, setTab, stop };
 }

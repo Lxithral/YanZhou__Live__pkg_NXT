@@ -7,6 +7,8 @@ import { createAvoidance } from './stage/stage-avoidance.js';
 import { createSpeechRenderer } from './render/speech-renderer.js';
 import { createEventMarkRenderer } from './render/event-mark-renderer.js';
 import { createCountdownRenderer } from './render/countdown-renderer.js';
+import { createTickerRenderer } from './render/ticker-renderer.js';
+import { createScoreboardRenderer } from './render/scoreboard-renderer.js';
 
 const canvas = document.getElementById('overlay-canvas');
 const RENDERERS = {
@@ -17,6 +19,8 @@ const RENDERERS = {
   speech: createSpeechRenderer(canvas),
   eventMark: createEventMarkRenderer(canvas),
   countdown: createCountdownRenderer(canvas),
+  ticker: createTickerRenderer(canvas),
+  scoreboard: createScoreboardRenderer(canvas),
 };
 const lyricsClock = createLyricsClock();
 let stage = { settings: null, showOrder: null };

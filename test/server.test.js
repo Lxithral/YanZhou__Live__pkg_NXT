@@ -111,7 +111,7 @@ test('a control change immediately reaches another client and is saved on disk',
   const overlayInitial = await overlay.waitFor((message) => message.type === 'state');
   assert.deepEqual(overlayInitial.settings, initial.settings);
   assert.equal(initial.settings.version, 5);
-  assert.deepEqual(Object.keys(initial.settings.modules), ['logo', 'hosts', 'program', 'lyrics', 'speech', 'eventMark', 'countdown']);
+  assert.deepEqual(Object.keys(initial.settings.modules), ['logo', 'hosts', 'program', 'lyrics', 'speech', 'eventMark', 'countdown', 'ticker', 'scoreboard']);
 
   controller.send({ type: 'patch', id: 'custom-logo', patch: { modules: { logo: {
     title: '校园开放日', subtitle: 'LIVE · 2026', textColor: '#abcdef',
@@ -518,8 +518,8 @@ test('legacy prepared songs do not affect ordinary lyric playout or program chan
   const operator = await setup.connect(wsUrl);
   const songs = await operator.waitFor((message) => message.type === 'lyrics:songs');
   assert.equal(songs.prepared, undefined);
-  operator.send({ type: 'program:manage', id: 'link-removed', payload: { action: 'save', item: first } });
-  await operator.waitFor((message) => message.type === 'error' && message.id === 'link-removed');
+  operator.send({ type: 'program:manage', id: 'link-saved', payload: { action: 'save', item: first } });
+  await operator.waitFor((message) => message.type === 'management:result' && message.id === 'link-saved');
   assert.equal((await lyricCommand(operator, 'lyrics:take-prepared', { id: songId, source: 'manual' })).type, 'error');
   const selected = await lyricCommand(operator, 'lyrics:select-song', { id: songId });
   assert.equal(selected.songId, songId);
@@ -527,7 +527,7 @@ test('legacy prepared songs do not affect ordinary lyric playout or program chan
   operator.send({ type: 'program:manage', id: 'cue-second', payload: { action: 'select', id: second.id } });
   await operator.waitFor((message) => message.type === 'management:result' && message.id === 'cue-second');
   const { program, lyrics } = app.getState().settings.modules;
-  assert.equal(program.items[0].songId, undefined);
+  assert.equal(program.items[0].songId, songId);
   assert.equal(program.selectedId, second.id);
   assert.equal(lyrics.preparedSong, undefined);
   assert.equal(lyrics.song.id, songId);
@@ -546,11 +546,11 @@ test('emergency clear hides temporary modules together and preserves corner mark
   await lyricCommand(operator, 'lyrics:onair', { source: 'manual' }, 'push-manual');
   operator.send({ type: 'stage:clear', id: 'clear' });
   const cleared = await viewer.waitFor((message) => message.id === 'clear' && message.type === 'state');
-  for (const key of ['hosts', 'program', 'lyrics', 'speech']) {
+  for (const key of ['hosts', 'program', 'lyrics', 'speech', 'ticker', 'scoreboard']) {
     assert.equal(cleared.settings.modules[key].visible, false);
     assert.deepEqual(cleared.settings.modules[key].animation, config.modules[key].animation);
   }
-  assert.deepEqual(cleared.cleared, ['hosts', 'program', 'lyrics', 'speech']);
+  assert.deepEqual(cleared.cleared, ['hosts', 'program', 'lyrics', 'speech', 'ticker', 'scoreboard']);
   assert.equal(cleared.settings.modules.logo.visible, true);
   assert.equal(cleared.settings.modules.eventMark.visible, true);
   assert.equal(cleared.settings.modules.lyrics.armed, true);
