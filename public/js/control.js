@@ -8,13 +8,18 @@ import { createAvoidance } from './stage/stage-avoidance.js';
 import { createSpeechRenderer } from './render/speech-renderer.js';
 import { createEventMarkRenderer } from './render/event-mark-renderer.js';
 import { createCountdownRenderer } from './render/countdown-renderer.js';
+import { createTickerRenderer } from './render/ticker-renderer.js';
+import { createScoreboardRenderer } from './render/scoreboard-renderer.js';
 import { bindAsrControls } from './asr/asr-controls.js';
+import { bindTickerControls } from './stage/ticker-controls.js';
+import { bindScoreboardControls } from './stage/scoreboard-controls.js';
 
 import { initThemedSelects } from './core/themed-select.js';
+import { createLiveDeck } from './core/live-deck.js';
 
 const $ = (id) => document.getElementById(id);
 initThemedSelects();
-const MODULE_ORDER = ['logo', 'hosts', 'program', 'lyrics', 'speech', 'eventMark', 'countdown'];
+const MODULE_ORDER = ['logo', 'hosts', 'program', 'lyrics', 'speech', 'eventMark', 'countdown', 'ticker', 'scoreboard'];
 const lyricsClock = createLyricsClock();
 const ANIMATION_OPTIONS = [
   ['none', '无动画'],
@@ -27,7 +32,7 @@ const ANIMATION_OPTIONS = [
 ];
 const DEFAULT_ANIMATION = { enter: 'fade-up', exit: 'fade-down', duration: 600 };
 const GEOMETRY_KEYS = new Set(['x', 'y', 'scale']);
-const NO_CLAMP_KEYS = new Set(['x', 'y', 'scale', 'opacity', 'visible', 'autoHideAfterTear', 'animation', 'color', 'textColor', 'accentColor', 'queue']);
+const NO_CLAMP_KEYS = new Set(['x', 'y', 'scale', 'opacity', 'visible', 'autoHideAfterTear', 'autoLoadLyrics', 'animation', 'color', 'textColor', 'accentColor', 'queue', 'presets', 'speed', 'scrollMode']);
 
 const MODULES = {
   speech: {
@@ -46,12 +51,16 @@ const MODULES = {
     name: '活动角标',
     create: createEventMarkRenderer,
     fields: [
+      { key: 'label', id: 'eventMarkLabel', kind: 'text' },
+      { key: 'title', id: 'eventMarkTitle', kind: 'text' },
+      { key: 'showMark', id: 'eventMarkShowMark', kind: 'boolean' },
+      { key: 'textColor', id: 'eventMarkTextColor', hexId: 'eventMarkTextColorHex', kind: 'color' },
       { key: 'scale', id: 'eventMarkScale', numberId: 'eventMarkScaleNumber', kind: 'percent' },
       { key: 'opacity', id: 'eventMarkOpacity', numberId: 'eventMarkOpacityNumber', kind: 'opacity' },
     ],
     position: { x: 'eventMarkX', xRange: 'eventMarkXRange', xMax: 'eventMarkXMax', y: 'eventMarkY', yRange: 'eventMarkYRange', yMax: 'eventMarkYMax' },
     animation: { enter: 'eventMarkEnter', exit: 'eventMarkExit', duration: 'eventMarkDuration', durationNumber: 'eventMarkDurationNumber' },
-    summary() { return '烟洲中学 · 歌手大赛'; },
+    summary(module) { return [module.label, module.title].filter(Boolean).join(' · ') || '活动角标'; },
   },
   countdown: {
     name: '倒计时',
@@ -110,6 +119,7 @@ const MODULES = {
       { key: 'label', id: 'programLabel', kind: 'text' },
       { key: 'nextLabel', id: 'programNextLabel', kind: 'text' },
       { key: 'autoHideAfterTear', id: 'programAutoHideAfterTear', kind: 'boolean' },
+      { key: 'autoLoadLyrics', id: 'programAutoLoadLyrics', kind: 'boolean' },
       { key: 'scale', id: 'programScale', numberId: 'programScaleNumber', kind: 'percent' },
       { key: 'opacity', id: 'programOpacity', numberId: 'programOpacityNumber', kind: 'opacity' },
     ],
@@ -130,19 +140,61 @@ const MODULES = {
     animation: { enter: 'lyricsEnter', exit: 'lyricsExit', duration: 'lyricsDuration', durationNumber: 'lyricsDurationNumber' },
     summary() { return '歌词字幕'; },
   },
+  ticker: {
+    name: '公告条',
+    create: createTickerRenderer,
+    fields: [
+      { key: 'label', id: 'tickerLabel', kind: 'text' },
+      { key: 'scrollMode', id: 'tickerScrollMode', kind: 'select', fallback: 'scroll' },
+      { key: 'text', id: 'tickerText', kind: 'textarea' },
+      { key: 'accentColor', id: 'tickerAccent', hexId: 'tickerAccentHex', kind: 'color' },
+      { key: 'textColor', id: 'tickerTextColor', hexId: 'tickerTextColorHex', kind: 'color' },
+      { key: 'speed', id: 'tickerSpeed', numberId: 'tickerSpeedNumber', kind: 'raw' },
+      { key: 'scale', id: 'tickerScale', numberId: 'tickerScaleNumber', kind: 'percent' },
+      { key: 'opacity', id: 'tickerOpacity', numberId: 'tickerOpacityNumber', kind: 'opacity' },
+    ],
+    position: { x: 'tickerX', xRange: 'tickerXRange', xMax: 'tickerXMax', y: 'tickerY', yRange: 'tickerYRange', yMax: 'tickerYMax' },
+    animation: { enter: 'tickerEnter', exit: 'tickerExit', duration: 'tickerDuration', durationNumber: 'tickerDurationNumber' },
+    summary(module) {
+      const first = String(module.text ?? '').split(/\r?\n/u).map((s) => s.trim()).find(Boolean);
+      return first || '未填写公告';
+    },
+  },
+  scoreboard: {
+    name: '评分卡',
+    create: createScoreboardRenderer,
+    fields: [
+      { key: 'viewMode', id: 'scoreboardViewMode', kind: 'select', fallback: 'single' },
+      { key: 'topCount', id: 'scoreboardTopCount', numberId: 'scoreboardTopCountNumber', kind: 'raw' },
+      { key: 'label', id: 'scoreboardLabel', kind: 'text' },
+      { key: 'boardTitle', id: 'scoreboardBoardTitle', kind: 'text' },
+      { key: 'scale', id: 'scoreboardScale', numberId: 'scoreboardScaleNumber', kind: 'percent' },
+      { key: 'opacity', id: 'scoreboardOpacity', numberId: 'scoreboardOpacityNumber', kind: 'opacity' },
+    ],
+    position: { x: 'scoreboardX', xRange: 'scoreboardXRange', xMax: 'scoreboardXMax', y: 'scoreboardY', yRange: 'scoreboardYRange', yMax: 'scoreboardYMax' },
+    animation: { enter: 'scoreboardEnter', exit: 'scoreboardExit', duration: 'scoreboardDuration', durationNumber: 'scoreboardDurationNumber' },
+    summary(module) {
+      const entries = module.entries ?? [];
+      if (module.viewMode === 'ranking') return `${module.boardTitle || '实时得分榜'} · ${entries.filter((e) => typeof e.score === 'number').length} 人有分`;
+      const selected = entries.find(({ id }) => id === module.selectedId) ?? entries[0];
+      return selected ? `${selected.name}${typeof selected.score === 'number' ? ` · ${selected.score}分` : ''}` : '待录入成绩';
+    },
+  },
 };
 
 const FALLBACK_SETTINGS = {
-  version: 2,
+  version: 5,
   canvas: { width: 1920, height: 1080 },
   modules: {
     speech: { visible: false, textColor: '#F4F0E8', x: 240, y: 848, scale: 1, opacity: 100, animation: { enter: 'fade', exit: 'fade', duration: 200 } },
-    eventMark: { visible: true, x: 1544, y: 940, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
+    eventMark: { visible: true, showMark: true, label: '烟洲中学', title: '第四届歌手大赛', textColor: '#F5E2BC', x: 1544, y: 940, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
     countdown: { visible: false, label: '距离开始', target: '', textColor: '#F4F0E8', x: 760, y: 96, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 } },
     logo: { visible: true, showMark: true, title: '中山市烟洲中学', subtitle: 'YANZHOU · LIVE', textColor: '#F4F0E8', weight: 500, x: 112, y: 70, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
     hosts: { visible: false, label: '主持人', names: '张三\n李四', slotCount: 2, activeSlot: 0, style: 'h', customColors: false, accentColor: '#71C4DE', textColor: '#2C2C2E', x: 96, y: 912, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
-    program: { visible: false, autoHideAfterTear: false, label: '正在演出', current: '节目名称', nextLabel: '接下来', next: '下一个节目', accentColor: '#A69AF5', textColor: '#F4F0E8', x: 1280, y: 770, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
+    program: { visible: false, autoHideAfterTear: false, autoLoadLyrics: true, label: '正在演出', current: '节目名称', nextLabel: '接下来', next: '下一个节目', accentColor: '#A69AF5', textColor: '#F4F0E8', x: 1280, y: 770, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
     lyrics: { visible: true, accentColor: '#F4F0E8', textColor: '#F4F0E8', x: 240, y: 678, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
+    ticker: { visible: false, scrollMode: 'scroll', label: '现场通知', text: '欢迎收看中山市烟洲中学直播', speed: 90, presets: [], accentColor: '#772B2C', textColor: '#F4F0E8', x: 96, y: 984, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 } },
+    scoreboard: { visible: false, viewMode: 'single', label: '现场得分', boardTitle: '实时得分榜', topCount: 5, entries: [], selectedId: null, x: 1360, y: 520, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 500 } },
   },
 };
 
@@ -162,6 +214,13 @@ const stageControls = bindStageControls({
   send: (message) => socket.send(JSON.stringify(message)),
   edit, toast,
 });
+const tickerControls = bindTickerControls({ edit: (id, patch) => { edit(id, patch); flush(); }, toast });
+const scoreboardControls = bindScoreboardControls({
+  send: (message) => { if (ready && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message)); },
+  edit: (id, patch) => { edit(id, patch); flush(); },
+  toast,
+});
+let layoutLocked = false;
 const pendingPatches = new Map();
 const localIntent = new Map();
 const sentPatches = new Map();
@@ -203,6 +262,29 @@ const speechAsr = bindAsrControls({ prefix: 'speech-', owner: 'speech', timecode
   command: (type, options) => { if (ready) socket.send(JSON.stringify({ type, options })); },
 });
 $('speech-clear').onclick = () => { if (ready) socket.send(JSON.stringify({ type: 'speech:clear' })); };
+const sendWs = (message) => {
+  if (ready && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+};
+const liveDeck = createLiveDeck({
+  mount: $('liveDeck'),
+  onToggleModule(moduleId, visible) {
+    edit(moduleId, { visible });
+    flush();
+  },
+  onNavigateProgram: (direction) => stageControls.navigateProgram(direction),
+  onTearTicket: () => programTear.onclick(),
+  onCycleHost(index, person) {
+    edit('hosts', { activeSlot: index });
+    flush();
+    toast(`当前主持人：${person.name}`);
+  },
+  onLyricTransport: (action, value) => sendWs({ type: 'lyrics:transport', id: `deck-${crypto.randomUUID()}`, payload: { action, value } }),
+  onLyricManual: (action, value) => sendWs({ type: 'lyrics:manual', id: `deck-${crypto.randomUUID()}`, payload: { action, value } }),
+  onLyricSource: (source) => sendWs({ type: 'lyrics:onair', id: `deck-${crypto.randomUUID()}`, payload: { source } }),
+  onClearSpeech: () => sendWs({ type: 'speech:clear' }),
+  onEmergencyClear: () => emergencyClear.onclick(),
+  onNotify: toast,
+});
 
 function setInput(id, value) {
   const input = $(id);
@@ -423,38 +505,6 @@ function updatePositionControls(moduleId) {
   }
 }
 
-function renderModuleCard(moduleId, knownBounds) {
-  const module = settings.modules[moduleId];
-  const mapRect = document.querySelector(`[data-module-map="${moduleId}"]`);
-  if (mapRect) {
-    const { width: canvasWidth, height: canvasHeight } = settings.canvas;
-    const bounds = knownBounds ?? previewRenderers[moduleId].getBounds();
-    mapRect.style.left = `${module.x / canvasWidth * 100}%`;
-    mapRect.style.top = `${module.y / canvasHeight * 100}%`;
-    mapRect.style.width = `${Math.min(100, bounds.width / canvasWidth * 100)}%`;
-    mapRect.style.height = `${Math.min(100, bounds.height / canvasHeight * 100)}%`;
-  }
-  const detail = document.querySelector(`[data-module-detail="${moduleId}"]`);
-  if (detail) {
-    const label = (value) => ANIMATION_OPTIONS.find(([key]) => key === value)?.[1] ?? value;
-    detail.replaceChildren(
-      ...[['X', module.x], ['Y', module.y], ['', `${Math.round(module.scale * 100)}%`]].map(([key, value]) => {
-        const item = document.createElement('span');
-        const b = document.createElement('b');
-        item.textContent = key ? `${key} ` : '';
-        b.textContent = value;
-        item.append(b);
-        return item;
-      }),
-      Object.assign(document.createElement('span'), {
-        className: 'module-detail-anim',
-        textContent: `${label(module.animation.enter)}/${label(module.animation.exit)} ${module.animation.duration}ms`,
-        title: `出场 ${label(module.animation.enter)} · 退场 ${label(module.animation.exit)} · ${module.animation.duration} ms`,
-      }),
-    );
-  }
-}
-
 function moduleIsShowing(moduleId) {
   const module = settings.modules[moduleId];
   return moduleId === 'hosts' ? hasVisibleHosts(module) : module.visible;
@@ -470,6 +520,12 @@ function renderControls() {
       if (field.kind === 'color') {
         $(field.id).style.background = module[field.key];
         setInput(field.hexId, module[field.key].toUpperCase());
+        if (field.enabledBy) {
+          const enabled = Boolean(module[field.enabledBy]);
+          $(field.id).disabled = !enabled;
+          $(field.hexId).disabled = !enabled;
+          $(field.id).closest('.field').classList.toggle('is-disabled', !enabled);
+        }
       } else if (field.kind === 'boolean') {
         $(field.id).checked = Boolean(module[field.key]);
       } else if (field.kind === 'select') {
@@ -478,7 +534,15 @@ function renderControls() {
         const percent = Math.round(module[field.key] * 100);
         updateRange(field.id, percent);
         setInput(field.numberId, percent);
-      } else if (field.kind === 'opacity' || field.kind === 'weight') {
+      } else if (field.kind === 'choice') {
+        const value = module[field.key] ?? field.fallback;
+        for (const button of $(field.id).querySelectorAll('button')) {
+          const checked = button.dataset.value === value;
+          button.setAttribute('aria-checked', String(checked));
+          button.tabIndex = checked ? 0 : -1;
+        }
+        if (field.hintId) $(field.hintId).textContent = field.options.find(({ id }) => id === value)?.hint ?? '';
+      } else if (field.kind === 'opacity' || field.kind === 'weight' || field.kind === 'raw') {
         updateRange(field.id, module[field.key]);
         setInput(field.numberId, module[field.key]);
       } else {
@@ -502,7 +566,6 @@ function renderControls() {
     if (state) state.textContent = showing ? '画面中' : '未显示';
     const summary = document.querySelector(`[data-module-summary="${moduleId}"]`);
     if (summary && moduleId !== 'lyrics') summary.textContent = MODULES[moduleId].summary(module);
-    renderModuleCard(moduleId);
   }
   const liveCount = MODULE_ORDER.filter(moduleIsShowing).length;
   $('liveCount').textContent = `画面中 ${liveCount} / ${MODULE_ORDER.length}`;
@@ -570,7 +633,7 @@ function fitFocus() {
 function rebuildFocus() {
   focusRenderer?.dispose?.();
   $('focusCanvas').replaceChildren();
-  focusRenderer = MODULES[activeModule].create($('focusCanvas'), { sample: ['lyrics', 'speech'].includes(activeModule) });
+  focusRenderer = MODULES[activeModule].create($('focusCanvas'), { sample: ['lyrics', 'speech', 'ticker', 'scoreboard'].includes(activeModule) });
   focusRenderer.updateTicket?.(ticketState);
   focusRenderer.updateLyrics?.(lyricsClock);
   if (speechState) focusRenderer.updateSpeech?.(speechState);
@@ -579,6 +642,8 @@ function rebuildFocus() {
 
 function render() {
   stageControls.render(settings, ready);
+  tickerControls.render(settings);
+  scoreboardControls.render(settings, ready);
   renderTicketControl();
   speechAsr.update(sharedAsr, ready);
   $('speech-clear').disabled = !ready;
@@ -591,6 +656,7 @@ function render() {
   updateSaveStatus();
   $('autoAvoidToggle').checked = settings.layout?.autoAvoid !== false;
   avoidance.schedule();
+  liveDeck.update({ connected: ready, settings, stage: { ticket: ticketState }, lyricClock: lyricsClock, speechState });
 }
 
 function selectModule(moduleId) {
@@ -644,6 +710,8 @@ function applyServerState(message) {
   settings.modules.lyrics ??= structuredClone(FALLBACK_SETTINGS.modules.lyrics);
   settings.modules.speech ??= structuredClone(FALLBACK_SETTINGS.modules.speech);
   settings.modules.countdown ??= structuredClone(FALLBACK_SETTINGS.modules.countdown);
+  settings.modules.ticker ??= structuredClone(FALLBACK_SETTINGS.modules.ticker);
+  settings.modules.scoreboard ??= structuredClone(FALLBACK_SETTINGS.modules.scoreboard);
   if (message.id) sentPatches.delete(message.id);
   for (const [path, intent] of localIntent) {
     if (readValue(intent.module, intent.key) === intent.value) localIntent.delete(path);
@@ -745,22 +813,30 @@ function connect() {
       if (message.id === pendingTicketId) pendingTicketId = undefined;
       applyTicket(message.ticket, true);
       renderTicketControl();
+      liveDeck.update({ stage: { ticket: ticketState } });
+    } else if (message.type === 'program:lyric-cue') {
+      if (message.status === 'loaded') toast(`已为《${message.programTitle}》预载歌词《${message.songTitle}》（00:00 待命）`);
+      else if (message.status === 'playing') toast(`歌词播放中未打断，可手动载入《${message.songTitle}》`);
+      else if (message.status === 'missing') toast(`《${message.programTitle}》关联的歌词不在曲库中`);
     } else if (message.type === 'lyrics:state') {
       lyricsClock.apply(message);
       previewRenderers.lyrics.updateLyrics(lyricsClock);
       focusRenderer?.updateLyrics?.(lyricsClock);
       updateLyricsProgress();
+      liveDeck.update({ lyricClock: lyricsClock });
       revision = message.revision ?? revision;
       updateSaveStatus();
     } else if (message.type === 'lyrics:songs') {
       renderLyricsPlaylist(message);
       renderSkipNotice(message.skipped);
+      stageControls.setSongs(message.songs);
     } else if (message.type === 'speech:state') {
       speechState = message;
       previewRenderers.speech.updateSpeech(message);
       focusRenderer?.updateSpeech?.(message);
       $('speech-caption-status').textContent = !message.text ? '字幕待推送' :
         message.partial ? '临时识别 · 随语音更新' : '已确认 · 保留到清屏';
+      liveDeck.update({ speechState });
       avoidance.schedule();
     } else if (message.type === 'lyrics:asr') {
       sharedAsr = message;
@@ -820,6 +896,8 @@ function connect() {
     speechAsr.update(sharedAsr, false);
     previewRenderers.speech.updateSpeech({ text: '' });
     focusRenderer?.updateSpeech?.({ text: '' });
+    speechState = { text: '' };
+    liveDeck.update({ connected: false, speechState });
     clearTimeout(lyricsProgressTimer);
     for (const intent of localIntent.values()) addPending(intent.module, intent.key, intent.value);
     updateConnection('disconnected');
@@ -1059,6 +1137,47 @@ function bindAnimationFields(moduleId, animation) {
   }
 }
 
+function bindChoiceField(moduleId, field) {
+  const group = $(field.id);
+  const buttons = field.options.map(({ id, name, hint }) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('role', 'radio');
+    button.dataset.value = id;
+    button.title = hint;
+    // 缩略图直接用原项目的 presetPreview 渲染真实样式，再按按钮尺寸缩放。
+    button.innerHTML = '<span class="style-thumb" aria-hidden="true"></span><span class="style-name"></span>';
+    const HostAppearance = globalThis.HostAppearance;
+    button.querySelector('.style-thumb').append(HostAppearance.presetPreview({ title: '主持人', names: '张三、李四', appearance: HostAppearance.template(id) }));
+    button.querySelector('.style-name').textContent = name;
+    button.addEventListener('click', () => {
+      edit(moduleId, { [field.key]: id });
+      flush();
+    });
+    return button;
+  });
+  group.replaceChildren(...buttons);
+  const fitThumbs = () => {
+    for (const thumb of group.querySelectorAll('.style-thumb')) {
+      const visual = thumb.querySelector('.host-visual');
+      if (!visual || !visual.offsetWidth || !thumb.clientWidth) continue;
+      const scale = Math.min((thumb.clientWidth - 12) / visual.offsetWidth, (thumb.clientHeight - 8) / visual.offsetHeight);
+      visual.style.transform = `translate(-50%, -50%) scale(${scale})`;
+    }
+  };
+  new ResizeObserver(fitThumbs).observe(group);
+  document.fonts?.ready.then(fitThumbs);
+  group.addEventListener('keydown', (event) => {
+    const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const index = buttons.indexOf(document.activeElement);
+    const target = buttons[(Math.max(0, index) + step + buttons.length) % buttons.length];
+    target.focus();
+    target.click();
+  });
+}
+
 function bindFields() {
   for (const moduleId of MODULE_ORDER) {
     const meta = MODULES[moduleId];
@@ -1072,9 +1191,11 @@ function bindFields() {
         $(field.id).addEventListener('change', (event) => edit(moduleId, { [field.key]: event.target.checked }));
       } else if (field.kind === 'color') {
         bindColorField(moduleId, field);
+      } else if (field.kind === 'choice') {
+        bindChoiceField(moduleId, field);
       } else if (field.kind === 'percent') {
         bindRangeField(moduleId, field, 100);
-      } else if (field.kind === 'opacity' || field.kind === 'weight') {
+      } else if (field.kind === 'opacity' || field.kind === 'weight' || field.kind === 'raw') {
         bindRangeField(moduleId, field, 1);
       }
     }
@@ -1128,7 +1249,6 @@ function dragFrame() {
     $('summaryX').textContent = x;
     $('summaryY').textContent = y;
   }
-  renderModuleCard(moduleId, drag.bounds);
   const wait = DRAG_SEND_MS - (performance.now() - lastDragSend);
   if (wait <= 0) sendDragPosition();
   else if (!dragSendTimer) dragSendTimer = setTimeout(sendDragPosition, wait);
@@ -1138,7 +1258,7 @@ function bindDrag() {
   for (const moduleId of MODULE_ORDER) {
     const element = previewRenderers[moduleId].element;
     element.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0 || !settings.modules[moduleId].visible) return;
+      if (layoutLocked || event.button !== 0 || !settings.modules[moduleId].visible) return;
       if (['lyrics', 'speech'].includes(moduleId) && element.dataset.hasContent !== 'true') return;
       const wasSelected = activeModule === moduleId;
       event.preventDefault();
@@ -1247,7 +1367,7 @@ function bindGlobalControls() {
   }
   $('moduleVisible').addEventListener('click', () => edit(activeModule, { visible: !settings.modules[activeModule].visible }));
   $('previewStage').addEventListener('keydown', (event) => {
-    if (event.target !== $('previewStage') || !settings.modules[activeModule].visible) return;
+    if (layoutLocked || event.target !== $('previewStage') || !settings.modules[activeModule].visible) return;
     const amount = event.shiftKey ? 10 : 1;
     const moves = { ArrowLeft: [-amount, 0], ArrowRight: [amount, 0], ArrowUp: [0, -amount], ArrowDown: [0, amount] };
     if (!moves[event.key]) return;
@@ -1296,6 +1416,10 @@ function bindGlobalControls() {
     }
   });
   $('safeAreaToggle').addEventListener('change', (event) => { $('safeArea').hidden = !event.target.checked; });
+  $('lockLayoutToggle').addEventListener('change', (event) => {
+    layoutLocked = event.target.checked;
+    $('previewStage').classList.toggle('is-locked', layoutLocked);
+  });
   $('autoAvoidToggle').addEventListener('change', (event) => {
     const autoAvoid = event.target.checked;
     settings.layout = { ...settings.layout, autoAvoid };

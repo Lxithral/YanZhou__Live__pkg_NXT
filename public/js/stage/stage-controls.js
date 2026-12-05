@@ -59,6 +59,7 @@ export function bindStageControls({ send, edit, toast }) {
   let undoMove;
   let pickerSlot = null;
   let pendingHostSlot;
+  let songCatalog = [];
   const editors = new Map();
   const areas = {};
   for (const kind of ['hosts', 'program']) {
@@ -76,6 +77,7 @@ export function bindStageControls({ send, edit, toast }) {
     const status = node('div', '', 'stage-source');
     status.setAttribute('role', 'status');
     title.append(status);
+    const top = kind === 'hosts' ? node('div', undefined, 'stage-top') : null;
     const slots = node('div', undefined, 'stage-slots');
     const current = node('div', undefined, 'stage-current');
     const next = node('div', undefined, 'stage-next');
@@ -97,23 +99,31 @@ export function bindStageControls({ send, edit, toast }) {
     else hotkeys.append(kbd('←'), kbd('→'), node('span', '切节目'), kbd('0'), node('span', '显隐'));
     hotkeys.append(node('span', '点此框后生效', 'stage-hotkeys-hint'));
     hotkeys.tabIndex = 0;
-    hotkeys.setAttribute('role','group');
+    hotkeys.setAttribute('role', 'group');
     hotkeys.setAttribute('aria-label', kind === 'hosts' ? '主持人热键操作区' : '节目热键操作区');
     hotkeys.onkeydown = (event) => {
       if (event.target !== hotkeys || event.isComposing || event.repeat || event.ctrlKey || event.altKey || event.metaKey || !ready) return;
       const module = settings.modules[kind];
-      if (event.key === '0') edit(kind, { visible:!module.visible });
-      else if (kind === 'program' && ['ArrowLeft','ArrowRight'].includes(event.key)) {
-        command(kind, { action:'navigate', direction:event.key === 'ArrowLeft' ? -1 : 1 });
+      if (event.key === '0') edit(kind, { visible: !module.visible });
+      /* 单条显隐热键 1–4 已停用（画面只显示一位）：
+      else if (kind === 'hosts' && /^[1-4]$/u.test(event.key)) {
+        const index = Number(event.key) - 1;
+        if (index >= module.slotCount) return;
+        command(kind, { action:'slot', index, patch:{ hidden:!module.slots[index].hidden } });
+      }
+      */ else if (kind === 'program' && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+        command(kind, { action: 'navigate', direction: event.key === 'ArrowLeft' ? -1 : 1 });
       } else return;
       event.preventDefault();
+      event.stopPropagation();
     };
     const now = node('div', undefined, 'stage-now');
     now.append(current, next);
     area.append(title);
+    if (top) area.append(top);
     area.append(hotkeys, now, quickHead, quick, slots, library);
     grid.append(area);
-    areas[kind] = { area, badge, state, status, slots, current, next, quick, library, list, libraryCount };
+    areas[kind] = { area, badge, state, status, top, slots, current, next, quick, library, list, libraryCount };
   }
   sortable(areas.program.list);
   const sortTools = node('div', undefined, 'stage-sort-tools');
@@ -125,9 +135,36 @@ export function bindStageControls({ send, edit, toast }) {
   const sortUndo = button('撤销排序', () => {
     if (canUndo()) sendMove(undoMove.to, undoMove.from, true);
   }, 'sort-undo');
+  const autoMatchBtn = button('按歌名自动匹配歌词', () => {
+    if (!ready || !songCatalog.length) {
+      toast('曲库暂无可匹配的歌曲');
+      return;
+    }
+    const normalize = (v) => String(v ?? '').normalize('NFKC').trim().toLowerCase();
+    const byTitle = new Map();
+    for (const song of songCatalog) {
+      const key = normalize(song.title);
+      if (key && !byTitle.has(key)) byTitle.set(key, song.id);
+    }
+    const links = {};
+    let matched = 0;
+    for (const item of settings?.modules?.program?.items ?? []) {
+      const hit = byTitle.get(normalize(item.title));
+      if (hit && hit !== item.songId) {
+        links[item.id] = hit;
+        matched += 1;
+      }
+    }
+    if (!matched) {
+      toast('没有发现新的同名歌曲可关联');
+      return;
+    }
+    command('program', { action: 'link-songs', links });
+    toast(`已自动关联 ${matched} 个节目的歌词`);
+  }, 'auto-match-lyrics');
   const sortStatus = node('span', '', 'stage-section-note');
   sortStatus.setAttribute('role', 'status');
-  sortTools.append(sortLock, sortUndo, sortStatus);
+  sortTools.append(sortLock, sortUndo, autoMatchBtn, sortStatus);
   areas.program.list.before(sortTools);
 
   const personPicker = node('dialog', undefined, 'stage-person-picker');
@@ -154,6 +191,22 @@ export function bindStageControls({ send, edit, toast }) {
     areas.hosts.slots.querySelector(`[data-focus-key="pick-person-${pickerSlot}"]`)?.focus({ preventScroll:true });
     pickerSlot = null;
   });
+  const hostPosition = node('div', undefined, 'stage-position');
+  hostPosition.append(node('strong', '字幕条位置'));
+  for (const [key, caption] of [['x','X 坐标（左边距）'],['bottom','Y 坐标（底边距）']]) {
+    const label = node('label', caption);
+    const input = node('input');
+    input.className = 'text-input';
+    input.type = 'number'; input.min = '0'; input.max = key === 'x' ? '1920' : '1080';
+    input.dataset.position = key;
+    input.setAttribute('aria-label', caption);
+    input.oninput = () => {
+      if (!ready || !Number.isFinite(input.valueAsNumber)) return;
+      const hosts = settings.modules.hosts;
+      edit('hosts', key === 'x' ? { x:input.valueAsNumber } : { y:1080 - 160 * hosts.scale - input.valueAsNumber });
+    };
+    label.append(input); hostPosition.append(label);
+  }
   let drag;
   const programOrder = () => settings?.modules.program.items?.map(({ id }) => id) ?? [];
   const sameOrder = (first, second) => first.length === second.length && first.every((id, i) => id === second[i]);
@@ -374,6 +427,12 @@ export function bindStageControls({ send, edit, toast }) {
     if (upcoming) cell.dataset.next = 'true';
     cell.append(node('span', item.number || String(index + 1).padStart(2,'0'), 'stage-number'),
       node('strong', item.title, 'stage-quick-title'));
+    if (item.songId) {
+      const mark = node('span', '♪', 'stage-song-link');
+      const linked = songCatalog.find((s) => s.id === item.songId);
+      mark.title = linked ? `已关联歌词：《${linked.title}》` : '已关联歌词';
+      cell.append(mark);
+    }
     if (item.type) cell.append(node('small', item.type, 'stage-quick-type'));
     quickCache.set(item.id, { signature, cell });
     cell.dataset.recordId = item.id;
@@ -381,7 +440,7 @@ export function bindStageControls({ send, edit, toast }) {
   }
   function activateHostSlot(index) {
     const hosts = settings.modules.hosts;
-    edit('hosts', { activeSlot:index, slotCount:Math.max(hosts.slotCount, index + 1) });
+    edit('hosts', { activeSlot: index, slotCount: Math.max(hosts.slotCount, index + 1) });
   }
   function selectHostSlot(index, personId) {
     if (!ready || request) return false;
@@ -389,7 +448,7 @@ export function bindStageControls({ send, edit, toast }) {
     const slot = hosts.slots?.[index];
     if (!slot || !hosts.people?.some(({ id }) => id === (personId ?? slot.personId))) return false;
     if (slot.hidden || (personId !== undefined && personId !== slot.personId)) {
-      if (!command('hosts', { action:'slot', index, patch:{ hidden:false, ...(personId !== undefined && { personId }) } })) return false;
+      if (!command('hosts', { action: 'slot', index, patch: { hidden: false, ...(personId !== undefined && { personId }) } })) return false;
       // 管理命令落盘后再改当前槽位与启用数量，避免旧快照覆盖同时发出的 patch。
       pendingHostSlot = index;
     } else activateHostSlot(index);
@@ -487,6 +546,11 @@ export function bindStageControls({ send, edit, toast }) {
       const heading = node('div', undefined, 'stage-record-title');
       heading.append(node('h4', kind === 'hosts' ? item.name : item.title));
       if (kind === 'program' && item.type) heading.append(node('span', item.type, 'stage-type'));
+      if (kind === 'program' && item.songId) {
+        const linked = songCatalog.find((s) => s.id === item.songId);
+        const tag = node('span', linked ? `♪ ${linked.title}` : '♪ 已关联歌词', 'stage-type stage-song-tag');
+        heading.append(tag);
+      }
       summary.append(head, heading);
       const meta = kind === 'hosts' ? item.title : item.performer;
       if (meta) {
@@ -552,6 +616,22 @@ export function bindStageControls({ send, edit, toast }) {
       input.dataset.focusKey = `edit-${kind}-${item.id}-${name}`;
       l.append(input); fields.append(l);
     }
+    if (kind === 'program') {
+      const l = node('label', '关联歌词（切到此节目自动预载）');
+      const select = node('select', undefined, 'select-input');
+      select.name = 'songId';
+      select.append(new Option('不关联歌词', ''));
+      for (const song of songCatalog) {
+        select.append(new Option(`${song.title}${song.artist ? ` · ${song.artist}` : ''}`, song.id));
+      }
+      if (item.songId && !songCatalog.some((s) => s.id === item.songId)) {
+        select.append(new Option(`缺失曲目 (${item.songId.slice(0, 6)})`, item.songId));
+      }
+      select.value = item.songId ?? '';
+      select.dataset.focusKey = `edit-${kind}-${item.id}-songId`;
+      l.append(select);
+      fields.append(l);
+    }
     const message = node('p', '', 'stage-editor-status');
     message.setAttribute('role','status');
     const actions = node('div', undefined, 'stage-actions');
@@ -594,6 +674,19 @@ export function bindStageControls({ send, edit, toast }) {
         areas[kind].state.classList.toggle('is-live', on);
         areas[kind].area.dataset.live = String(on);
       }
+      areas.hosts.top.replaceChildren();
+      /* 「显示数量 1–4 位」已去掉：固定四个框，一次只上屏一位。
+      const count = node('div', undefined, 'stage-count');
+      count.append(node('span', '显示数量'));
+      const numbers = node('div', undefined, 'stage-count-buttons');
+      for (let n = 1; n <= 4; n++) {
+        const b = button(`${n} 位`, () => edit('hosts', { slotCount:n }), `count-${n}`);
+        b.setAttribute('aria-pressed', String(hosts.slotCount === n)); numbers.append(b);
+      }
+      count.append(numbers);
+      areas.hosts.top.append(count,hostPosition);
+      */
+      /* 字幕条位置（X/Y）已去掉，位置在预览里拖动或在下方位置段调整。 */
       renderHostSlots(hosts);
       if (personPicker.open) renderPersonPicker();
       const index = items.findIndex((p) => p.id === program.selectedId);
@@ -621,11 +714,21 @@ export function bindStageControls({ send, edit, toast }) {
       pendingFocus = undefined;
       if (refocus) document.querySelector(`[data-focus-key="${CSS.escape(refocus)}"]`)?.focus({ preventScroll:true });
     }
+    for (const input of hostPosition.querySelectorAll('input')) {
+      if (document.activeElement !== input) input.value = Math.round(input.dataset.position === 'x' ? hosts.x : 1080 - 160 * hosts.scale - hosts.y);
+    }
     refreshEnabled();
   }
   return {
     render,
-    navigateProgram: () => command('program',{ action:'navigate', direction:1 }),
+    setSongs(nextSongs = []) {
+      songCatalog = nextSongs;
+      quickCache.clear();
+      libraryCache.program.clear();
+      if (settings) { last = undefined; render(settings, ready); }
+    },
+    navigateProgram: (direction = 1) => command('program', { action: 'navigate', direction }),
+    selectProgram: (id) => command('program', { action: 'select', id }),
     disconnected() {
       followUps = [];
       pendingHostSlot = undefined;

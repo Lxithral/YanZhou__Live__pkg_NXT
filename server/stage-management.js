@@ -5,6 +5,7 @@ const PROGRAMS = JSON.parse(readFileSync(new URL('../config/program-defaults.jso
 const STYLES = ['h', 'g', 'i'];
 const COLORS = { h: ['#143B83', '#123571'], g: ['#792B2D', '#792B2D'], i: ['#792B2D', '#58232C'] };
 const ID = /^[a-zA-Z0-9_-]{1,64}$/u;
+const SONG_ID = /^[0-9a-f]{32}$/u;
 
 function fields(value, allowed) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -21,16 +22,26 @@ function itemId(id) {
   if (typeof id !== 'string' || !ID.test(id)) throw new Error('资料编号无效。');
   return id;
 }
-function record(value, kind, allowLegacySongLink = false) {
+function songLink(value) {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value !== 'string' || !SONG_ID.test(value)) throw new Error('关联歌曲编号无效。');
+  return value;
+}
+function record(value, kind) {
   const limits = kind === 'hosts' ? { name: 80, title: 120, bio: 1000 } :
     { number: 40, type: 80, title: 80, performer: 1000, desc: 2000, cover: 500 };
-  fields(value, ['id', ...Object.keys(limits), ...(allowLegacySongLink && kind === 'program' ? ['songId'] : [])]);
-  return { id: itemId(value.id), ...Object.fromEntries(Object.entries(limits).map(([key, max]) =>
+  fields(value, ['id', ...Object.keys(limits), ...(kind === 'program' ? ['songId'] : [])]);
+  const base = { id: itemId(value.id), ...Object.fromEntries(Object.entries(limits).map(([key, max]) =>
     [key, text(value[key] ?? '', max, key === (kind === 'hosts' ? 'name' : 'title'))])) };
+  if (kind === 'program') {
+    const linked = songLink(value.songId);
+    if (linked) base.songId = linked;
+  }
+  return base;
 }
-function list(values, kind, allowLegacySongLink) {
+function list(values, kind) {
   if (!Array.isArray(values) || values.length > 200) throw new Error('资料库最多 200 项。');
-  const result = values.map((value) => record(value, kind, allowLegacySongLink));
+  const result = values.map((value) => record(value, kind));
   if (new Set(result.map(({ id }) => id)).size !== result.length) throw new Error('资料编号重复。');
   return result;
 }
@@ -48,7 +59,7 @@ export function defaultManagement(kind, module) {
   const items = PROGRAMS.map((p, i) => record({ ...p, id: `program-${i + 1}` }, kind));
   return projectProgram({ items, selectedId: items[0]?.id ?? null, visible: false });
 }
-export function validateManagement(module, kind, { allowLegacySongLink = false } = {}) {
+export function validateManagement(module, kind) {
   if (kind === 'hosts') {
     const people = list(module.people, kind);
     if (!Array.isArray(module.slots) || module.slots.length !== 4) throw new Error('必须保留四个槽位。');
@@ -66,7 +77,7 @@ export function validateManagement(module, kind, { allowLegacySongLink = false }
     if (Buffer.byteLength(JSON.stringify(result)) > 80 * 1024) throw new Error('人物资料库超过 80 KiB。');
     return result;
   }
-  const items = list(module.items, kind, allowLegacySongLink);
+  const items = list(module.items, kind);
   if (module.selectedId !== null && !items.some(({ id }) => id === module.selectedId)) throw new Error('当前节目不存在。');
   if (items.length && module.selectedId === null) throw new Error('请选择当前节目。');
   if (Buffer.byteLength(JSON.stringify(items)) > 80 * 1024) throw new Error('节目资料库超过 80 KiB。');
@@ -77,7 +88,7 @@ function projectProgram(module) {
   return { ...module, current: module.items[index]?.title ?? '', next: module.items[index + 1]?.title ?? '', queue: '' };
 }
 export function applyManagement(module, kind, payload) {
-  fields(payload, ['action', 'item', 'id', 'direction', 'index', 'patch', 'order', 'move']);
+  fields(payload, ['action', 'item', 'id', 'direction', 'index', 'patch', 'order', 'move', 'links']);
   const next = structuredClone(module);
   const key = kind === 'hosts' ? 'people' : 'items';
   const records = next[key];
@@ -86,8 +97,21 @@ export function applyManagement(module, kind, payload) {
     const item = record(payload.item, kind);
     const index = records.findIndex(({ id }) => id === item.id);
     if (index < 0) records.push(item);
-    else records[index] = { ...records[index], ...item };
+    else records[index] = item;
     if (kind === 'program' && next.selectedId === null) next.selectedId = item.id;
+  } else if (kind === 'program' && payload.action === 'link-songs') {
+    fields(payload, ['action', 'links']);
+    if (!payload.links || typeof payload.links !== 'object' || Array.isArray(payload.links)) {
+      throw new Error('歌曲关联表格式无效。');
+    }
+    const byId = new Map(records.map((entry) => [entry.id, entry]));
+    for (const [programId, linkedSongId] of Object.entries(payload.links)) {
+      const target = byId.get(itemId(programId));
+      if (!target) continue;
+      const validSongId = songLink(linkedSongId);
+      if (validSongId) target.songId = validSongId;
+      else delete target.songId;
+    }
   } else if (payload.action === 'delete') {
     fields(payload, ['action', 'id']);
     const index = records.findIndex(({ id }) => id === itemId(payload.id));
