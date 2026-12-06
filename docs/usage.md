@@ -214,13 +214,13 @@ C 列启动采集，A 列推送时间轴并播放后，勾选「时间轴自动�
     },
     "lyrics": { "visible": true, "textColor": "#F4F0E8" },
     "speech": { "visible": false, "textColor": "#F4F0E8" },
-    "eventMark": { "visible": true },
+    "eventMark": { "visible": true, "kicker": "烟洲中学", "title": "第四届歌手大赛" },
     "countdown": { "visible": false, "label": "距离开始", "target": "19:30", "textColor": "#F4F0E8" }
   }
 }
 ```
 
-Logo 的 `variant` 为 `school` 或 `rhythm`，标题、校徽显隐、颜色与字重只用于校徽样式。人物 `slots` 必须始终保留四项；旧样式与颜色字段由服务端兼容处理，节选中省略。未提供 `layout.autoAvoid` 时默认开启避让。
+Logo 的 `variant` 为 `school` 或 `rhythm`，标题、校徽显隐、颜色与字重只用于校徽样式。活动角标的 `kicker`（上方小字，可留空）和 `title`（主标题）可在主控台直接编辑，左侧标志固定使用原图；文字过长时自动缩小排进角标宽度。人物 `slots` 必须始终保留四项；旧样式与颜色字段由服务端兼容处理，节选中省略。未提供 `layout.autoAvoid` 时默认开启避让。
 
 服务端字段范围：颜色为六位 HEX，坐标 X 0–1920／Y 0–1080，`scale` 0.25–3，`opacity` 0–100。**服务端接受动画时长 100–3000 ms；当前界面只提供 200–2000 ms**，不要把界面滑条范围误认为配置校验的完整范围。实际拖动位置还受模块尺寸与安全区约束。
 
@@ -264,6 +264,7 @@ assets/                 本地字体与图像
   mark-emblem.png         人物飘带校徽
   yanzhou-rhythm.png       YZBTVS 节拍线挂角
   yanzhou-watermark.png    节目票根校徽
+  singing-competition-emblem.png  活动角标左侧标志（由原角标图裁出）
 test/                   node --test 测试
 tools/                  启动、浏览器检查与截图脚本
   browser-fixture.cjs      浏览器脚本共享的临时服务／配置入口
@@ -298,6 +299,6 @@ npm run screenshots
 
 | Node 测试 | 界面联动 | 响应式布局 | 文档截图 |
 | :---: | :---: | :---: | :---: |
-| **122 / 122** | **24 / 24** | **112 / 112** | **3 张已核对** |
+| **123 / 123** | **28 / 28** | **112 / 112** | **3 张已核对** |
 
 以上检查不涵盖 OBS 实际出画延迟或真实云端识别效果，现场仍需彩排。

@@ -46,12 +46,18 @@ const MODULES = {
     name: '活动角标',
     create: createEventMarkRenderer,
     fields: [
+      { key: 'kicker', id: 'eventMarkKicker', kind: 'text' },
+      { key: 'title', id: 'eventMarkTitle', kind: 'text' },
       { key: 'scale', id: 'eventMarkScale', numberId: 'eventMarkScaleNumber', kind: 'percent' },
       { key: 'opacity', id: 'eventMarkOpacity', numberId: 'eventMarkOpacityNumber', kind: 'opacity' },
     ],
     position: { x: 'eventMarkX', xRange: 'eventMarkXRange', xMax: 'eventMarkXMax', y: 'eventMarkY', yRange: 'eventMarkYRange', yMax: 'eventMarkYMax' },
     animation: { enter: 'eventMarkEnter', exit: 'eventMarkExit', duration: 'eventMarkDuration', durationNumber: 'eventMarkDurationNumber' },
-    summary() { return '烟洲中学 · 歌手大赛'; },
+    summary(module) {
+      const kicker = String(module.kicker ?? '').trim();
+      const title = String(module.title ?? '').trim();
+      return title ? [kicker, title].filter(Boolean).join(' · ') : '活动角标';
+    },
   },
   countdown: {
     name: '倒计时',
@@ -137,7 +143,7 @@ const FALLBACK_SETTINGS = {
   canvas: { width: 1920, height: 1080 },
   modules: {
     speech: { visible: false, textColor: '#F4F0E8', x: 240, y: 848, scale: 1, opacity: 100, animation: { enter: 'fade', exit: 'fade', duration: 200 } },
-    eventMark: { visible: true, x: 1544, y: 940, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
+    eventMark: { visible: true, kicker: '烟洲中学', title: '第四届歌手大赛', x: 1544, y: 940, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
     countdown: { visible: false, label: '距离开始', target: '', textColor: '#F4F0E8', x: 760, y: 96, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 } },
     logo: { visible: true, showMark: true, title: '中山市烟洲中学', subtitle: 'YANZHOU · LIVE', textColor: '#F4F0E8', weight: 500, x: 112, y: 70, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
     hosts: { visible: false, label: '主持人', names: '张三\n李四', slotCount: 2, activeSlot: 0, style: 'h', customColors: false, accentColor: '#71C4DE', textColor: '#2C2C2E', x: 96, y: 912, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
@@ -423,38 +429,6 @@ function updatePositionControls(moduleId) {
   }
 }
 
-function renderModuleCard(moduleId, knownBounds) {
-  const module = settings.modules[moduleId];
-  const mapRect = document.querySelector(`[data-module-map="${moduleId}"]`);
-  if (mapRect) {
-    const { width: canvasWidth, height: canvasHeight } = settings.canvas;
-    const bounds = knownBounds ?? previewRenderers[moduleId].getBounds();
-    mapRect.style.left = `${module.x / canvasWidth * 100}%`;
-    mapRect.style.top = `${module.y / canvasHeight * 100}%`;
-    mapRect.style.width = `${Math.min(100, bounds.width / canvasWidth * 100)}%`;
-    mapRect.style.height = `${Math.min(100, bounds.height / canvasHeight * 100)}%`;
-  }
-  const detail = document.querySelector(`[data-module-detail="${moduleId}"]`);
-  if (detail) {
-    const label = (value) => ANIMATION_OPTIONS.find(([key]) => key === value)?.[1] ?? value;
-    detail.replaceChildren(
-      ...[['X', module.x], ['Y', module.y], ['', `${Math.round(module.scale * 100)}%`]].map(([key, value]) => {
-        const item = document.createElement('span');
-        const b = document.createElement('b');
-        item.textContent = key ? `${key} ` : '';
-        b.textContent = value;
-        item.append(b);
-        return item;
-      }),
-      Object.assign(document.createElement('span'), {
-        className: 'module-detail-anim',
-        textContent: `${label(module.animation.enter)}/${label(module.animation.exit)} ${module.animation.duration}ms`,
-        title: `出场 ${label(module.animation.enter)} · 退场 ${label(module.animation.exit)} · ${module.animation.duration} ms`,
-      }),
-    );
-  }
-}
-
 function moduleIsShowing(moduleId) {
   const module = settings.modules[moduleId];
   return moduleId === 'hosts' ? hasVisibleHosts(module) : module.visible;
@@ -500,9 +474,6 @@ function renderControls() {
     toggle.closest('.module-card')?.classList.toggle('is-live', showing);
     const state = document.querySelector(`[data-module-state="${moduleId}"]`);
     if (state) state.textContent = showing ? '画面中' : '未显示';
-    const summary = document.querySelector(`[data-module-summary="${moduleId}"]`);
-    if (summary && moduleId !== 'lyrics') summary.textContent = MODULES[moduleId].summary(module);
-    renderModuleCard(moduleId);
   }
   const liveCount = MODULE_ORDER.filter(moduleIsShowing).length;
   $('liveCount').textContent = `画面中 ${liveCount} / ${MODULE_ORDER.length}`;
@@ -679,8 +650,6 @@ function renderSkipNotice(skipped) {
 
 function renderLyricsPlaylist({ songs, activeId, skipped }) {
   const activeSong = songs.find((song) => song.id === activeId);
-  const lyricsSummary = document.querySelector('[data-module-summary="lyrics"]');
-  if (lyricsSummary) lyricsSummary.textContent = activeSong ? `《${activeSong.title}》${activeSong.artist ? ` · ${activeSong.artist}` : ''}` : (skipped ? '未载入歌曲 · 上次的歌已跳过' : '未载入歌曲');
   const list = $('lyricsPlaylist');
   const focused = list.contains(document.activeElement) ? document.activeElement.dataset : undefined;
   let focusTarget;
@@ -1128,7 +1097,6 @@ function dragFrame() {
     $('summaryX').textContent = x;
     $('summaryY').textContent = y;
   }
-  renderModuleCard(moduleId, drag.bounds);
   const wait = DRAG_SEND_MS - (performance.now() - lastDragSend);
   if (wait <= 0) sendDragPosition();
   else if (!dragSendTimer) dragSendTimer = setTimeout(sendDragPosition, wait);
@@ -1161,9 +1129,7 @@ function bindDrag() {
         left: parseFloat(element.style.left) || 0,
         top: parseFloat(element.style.top) || 0,
         zoom: previewZoom,
-        // 尺寸在拖动中不变，开始时量一次，之后每帧不再强制布局。
         limits,
-        bounds: renderer.getBounds(),
         offset: { dx: 0, dy: 0, ...avoidance.offsets()[moduleId] },
         moved: false,
         frame: 0,

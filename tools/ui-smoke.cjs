@@ -62,6 +62,18 @@ runBrowserTask('ui-smoke', async ({ page, state, patch, command, modules, output
   await overlay.wait(`document.querySelector('.countdown-label')?.textContent === '距离演出' && document.querySelector('[data-part="seconds"]')?.textContent !== '--'`, 'countdown output');
   check('countdown label and timer render', true);
 
+  await control.click('[data-module-button="eventMark"]');
+  check('activity mark has editable kicker and title', await control.evaluate(`['eventMarkKicker', 'eventMarkTitle'].every((id) => document.getElementById(id) instanceof HTMLInputElement)`));
+  await control.fill('#eventMarkKicker', '烟洲中学·艺术节');
+  await control.fill('#eventMarkTitle', '第十届校园歌手大赛');
+  await saved((value) => value.settings.modules.eventMark.kicker === '烟洲中学·艺术节'
+    && value.settings.modules.eventMark.title === '第十届校园歌手大赛'
+    && value.savedRevision === value.revision, 'activity mark text saved');
+  await overlay.wait(`document.querySelector('.event-mark-kicker')?.textContent === '烟洲中学·艺术节' && document.querySelector('.event-mark-title')?.textContent === '第十届校园歌手大赛'`, 'activity mark text output');
+  check('activity mark text edits reach disk and output', true);
+  check('activity mark keeps the original emblem artwork', await overlay.evaluate(`(() => { const image = document.querySelector('.event-mark-emblem'); return image instanceof HTMLImageElement && image.complete && image.naturalWidth === 274 && image.naturalHeight === 262; })()`));
+  check('module cards no longer show position, size or animation details', await control.evaluate(`document.querySelectorAll('[data-module-summary], [data-module-detail], [data-module-map], .module-map, .module-foot').length === 0`));
+
   const lyrics = await page('lyrics.html');
   check('lyrics desk loads the fixture library', await lyrics.evaluate(`document.getElementById('current-song').textContent === '青春的回响' && document.querySelectorAll('#timeline-list > li').length === 8`));
   const before = (await state()).settings.modules.lyrics.manual.current;

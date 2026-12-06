@@ -1093,6 +1093,37 @@ test('the hosts caption style defaults for older files, syncs to every client, a
   const second = await setup.start();
   assert.equal(second.app.getState().settings.modules.hosts.style, 'h', 'a v7 style name falls back to the first style');
 });
+test('the activity mark text defaults for older files, saves edits and rejects over-long text', async (t) => {
+  const setup = await fixture(t);
+  const legacy = structuredClone(DEFAULT_SETTINGS);
+  delete legacy.modules.eventMark.kicker;
+  delete legacy.modules.eventMark.title;
+  await writeFile(setup.settingsPath, JSON.stringify(legacy));
+  const before = await readFile(setup.settingsPath, 'utf8');
+  const first = await setup.start();
+  const client = await setup.connect(first.wsUrl);
+  const initial = await client.waitFor((message) => message.type === 'state');
+  assert.equal(initial.settings.modules.eventMark.kicker, '烟洲中学');
+  assert.equal(initial.settings.modules.eventMark.title, '第四届歌手大赛');
+  assert.equal(await readFile(setup.settingsPath, 'utf8'), before, 'missing activity mark text does not rewrite the file');
+
+  client.send({ type: 'patch', id: 'mark-text', patch: { modules: { eventMark: { kicker: '烟洲中学 · 艺术节', title: '第十届校园歌手大赛' } } } });
+  const synced = await client.waitFor((message) => message.id === 'mark-text' && message.type === 'state');
+  assert.equal(synced.settings.modules.eventMark.kicker, '烟洲中学 · 艺术节');
+  assert.equal(synced.settings.modules.eventMark.title, '第十届校园歌手大赛');
+  await client.waitFor((message) => message.type === 'saved');
+  assert.equal(JSON.parse(await readFile(setup.settingsPath, 'utf8')).modules.eventMark.title, '第十届校园歌手大赛');
+
+  for (const [key, value] of [['title', 'x'.repeat(81)], ['kicker', 'x'.repeat(41)]]) {
+    client.send({ type: 'patch', id: `mark-${key}`, patch: { modules: { eventMark: { [key]: value } } } });
+    assert.equal((await client.waitFor((message) => message.id === `mark-${key}`)).type, 'error', `an over-long ${key} is rejected`);
+  }
+  client.send({ type: 'patch', id: 'mark-empty', patch: { modules: { eventMark: { kicker: '' } } } });
+  const empty = await client.waitFor((message) => message.id === 'mark-empty' && message.type === 'state');
+  assert.equal(empty.settings.modules.eventMark.kicker, '');
+  assert.equal(empty.settings.modules.eventMark.title, '第十届校园歌手大赛');
+  await setup.stop(first.app);
+});
 test('a program card style saved by the v10 preview is ignored without rewriting the file, and is no longer accepted', async (t) => {
   const setup = await fixture(t);
   for (const cardStyle of ['ticket', 'classic']) {

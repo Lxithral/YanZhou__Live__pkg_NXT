@@ -210,7 +210,7 @@ async function runBrowserTask(name, task) {
       if (launchError) throw launchError;
       if (browser.exitCode !== null) throw new Error(`Browser exited with code ${browser.exitCode}`);
       try { return Number((await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]) || false; }
-      catch (error) { if (error.code !== 'ENOENT') throw error; return false; }
+      catch (error) { if (!['ENOENT', 'EBUSY', 'EACCES', 'EPERM'].includes(error.code)) throw error; return false; }
     }, 'browser DevTools startup', 15000);
     const devtools = `http://127.0.0.1:${port}`;
     browserClient = await connect((await fetchJson(`${devtools}/json/version`)).webSocketDebuggerUrl);

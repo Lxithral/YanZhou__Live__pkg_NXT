@@ -48,6 +48,7 @@ const FIELD_RULES = {
   variant: { kind: 'choice', values: ['school', 'rhythm'], label: '挂角样式' },
   showMark: { kind: 'boolean', label: '显示校徽' },
   title: { kind: 'text', max: 80, label: '主标题' },
+  kicker: { kind: 'text', max: 40, label: '上方小字' },
   subtitle: { kind: 'text', max: 120, label: '副标题' },
   label: { kind: 'text', max: 40, label: '标签' },
   target: { kind: 'text', max: 40, label: '目标时间' },
@@ -70,7 +71,7 @@ const FIELD_RULES = {
   activeSlot: { kind: 'number', min: 0, max: 3, label: '当前主持人' },
 };
 // Fields that older settings files may lack; a missing value takes the default.
-const OPTIONAL_DEFAULTS = { logo: { variant: 'school' }, hosts: { style: 'h', customColors: false, activeSlot: 0 }, program: { autoHideAfterTear: false } };
+const OPTIONAL_DEFAULTS = { logo: { variant: 'school' }, hosts: { style: 'h', customColors: false, activeSlot: 0 }, program: { autoHideAfterTear: false }, eventMark: { kicker: '烟洲中学', title: '第四届歌手大赛' } };
 
 const MODULE_FIELDS = {
   logo: ['visible', 'variant', 'showMark', 'title', 'subtitle', 'textColor', 'weight', 'x', 'y', 'scale', 'opacity'],
@@ -78,7 +79,7 @@ const MODULE_FIELDS = {
   program: ['visible', 'autoHideAfterTear', 'label', 'current', 'nextLabel', 'next', 'queue', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
   lyrics: ['visible', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
   speech: ['visible', 'textColor', 'x', 'y', 'scale', 'opacity'],
-  eventMark: ['visible', 'x', 'y', 'scale', 'opacity'],
+  eventMark: ['visible', 'kicker', 'title', 'x', 'y', 'scale', 'opacity'],
   countdown: ['visible', 'label', 'target', 'textColor', 'x', 'y', 'scale', 'opacity'],
 };
 
@@ -145,7 +146,7 @@ export const DEFAULT_SETTINGS = {
       animation: { enter: 'fade', exit: 'fade', duration: 200 },
     },
     eventMark: {
-      visible: true, x: 1544, y: 940, scale: 1, opacity: 100,
+      visible: true, kicker: '烟洲中学', title: '第四届歌手大赛', x: 1544, y: 940, scale: 1, opacity: 100,
       animation: { enter: 'none', exit: 'none', duration: 200 },
     },
     countdown: {
