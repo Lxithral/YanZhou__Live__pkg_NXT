@@ -518,12 +518,18 @@
         </div>
         <div class="module-panel" data-module-panel="scoreboard" hidden>
           <details class="settings-section" open>
-            <summary><h3><span>01</span>评分与榜单</h3></summary>
+            <summary><h3><span>01</span>评分与奖项</h3></summary>
             <div class="field-grid">
-              <div class="field"><label class="field-label" for="scoreboardViewMode">卡片模式</label><select class="select-input" id="scoreboardViewMode"><option value="single">单人亮分卡</option><option value="ranking">实时得分榜</option></select></div>
-              <div class="field"><label class="field-label" for="scoreboardTopCount">榜单人数</label><div class="slider-line"><input id="scoreboardTopCount" class="range-input" type="range" min="1" max="12" step="1"><div class="number-unit"><input id="scoreboardTopCountNumber" type="number" min="1" max="12" step="1" aria-label="榜单人数"><span>名</span></div></div></div>
-              <div class="field"><label class="field-label" for="scoreboardLabel">单人卡标签</label><input class="text-input" id="scoreboardLabel" type="text" maxlength="40" autocomplete="off" placeholder="现场得分"></div>
-              <div class="field"><label class="field-label" for="scoreboardBoardTitle">榜单标题</label><input class="text-input" id="scoreboardBoardTitle" type="text" maxlength="40" autocomplete="off" placeholder="实时得分榜"></div>
+              <div class="field field-wide">
+                <div class="sb-tab-switch" id="scoreboardTabs" role="tablist" aria-label="评分与奖项切换">
+                  <button type="button" role="tab" data-sb-tab="scores" aria-selected="true" class="active">实时打分榜</button>
+                  <button type="button" role="tab" data-sb-tab="awards" aria-selected="false">获奖名单（拖拽）</button>
+                </div>
+              </div>
+              <div class="field" data-sb-score-field><label class="field-label" for="scoreboardViewMode">显示模式</label><select class="select-input" id="scoreboardViewMode"><option value="single">单人亮分卡</option><option value="ranking">实时得分榜</option><option value="awards">获奖名单</option></select></div>
+              <div class="field" data-sb-score-field><label class="field-label" for="scoreboardTopCount">榜单人数</label><div class="slider-line"><input id="scoreboardTopCount" class="range-input" type="range" min="1" max="12" step="1"><div class="number-unit"><input id="scoreboardTopCountNumber" type="number" min="1" max="12" step="1" aria-label="榜单人数"><span>名</span></div></div></div>
+              <div class="field" data-sb-score-field><label class="field-label" for="scoreboardLabel">单人卡标签</label><input class="text-input" id="scoreboardLabel" type="text" maxlength="40" autocomplete="off" placeholder="现场得分"></div>
+              <div class="field" data-sb-score-field><label class="field-label" for="scoreboardBoardTitle">榜单标题</label><input class="text-input" id="scoreboardBoardTitle" type="text" maxlength="40" autocomplete="off" placeholder="实时得分榜"></div>
               <div class="field field-wide"><div id="scoreboardManager"></div></div>
             </div>
           </details>

@@ -112,6 +112,27 @@ runBrowserTask('ui-smoke', async ({ page, state, patch, command, modules, output
   check('visibility toggle saves both states', true);
   await control.screenshot(path.join(output, 'ui-final.png'));
 
+  // 公告条单行右进左出滚动检查 & 评分卡一二三等奖展示模式检查
+  await patch('ticker', { visible: true, scrollMode: 'scroll', label: '现场通知', text: '欢迎收看烟洲中学第四届歌手大赛直播' });
+  await overlay.wait(`document.querySelectorAll('.ticker-board .ticker-copy').length === 1 && document.querySelector('.ticker-board .ticker-viewport')?.classList.contains('is-scrolling')`, 'ticker single-copy scroll');
+  check('ticker renders single copy right-to-left scroll', true);
+
+  await command('scoreboard:manage', {
+    action: 'awards-add-items',
+    items: [{ name: '高二（1）班', meta: '' }, { name: '高二（16）班', meta: '' }],
+    tierId: 'tier-first',
+  });
+  await command('scoreboard:manage', {
+    action: 'awards-add-items',
+    items: [{ name: '高一（8）班', meta: '《大眠》' }],
+    tierId: 'tier-second',
+  });
+  await command('scoreboard:manage', { action: 'awards-set-meta', activeTierId: '', viewMode: 'awards', visible: true });
+  await overlay.wait(`!document.querySelector('.scoreboard-board .sb-awards').hidden && document.querySelector('.scoreboard-board .sb-awards').textContent.includes('高二（1）班') && document.querySelector('.scoreboard-board .sb-awards').textContent.includes('高一（8）班') && !document.querySelector('.scoreboard-board .sb-awards').textContent.includes('三等奖')`, 'awards overview rendered without empty tiers');
+  await command('scoreboard:manage', { action: 'awards-set-meta', activeTierId: 'tier-first', viewMode: 'awards', visible: true });
+  await overlay.wait(`document.querySelector('.scoreboard-board .sb-awards').classList.contains('is-spotlight') && document.querySelector('.scoreboard-board .sb-spotlight-title')?.textContent === '一等奖'`, 'awards spotlight rendered');
+  check('scoreboard independent awards mode hides empty tiers and renders spotlight', true);
+
   // 底部导播条点击激活热键防误触与双页切换过渡检查
   check('live deck has nine tally buttons', await control.evaluate(`document.querySelectorAll('#liveDeck .deck-tally').length === 9`));
   const cdBefore = (await state()).settings.modules.countdown.visible;
@@ -137,11 +158,10 @@ runBrowserTask('ui-smoke', async ({ page, state, patch, command, modules, output
   await control.click('.page-nav a[href="/lyrics.html"]');
   await control.wait(`location.pathname === '/lyrics.html' && !!document.querySelector('.lyric-workspace') && document.querySelectorAll('#live-deck .deck-tally').length === 9`, 'navigated to lyrics');
   await control.click('.page-nav a[href="/control.html"]');
-  await control.wait(`location.pathname === '/control.html' && !!document.querySelector('.app-shell') && document.querySelectorAll('#liveDeck .deck-tally').length === 9`, 'navigated back to control');
+  await control.wait(`location.pathname === '/control.html' && !!document.querySelector('.app-shell') && !document.getElementById('emergencyClear')?.disabled && document.querySelectorAll('#liveDeck .deck-tally').length === 9`, 'navigated back to control');
   check('control and lyrics page transition works cleanly', true);
 
   const beforeClear = (await state()).settings.modules;
-  await control.wait(`document.getElementById('emergencyClear') && !document.getElementById('emergencyClear').disabled`, 'control reconnected after navigation');
   await control.click('#emergencyClear');
   await saved((value) => ['hosts', 'program', 'lyrics', 'speech', 'ticker', 'scoreboard'].every((id) => !value.settings.modules[id].visible), 'emergency clear');
   const cleared = (await state()).settings.modules;

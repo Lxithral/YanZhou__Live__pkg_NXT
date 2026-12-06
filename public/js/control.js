@@ -175,6 +175,14 @@ const MODULES = {
     animation: { enter: 'scoreboardEnter', exit: 'scoreboardExit', duration: 'scoreboardDuration', durationNumber: 'scoreboardDurationNumber' },
     summary(module) {
       const entries = module.entries ?? [];
+      if (module.viewMode === 'awards') {
+        const awards = module.awards ?? {};
+        const tiers = awards.tiers ?? [];
+        const activeTier = awards.activeTierId ? tiers.find((t) => t.id === awards.activeTierId) : null;
+        if (activeTier) return `奖项揭晓 · ${activeTier.name}（${activeTier.items?.length ?? 0}）`;
+        const total = tiers.reduce((sum, t) => sum + (t.items?.length ?? 0), 0);
+        return `${awards.title || '获奖名单'} · ${total} 个`;
+      }
       if (module.viewMode === 'ranking') return `${module.boardTitle || '实时得分榜'} · ${entries.filter((e) => typeof e.score === 'number').length} 人有分`;
       const selected = entries.find(({ id }) => id === module.selectedId) ?? entries[0];
       return selected ? `${selected.name}${typeof selected.score === 'number' ? ` · ${selected.score}分` : ''}` : '待录入成绩';
@@ -194,7 +202,7 @@ const FALLBACK_SETTINGS = {
     program: { visible: false, autoHideAfterTear: false, autoLoadLyrics: true, label: '正在演出', current: '节目名称', nextLabel: '接下来', next: '下一个节目', accentColor: '#A69AF5', textColor: '#F4F0E8', x: 1280, y: 770, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
     lyrics: { visible: true, accentColor: '#F4F0E8', textColor: '#F4F0E8', x: 240, y: 678, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
     ticker: { visible: false, scrollMode: 'scroll', label: '现场通知', text: '欢迎收看中山市烟洲中学直播', speed: 90, presets: [], accentColor: '#772B2C', textColor: '#F4F0E8', x: 96, y: 984, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 } },
-    scoreboard: { visible: false, viewMode: 'single', label: '现场得分', boardTitle: '实时得分榜', topCount: 5, entries: [], selectedId: null, x: 1360, y: 520, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 500 } },
+    scoreboard: { visible: false, viewMode: 'single', label: '现场得分', boardTitle: '实时得分榜', topCount: 5, entries: [], selectedId: null, awards: { title: '获奖名单', activeTierId: '', tiers: [], pool: [] }, x: 1360, y: 520, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 500 } },
   },
 };
 

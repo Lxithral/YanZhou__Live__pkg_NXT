@@ -77,6 +77,38 @@ test('applyScoreboardManagement imports performers from program items and suppor
   assert.equal(shown.viewMode, 'single');
   assert.equal('mode' in shown, false);
   assert.equal(shown.selectedId, scored.entries[0].id);
+
+  // 独立奖项拖拽看板（与分数彻底解耦）：添加班级、跨奖项拖拽移动、同框排序、自定义奖项与删奖自动退回待分配池
+  const withClasses = applyScoreboardManagement(shown, {
+    action: 'awards-add-items',
+    items: [
+      { name: '高二（1）班', meta: '' },
+      { name: '高二（16）班', meta: '《身骑白马》' },
+      { name: '高一（8）班', meta: '' },
+    ],
+    tierId: null,
+  });
+  assert.equal(withClasses.awards.pool.length, 3);
+  assert.equal(withClasses.entries.length, 2); // 不影响打分榜选手
+
+  const [c1, c2, c3] = withClasses.awards.pool;
+  let state = applyScoreboardManagement(withClasses, { action: 'awards-move-item', itemId: c1.id, toTierId: 'tier-first', toIndex: 0 });
+  state = applyScoreboardManagement(state, { action: 'awards-move-item', itemId: c2.id, toTierId: 'tier-first', toIndex: 0 });
+  assert.deepEqual(state.awards.tiers[0].items.map((i) => i.name), ['高二（16）班', '高二（1）班']);
+
+  // 新增自定义奖项、拖入班级，再删除该奖项验证卡片退回待分配池不丢数据
+  state = applyScoreboardManagement(state, { action: 'awards-add-tier', name: '特等奖', style: 'gold' });
+  const customTier = state.awards.tiers.at(-1);
+  state = applyScoreboardManagement(state, { action: 'awards-move-item', itemId: c3.id, toTierId: customTier.id });
+  assert.equal(state.awards.tiers.find((t) => t.id === customTier.id).items.length, 1);
+
+  state = applyScoreboardManagement(state, { action: 'awards-set-meta', title: '艺术节荣誉榜', activeTierId: 'tier-first', viewMode: 'awards', visible: true });
+  assert.equal(state.viewMode, 'awards');
+  assert.equal(state.awards.title, '艺术节荣誉榜');
+  assert.equal(state.awards.activeTierId, 'tier-first');
+
+  state = applyScoreboardManagement(state, { action: 'awards-delete-tier', tierId: customTier.id });
+  assert.equal(state.awards.pool.some((i) => i.id === c3.id), true);
 });
 
 test('switching program auto-cues linked song when paused and avoids interrupting when playing', async () => {

@@ -74,7 +74,7 @@ const FIELD_RULES = {
   text: { kind: 'text', max: 1000, label: '公告内容' },
   speed: { kind: 'number', min: 30, max: 240, label: '滚动速度' },
   presets: { kind: 'presets', maxItems: 30, maxLength: 240, label: '常用公告' },
-  viewMode: { kind: 'choice', values: ['single', 'ranking'], label: '评分卡模式' },
+  viewMode: { kind: 'choice', values: ['single', 'ranking', 'awards'], label: '评分卡模式' },
   boardTitle: { kind: 'text', max: 40, label: '榜单标题' },
   topCount: { kind: 'number', min: 1, max: 12, label: '榜单显示人数' },
 };
@@ -331,7 +331,7 @@ function validateModule(moduleId, module) {
   if (moduleId === 'program') ['items', 'selectedId'].forEach((key) => allowed.add(key));
   // v10 测试版曾保存 program.cardStyle（ticket / classic）；现在只有票根卡，读到时直接忽略。
   if (moduleId === 'program') allowed.add('cardStyle');
-  if (moduleId === 'scoreboard') ['entries', 'selectedId', 'mode'].forEach((key) => allowed.add(key));
+  if (moduleId === 'scoreboard') ['entries', 'selectedId', 'awards', 'mode', 'awardFilter'].forEach((key) => allowed.add(key));
   if (moduleId === 'lyrics') {
     Object.keys(DEFAULT_LYRICS).forEach((key) => allowed.add(key));
     allowed.add('song');
