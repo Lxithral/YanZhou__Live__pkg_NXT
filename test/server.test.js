@@ -111,7 +111,7 @@ test('a control change immediately reaches another client and is saved on disk',
   const overlayInitial = await overlay.waitFor((message) => message.type === 'state');
   assert.deepEqual(overlayInitial.settings, initial.settings);
   assert.equal(initial.settings.version, 5);
-  assert.deepEqual(Object.keys(initial.settings.modules), ['logo', 'hosts', 'program', 'lyrics', 'speech', 'eventMark', 'countdown']);
+  assert.deepEqual(Object.keys(initial.settings.modules), ['logo', 'hosts', 'program', 'lyrics', 'speech', 'eventMark', 'countdown', 'ticker', 'scoreboard']);
 
   controller.send({ type: 'patch', id: 'custom-logo', patch: { modules: { logo: {
     title: '校园开放日', subtitle: 'LIVE · 2026', textColor: '#abcdef',
@@ -518,8 +518,8 @@ test('legacy prepared songs do not affect ordinary lyric playout or program chan
   const operator = await setup.connect(wsUrl);
   const songs = await operator.waitFor((message) => message.type === 'lyrics:songs');
   assert.equal(songs.prepared, undefined);
-  operator.send({ type: 'program:manage', id: 'link-removed', payload: { action: 'save', item: first } });
-  await operator.waitFor((message) => message.type === 'error' && message.id === 'link-removed');
+  operator.send({ type: 'program:manage', id: 'link-saved', payload: { action: 'save', item: first } });
+  await operator.waitFor((message) => message.type === 'management:result' && message.id === 'link-saved');
   assert.equal((await lyricCommand(operator, 'lyrics:take-prepared', { id: songId, source: 'manual' })).type, 'error');
   const selected = await lyricCommand(operator, 'lyrics:select-song', { id: songId });
   assert.equal(selected.songId, songId);
@@ -527,7 +527,7 @@ test('legacy prepared songs do not affect ordinary lyric playout or program chan
   operator.send({ type: 'program:manage', id: 'cue-second', payload: { action: 'select', id: second.id } });
   await operator.waitFor((message) => message.type === 'management:result' && message.id === 'cue-second');
   const { program, lyrics } = app.getState().settings.modules;
-  assert.equal(program.items[0].songId, undefined);
+  assert.equal(program.items[0].songId, songId);
   assert.equal(program.selectedId, second.id);
   assert.equal(lyrics.preparedSong, undefined);
   assert.equal(lyrics.song.id, songId);
@@ -546,11 +546,11 @@ test('emergency clear hides temporary modules together and preserves corner mark
   await lyricCommand(operator, 'lyrics:onair', { source: 'manual' }, 'push-manual');
   operator.send({ type: 'stage:clear', id: 'clear' });
   const cleared = await viewer.waitFor((message) => message.id === 'clear' && message.type === 'state');
-  for (const key of ['hosts', 'program', 'lyrics', 'speech']) {
+  for (const key of ['hosts', 'program', 'lyrics', 'speech', 'ticker', 'scoreboard']) {
     assert.equal(cleared.settings.modules[key].visible, false);
     assert.deepEqual(cleared.settings.modules[key].animation, config.modules[key].animation);
   }
-  assert.deepEqual(cleared.cleared, ['hosts', 'program', 'lyrics', 'speech']);
+  assert.deepEqual(cleared.cleared, ['hosts', 'program', 'lyrics', 'speech', 'ticker', 'scoreboard']);
   assert.equal(cleared.settings.modules.logo.visible, true);
   assert.equal(cleared.settings.modules.eventMark.visible, true);
   assert.equal(cleared.settings.modules.lyrics.armed, true);
@@ -1093,35 +1093,55 @@ test('the hosts caption style defaults for older files, syncs to every client, a
   const second = await setup.start();
   assert.equal(second.app.getState().settings.modules.hosts.style, 'h', 'a v7 style name falls back to the first style');
 });
-test('the activity mark text defaults for older files, saves edits and rejects over-long text', async (t) => {
+test('the activity mark text defaults for older files, migrates the legacy kicker and rejects over-long text', async (t) => {
   const setup = await fixture(t);
   const legacy = structuredClone(DEFAULT_SETTINGS);
-  delete legacy.modules.eventMark.kicker;
+  delete legacy.modules.eventMark.showMark;
+  delete legacy.modules.eventMark.label;
+  delete legacy.modules.eventMark.textColor;
   delete legacy.modules.eventMark.title;
   await writeFile(setup.settingsPath, JSON.stringify(legacy));
   const before = await readFile(setup.settingsPath, 'utf8');
   const first = await setup.start();
   const client = await setup.connect(first.wsUrl);
   const initial = await client.waitFor((message) => message.type === 'state');
-  assert.equal(initial.settings.modules.eventMark.kicker, '烟洲中学');
+  assert.equal(initial.settings.modules.eventMark.label, '烟洲中学');
   assert.equal(initial.settings.modules.eventMark.title, '第四届歌手大赛');
   assert.equal(await readFile(setup.settingsPath, 'utf8'), before, 'missing activity mark text does not rewrite the file');
 
-  client.send({ type: 'patch', id: 'mark-text', patch: { modules: { eventMark: { kicker: '烟洲中学 · 艺术节', title: '第十届校园歌手大赛' } } } });
+  client.send({ type: 'patch', id: 'mark-text', patch: { modules: { eventMark: { label: '烟洲中学 · 艺术节', title: '第十届校园歌手大赛' } } } });
   const synced = await client.waitFor((message) => message.id === 'mark-text' && message.type === 'state');
-  assert.equal(synced.settings.modules.eventMark.kicker, '烟洲中学 · 艺术节');
+  assert.equal(synced.settings.modules.eventMark.label, '烟洲中学 · 艺术节');
   assert.equal(synced.settings.modules.eventMark.title, '第十届校园歌手大赛');
   await client.waitFor((message) => message.type === 'saved');
   assert.equal(JSON.parse(await readFile(setup.settingsPath, 'utf8')).modules.eventMark.title, '第十届校园歌手大赛');
 
-  for (const [key, value] of [['title', 'x'.repeat(81)], ['kicker', 'x'.repeat(41)]]) {
+  for (const [key, value] of [['title', 'x'.repeat(81)], ['label', 'x'.repeat(41)]]) {
     client.send({ type: 'patch', id: `mark-${key}`, patch: { modules: { eventMark: { [key]: value } } } });
     assert.equal((await client.waitFor((message) => message.id === `mark-${key}`)).type, 'error', `an over-long ${key} is rejected`);
   }
-  client.send({ type: 'patch', id: 'mark-empty', patch: { modules: { eventMark: { kicker: '' } } } });
+  client.send({ type: 'patch', id: 'mark-empty', patch: { modules: { eventMark: { label: '' } } } });
   const empty = await client.waitFor((message) => message.id === 'mark-empty' && message.type === 'state');
-  assert.equal(empty.settings.modules.eventMark.kicker, '');
+  assert.equal(empty.settings.modules.eventMark.label, '');
   assert.equal(empty.settings.modules.eventMark.title, '第十届校园歌手大赛');
+  await setup.stop(first.app);
+});
+test('a v5 settings file that stored the activity mark kicker loads as the label', async (t) => {
+  const setup = await fixture(t);
+  const legacy = structuredClone(DEFAULT_SETTINGS);
+  delete legacy.modules.eventMark.label;
+  legacy.modules.eventMark.kicker = '烟洲中学 · 艺术节';
+  await writeFile(setup.settingsPath, JSON.stringify(legacy));
+  const first = await setup.start();
+  const client = await setup.connect(first.wsUrl);
+  const initial = await client.waitFor((message) => message.type === 'state');
+  assert.equal(initial.settings.modules.eventMark.label, '烟洲中学 · 艺术节');
+  assert.equal(Object.hasOwn(initial.settings.modules.eventMark, 'kicker'), false, 'the legacy key is dropped');
+  const migratedFile = JSON.parse(await readFile(setup.settingsPath, 'utf8'));
+  assert.equal(migratedFile.modules.eventMark.label, '烟洲中学 · 艺术节', 'the legacy kicker is written back as label');
+  assert.equal(Object.hasOwn(migratedFile.modules.eventMark, 'kicker'), false);
+  client.send({ type: 'patch', id: 'mark-kicker', patch: { modules: { eventMark: { kicker: 'x' } } } });
+  assert.equal((await client.waitFor((message) => message.id === 'mark-kicker')).type, 'error', 'kicker is no longer an accepted field');
   await setup.stop(first.app);
 });
 test('a program card style saved by the v10 preview is ignored without rewriting the file, and is no longer accepted', async (t) => {

@@ -44,7 +44,7 @@ npm start
 
 ## 控制面板
 
-「模块」栏可切换七个模块，模块卡片上的按钮直接控制显隐。设置区通常分为四段：
+「模块」栏可切换九个模块，模块卡片上的按钮直接控制显隐。设置区通常分为四段：
 
 - **显示内容**：Logo 样式、标题与校徽；人物槽位和资料库；节目库；歌词播放顺序；倒计时标签与目标时间等。
 - **外观**：整体大小和透明度，以及适用模块的文字颜色。校徽保留原图颜色；Logo 的校徽样式支持 MiSans 可变字体字重 150–700。当前人物飘带与节目票根采用固定配色。
@@ -53,7 +53,7 @@ npm start
 
 拖动时约每秒 30 次同步位置，松手后写盘。界面显示自动保存与连接状态。主题可跟随系统或选择深／浅色；预览背景可选实色灰底、浅色底或中性灰棋盘格，主预览与局部放大共用选择，并保存在当前浏览器，不影响输出画面。
 
-顶部「歌词台」在同一标签页切换，「打开输出页」另开标签页。现场彩排时，先确认七个模块的实际位置与可见状态，再测试歌词走表和现场音源。
+顶部「歌词台」在同一标签页切换，「打开输出页」另开标签页。现场彩排时，先确认九个模块的实际位置与可见状态，再测试歌词走表和现场音源。
 
 ### 实际热键
 
@@ -67,6 +67,7 @@ npm start
 | 主预览画布 | 方向键，或 `Shift` + 方向键 | 移动当前可见模块 1 px，或 10 px。 |
 | 模块标签 | 方向键、`Home` / `End` | 切换模块，或跳到首个／末个模块。 |
 | 歌词台手动热键框或歌词行按钮 | `Enter`、`→`、空格；`←`；`Esc` | 下一句；上一句；清屏。 |
+| 底部「导播热键 · 点击激活」框 | `1–9`、`[`/`]`、`T`、`H`、`Space`、`←`/`→`、`Shift+C`、`Backspace`/`Delete`×2、`Esc` | 九图层显隐、节目上下项、撕票、换主持、歌词播控/微调、清字幕、连按两次删除应急清屏、退出激活。 |
 
 人物热键当前只有整体显隐，数字 `1–4` 不切槽位。切换当前主持人请点击人物卡片。
 
@@ -214,13 +215,15 @@ C 列启动采集，A 列推送时间轴并播放后，勾选「时间轴自动�
     },
     "lyrics": { "visible": true, "textColor": "#F4F0E8" },
     "speech": { "visible": false, "textColor": "#F4F0E8" },
-    "eventMark": { "visible": true, "kicker": "烟洲中学", "title": "第四届歌手大赛" },
-    "countdown": { "visible": false, "label": "距离开始", "target": "19:30", "textColor": "#F4F0E8" }
+    "eventMark": { "visible": true, "showMark": true, "label": "烟洲中学", "title": "第四届歌手大赛", "textColor": "#F5E2BC" },
+    "countdown": { "visible": false, "label": "距离开始", "target": "19:30", "textColor": "#F4F0E8" },
+    "ticker": { "visible": false, "scrollMode": "scroll", "label": "现场通知", "text": "欢迎收看直播", "speed": 90, "presets": [] },
+    "scoreboard": { "visible": false, "viewMode": "single", "label": "现场得分", "boardTitle": "实时得分榜", "topCount": 5 }
   }
 }
 ```
 
-Logo 的 `variant` 为 `school` 或 `rhythm`，标题、校徽显隐、颜色与字重只用于校徽样式。活动角标的 `kicker`（上方小字，可留空）和 `title`（主标题）可在主控台直接编辑，左侧标志固定使用原图；文字过长时自动缩小排进角标宽度。人物 `slots` 必须始终保留四项；旧样式与颜色字段由服务端兼容处理，节选中省略。未提供 `layout.autoAvoid` 时默认开启避让。
+Logo 的 `variant` 为 `school` 或 `rhythm`，标题、校徽显隐、颜色与字重只用于校徽样式。活动角标的 `label`（上方小字，可留空）、`title`（主标题）与 `showMark`（校徽开关）可在主控台直接编辑；窗口会把旧版的 `kicker` 自动迁移成 `label`。文字自左向右排布，超出画面右边缘时自动缩小字号。人物 `slots` 必须始终保留四项；旧样式与颜色字段由服务端兼容处理，节选中省略。未提供 `layout.autoAvoid` 时默认开启避让。
 
 服务端字段范围：颜色为六位 HEX，坐标 X 0–1920／Y 0–1080，`scale` 0.25–3，`opacity` 0–100。**服务端接受动画时长 100–3000 ms；当前界面只提供 200–2000 ms**，不要把界面滑条范围误认为配置校验的完整范围。实际拖动位置还受模块尺寸与安全区约束。
 
@@ -253,7 +256,7 @@ public/                 浏览器直接加载的前端，无打包步骤
   overlay.html            OBS 透明输出
   css/                    页面样式
   js/core/                模块层、主题、自定义下拉等公共逻辑
-  js/render/              七个模块渲染器
+  js/render/              九个模块渲染器
   js/lyrics/              LRC 模型与客户端时钟
   js/asr/                 识别控件、参数、设备电平与音频 worklet
   js/stage/               资料管理和自动避让
@@ -264,7 +267,6 @@ assets/                 本地字体与图像
   mark-emblem.png         人物飘带校徽
   yanzhou-rhythm.png       YZBTVS 节拍线挂角
   yanzhou-watermark.png    节目票根校徽
-  singing-competition-emblem.png  活动角标左侧标志（由原角标图裁出）
 test/                   node --test 测试
 tools/                  启动、浏览器检查与截图脚本
   browser-fixture.cjs      浏览器脚本共享的临时服务／配置入口
@@ -289,8 +291,8 @@ npm run screenshots
 ```
 
 - `npm test`：运行 Node 测试，覆盖服务、资料管理、歌词、识别协议、避让和滚动等行为。
-- `npm run check:ui`：检查三个页面、七个模块与主要控制行为。
-- `npm run check:layout`：检查 7 个尺寸、深／浅主题，以及七个主控台面板和歌词台，共 112 个场景。
+- `npm run check:ui`：检查三个页面、九个模块与主要控制行为。
+- `npm run check:layout`：检查 7 个尺寸、深／浅主题，以及九个主控台面板和歌词台，共 140 个场景。
 - `npm run screenshots`：生成 [control-panel.png](../docs/screenshots/control-panel.png)、[lyrics-desk.png](../docs/screenshots/lyrics-desk.png) 和 [overlay-modules.png](../docs/screenshots/overlay-modules.png)，均为 1920 × 1080。
 
 三个浏览器命令共用 [browser-fixture.cjs](../tools/browser-fixture.cjs)：自动创建临时演示配置、临时曲库与浏览器资料，服务和浏览器调试端口均随机分配并只监听回环地址；不接触现场设置、曲库、凭证或现有浏览器资料，也不建立云端 ASR 连接。自动查找 Chrome 或 Edge，找不到时用环境变量 `BROWSER_PATH` 指向浏览器可执行文件。报告与失败截图输出到 `tools/.tmp/`，临时服务与浏览器在完成后关闭。

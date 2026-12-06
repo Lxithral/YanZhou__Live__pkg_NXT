@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { applyManagement, defaultManagement, validateManagement } from './stage-management.js';
+import { applyScoreboardManagement, defaultScoreboardManagement, validateScoreboardManagement } from './scoreboard-management.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { constants } from 'node:fs';
@@ -35,8 +36,8 @@ function primaryLanAddress() {
   return null;
 }
 
-export const MODULE_IDS = ['logo', 'hosts', 'program', 'lyrics', 'speech', 'eventMark', 'countdown'];
-const TEMPORARY_MODULES = ['hosts', 'program', 'lyrics', 'speech'];
+export const MODULE_IDS = ['logo', 'hosts', 'program', 'lyrics', 'speech', 'eventMark', 'countdown', 'ticker', 'scoreboard'];
+const TEMPORARY_MODULES = ['hosts', 'program', 'lyrics', 'speech', 'ticker', 'scoreboard'];
 const ANIMATION_PRESETS = ['none', 'fade', 'fade-up', 'fade-down', 'slide-left', 'slide-right', 'scale-in'];
 const DEFAULT_ANIMATION = { enter: 'fade-up', exit: 'fade-down', duration: 600 };
 // 与 program-renderer.js 的撕开动画时长一致；撕完后才执行节目单退场。
@@ -48,7 +49,6 @@ const FIELD_RULES = {
   variant: { kind: 'choice', values: ['school', 'rhythm'], label: '挂角样式' },
   showMark: { kind: 'boolean', label: '显示校徽' },
   title: { kind: 'text', max: 80, label: '主标题' },
-  kicker: { kind: 'text', max: 40, label: '上方小字' },
   subtitle: { kind: 'text', max: 120, label: '副标题' },
   label: { kind: 'text', max: 40, label: '标签' },
   target: { kind: 'text', max: 40, label: '目标时间' },
@@ -68,19 +68,36 @@ const FIELD_RULES = {
   style: { kind: 'choice', values: ['h', 'g', 'i'], label: '样式' },
   customColors: { kind: 'boolean', label: '自定义颜色' },
   autoHideAfterTear: { kind: 'boolean', label: '撕开票根后自动隐藏' },
+  autoLoadLyrics: { kind: 'boolean', label: '切节目自动预载歌词' },
   activeSlot: { kind: 'number', min: 0, max: 3, label: '当前主持人' },
+  scrollMode: { kind: 'choice', values: ['scroll', 'static'], label: '公告模式' },
+  text: { kind: 'text', max: 1000, label: '公告内容' },
+  speed: { kind: 'number', min: 30, max: 240, label: '滚动速度' },
+  presets: { kind: 'presets', maxItems: 30, maxLength: 240, label: '常用公告' },
+  viewMode: { kind: 'choice', values: ['single', 'ranking'], label: '评分卡模式' },
+  boardTitle: { kind: 'text', max: 40, label: '榜单标题' },
+  topCount: { kind: 'number', min: 1, max: 12, label: '榜单显示人数' },
 };
 // Fields that older settings files may lack; a missing value takes the default.
-const OPTIONAL_DEFAULTS = { logo: { variant: 'school' }, hosts: { style: 'h', customColors: false, activeSlot: 0 }, program: { autoHideAfterTear: false }, eventMark: { kicker: '烟洲中学', title: '第四届歌手大赛' } };
+const OPTIONAL_DEFAULTS = {
+  logo: { variant: 'school' },
+  hosts: { style: 'h', customColors: false, activeSlot: 0 },
+  program: { autoHideAfterTear: false, autoLoadLyrics: true },
+  eventMark: { showMark: true, label: '烟洲中学', title: '第四届歌手大赛', textColor: '#F5E2BC' },
+  ticker: { scrollMode: 'scroll', label: '现场通知', text: '', speed: 90, presets: [], accentColor: '#772B2C', textColor: '#F4F0E8' },
+  scoreboard: { viewMode: 'single', label: '现场得分', boardTitle: '实时得分榜', topCount: 5 },
+};
 
 const MODULE_FIELDS = {
   logo: ['visible', 'variant', 'showMark', 'title', 'subtitle', 'textColor', 'weight', 'x', 'y', 'scale', 'opacity'],
   hosts: ['visible', 'label', 'names', 'slotCount', 'activeSlot', 'style', 'customColors', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
-  program: ['visible', 'autoHideAfterTear', 'label', 'current', 'nextLabel', 'next', 'queue', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
+  program: ['visible', 'autoHideAfterTear', 'autoLoadLyrics', 'label', 'current', 'nextLabel', 'next', 'queue', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
   lyrics: ['visible', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
   speech: ['visible', 'textColor', 'x', 'y', 'scale', 'opacity'],
-  eventMark: ['visible', 'kicker', 'title', 'x', 'y', 'scale', 'opacity'],
+  eventMark: ['visible', 'showMark', 'label', 'title', 'textColor', 'x', 'y', 'scale', 'opacity'],
   countdown: ['visible', 'label', 'target', 'textColor', 'x', 'y', 'scale', 'opacity'],
+  ticker: ['visible', 'scrollMode', 'label', 'text', 'speed', 'presets', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
+  scoreboard: ['visible', 'viewMode', 'label', 'boardTitle', 'topCount', 'x', 'y', 'scale', 'opacity'],
 };
 
 const clone = (value) => structuredClone(value);
@@ -122,6 +139,7 @@ export const DEFAULT_SETTINGS = {
     program: {
       visible: false,
       autoHideAfterTear: false,
+      autoLoadLyrics: true,
       label: '正在演出',
       current: '节目名称',
       nextLabel: '接下来',
@@ -146,13 +164,46 @@ export const DEFAULT_SETTINGS = {
       animation: { enter: 'fade', exit: 'fade', duration: 200 },
     },
     eventMark: {
-      visible: true, kicker: '烟洲中学', title: '第四届歌手大赛', x: 1544, y: 940, scale: 1, opacity: 100,
+      visible: true, showMark: true, label: '烟洲中学', title: '第四届歌手大赛', textColor: '#F5E2BC',
+      x: 1544, y: 940, scale: 1, opacity: 100,
       animation: { enter: 'none', exit: 'none', duration: 200 },
     },
     countdown: {
       visible: false, label: '距离开始', target: '', textColor: '#F4F0E8',
       x: 760, y: 96, scale: 1, opacity: 100,
       animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 },
+    },
+    ticker: {
+      visible: false,
+      scrollMode: 'scroll',
+      label: '现场通知',
+      text: '欢迎收看中山市烟洲中学直播',
+      speed: 90,
+      presets: [
+        '欢迎收看中山市烟洲中学直播',
+        '中场休息 10 分钟，精彩节目稍后继续',
+        '请下一组参赛选手提前到舞台左侧候场',
+      ],
+      accentColor: '#772B2C',
+      textColor: '#F4F0E8',
+      x: 96,
+      y: 984,
+      scale: 1,
+      opacity: 100,
+      animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 },
+    },
+    scoreboard: {
+      visible: false,
+      viewMode: 'single',
+      label: '现场得分',
+      boardTitle: '实时得分榜',
+      topCount: 5,
+      x: 1360,
+      y: 520,
+      scale: 1,
+      opacity: 100,
+      animation: { enter: 'fade-up', exit: 'fade-down', duration: 500 },
+      ...defaultScoreboardManagement(),
     },
   },
 };
@@ -181,6 +232,18 @@ function validateField(field, value) {
   const rule = FIELD_RULES[field];
   if (field === 'slotCount' && !Number.isInteger(value)) throw new Error('槽位数量必须是整数。');
   if (field === 'activeSlot' && !Number.isInteger(value)) throw new Error('当前主持人必须是整数。');
+  if (field === 'topCount' && !Number.isInteger(value)) throw new Error('榜单显示人数必须是整数。');
+  if (rule.kind === 'presets') {
+    if (!Array.isArray(value) || value.length > rule.maxItems) {
+      throw new Error(`${rule.label}最多 ${rule.maxItems} 条。`);
+    }
+    return value.map((item) => {
+      if (typeof item !== 'string' || !item.trim() || [...item].length > rule.maxLength || CONTROL_CHARS.test(item)) {
+        throw new Error(`${rule.label}每条不能为空且最多 ${rule.maxLength} 个字符。`);
+      }
+      return item.trim();
+    });
+  }
   if (rule.kind === 'boolean') {
     if (typeof value !== 'boolean') throw new Error(`${rule.label}必须是布尔值。`);
     return value;
@@ -268,6 +331,7 @@ function validateModule(moduleId, module) {
   if (moduleId === 'program') ['items', 'selectedId'].forEach((key) => allowed.add(key));
   // v10 测试版曾保存 program.cardStyle（ticket / classic）；现在只有票根卡，读到时直接忽略。
   if (moduleId === 'program') allowed.add('cardStyle');
+  if (moduleId === 'scoreboard') ['entries', 'selectedId', 'mode'].forEach((key) => allowed.add(key));
   if (moduleId === 'lyrics') {
     Object.keys(DEFAULT_LYRICS).forEach((key) => allowed.add(key));
     allowed.add('song');
@@ -298,7 +362,10 @@ function validateModule(moduleId, module) {
   if (moduleId !== 'lyrics') {
     if ((moduleId === 'hosts' && ('people' in module || 'slots' in module)) ||
         (moduleId === 'program' && ('items' in module || 'selectedId' in module))) {
-      Object.assign(result, validateManagement(module, moduleId, { allowLegacySongLink: true }));
+      Object.assign(result, validateManagement(module, moduleId));
+    }
+    if (moduleId === 'scoreboard') {
+      Object.assign(result, validateScoreboardManagement(module));
     }
     return result;
   }
@@ -388,6 +455,14 @@ export function migrateSettings(raw) {
       if (modules.hosts.textColor === '#F4F0E8') modules.hosts.textColor = '#2C2C2E';
     }
     settings = { ...settings, version: 5, modules };
+  }
+  if (isObject(settings.modules?.eventMark) && Object.hasOwn(settings.modules.eventMark, 'kicker')) {
+    // v5 的一版把活动角标上方小字保存成 kicker；现在统一用 label，读到时直接迁移。
+    const modules = clone(settings.modules);
+    const mark = modules.eventMark;
+    if (!Object.hasOwn(mark, 'label')) mark.label = mark.kicker;
+    delete mark.kicker;
+    settings = { ...settings, modules };
   }
   return settings;
 }
@@ -892,9 +967,39 @@ export async function createPackagingServer({
           send(client, { ...asrState(), id });
           return;
         }
+        if (message.type === 'scoreboard:manage') {
+          if (Object.keys(message).some((key) => !['type', 'id', 'payload'].includes(key))) throw new Error('评分消息包含未知字段。');
+          const task = writeQueue.catch(() => {}).then(async () => {
+            const next = applyScoreboardManagement(settings.modules.scoreboard, message.payload, {
+              programItems: settings.modules.program.items ?? [],
+            });
+            if (JSON.stringify(next) === JSON.stringify(settings.modules.scoreboard)) return false;
+            const revisionBefore = revision;
+            const candidate = { ...settings, modules: { ...settings.modules, scoreboard: next } };
+            await atomicWrite(settingsPath, settingsForDisk(candidate));
+            const concurrent = revision !== revisionBefore;
+            trackShown(settings.modules, candidate.modules);
+            settings.modules.scoreboard = next;
+            revision += 1;
+            if (!concurrent) {
+              savedRevision = revision;
+              savedAt = new Date().toISOString();
+            }
+            return true;
+          });
+          writeQueue = task.catch(() => {});
+          const changed = await task;
+          if (changed) {
+            broadcast({ ...getWireState(), id });
+            if (savedRevision < revision) scheduleSave();
+          }
+          send(client, { type: 'management:result', id });
+          return;
+        }
         if (['hosts:manage', 'program:manage'].includes(message.type)) {
           if (Object.keys(message).some((key) => !['type', 'id', 'payload'].includes(key))) throw new Error('管理消息包含未知字段。');
           const kind = message.type.split(':')[0];
+          const previousSelectedId = kind === 'program' ? settings.modules.program.selectedId : null;
           const task = writeQueue.catch(() => {}).then(async () => {
             const next = applyManagement(settings.modules[kind], kind, message.payload);
             // 已经在最后一项再按「下一项」，或重复提交同一个槽位：画面没变，就不要重写文件。
@@ -919,6 +1024,33 @@ export async function createPackagingServer({
           if (changed) {
             broadcast({ ...getWireState(), id });
             if (savedRevision < revision) scheduleSave();
+            // 切到新节目后，如已关联曲库歌曲且开启自动预载：暂停状态下自动预载到 00:00 待命；播放中不强行打断，仅提醒。
+            if (kind === 'program') {
+              const program = settings.modules.program;
+              if (program.autoLoadLyrics !== false && program.selectedId && program.selectedId !== previousSelectedId) {
+                const selectedItem = program.items?.find(({ id: itemId }) => itemId === program.selectedId);
+                const linkedSongId = selectedItem?.songId;
+                if (linkedSongId && linkedSongId !== activeSongId()) {
+                  const songMeta = library.list().find((entry) => entry.id === linkedSongId);
+                  if (!songMeta) {
+                    broadcast({ type: 'program:lyric-cue', status: 'missing', programTitle: selectedItem.title, songId: linkedSongId });
+                  } else if (lyrics.snapshot().transport.playing) {
+                    broadcast({ type: 'program:lyric-cue', status: 'playing', programTitle: selectedItem.title, songId: linkedSongId, songTitle: songMeta.title });
+                  } else {
+                    const cueTask = songQueue.then(async () => {
+                      if (closing || settings.modules.program.selectedId !== program.selectedId) return;
+                      if (lyrics.snapshot().transport.playing) {
+                        broadcast({ type: 'program:lyric-cue', status: 'playing', programTitle: selectedItem.title, songId: linkedSongId, songTitle: songMeta.title });
+                        return;
+                      }
+                      await changeSong('lyrics:select-song', { id: linkedSongId });
+                      broadcast({ type: 'program:lyric-cue', status: 'loaded', programTitle: selectedItem.title, songId: linkedSongId, songTitle: songMeta.title });
+                    });
+                    songQueue = cueTask.catch(() => {});
+                  }
+                }
+              }
+            }
           }
           send(client, { type: 'management:result', id });
           return;
@@ -1069,6 +1201,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         '【控制电脑】在同一局域网的电脑或手机浏览器地址栏填入：',
         `  控制面板：${lanBase}/control.html`,
         `  歌词控制台：${lanBase}/lyrics.html`,
+        `  提示：画面控制与歌词走表可直接局域网操作；如需浏览器语音采集，请在本机打开 http://localhost:${port}（或在控制端浏览器 flags 中将 ${lanBase} 加入安全白名单）。`,
         '',
       );
     } else if (exposedToLan) {

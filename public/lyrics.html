@@ -6,10 +6,12 @@
   <meta name="color-scheme" content="light dark">
   <script src="/js/core/secure-shim.js"></script>
   <script src="/js/core/theme.js"></script>
+  <script src="/js/core/page-transition.js"></script>
   <title>歌词台</title>
   <link rel="icon" type="image/x-icon" href="/assets/favicon.ico" sizes="16x16 32x32 48x48 64x64">
   <link rel="stylesheet" href="/css/control.css">
   <link rel="stylesheet" href="/css/lyrics.css">
+  <link rel="stylesheet" href="/css/live-deck.css">
   <script type="module" src="/js/lyrics.js"></script>
 </head>
 <body class="lyric-page">
@@ -18,8 +20,8 @@
       <span class="brand-mark" role="img" aria-label="烟洲直播包装" title="烟洲直播包装"></span>
     </div>
     <nav class="page-nav" aria-label="页面">
-      <a href="/control.html">主控台</a>
-      <a href="/lyrics.html" aria-current="page">歌词台</a>
+      <a href="/control.html"><span class="page-nav-label" data-nav-label="control">主控台</span></a>
+      <a href="/lyrics.html" aria-current="page"><span class="page-nav-pill" aria-hidden="true"></span><span class="page-nav-label" data-nav-label="lyrics">歌词台</span></a>
     </nav>
     <div class="output-source-group" id="output-source-group">
       <label for="output-source">OBS 输出源</label>
@@ -42,6 +44,7 @@
       </a>
     </div>
   </header>
+  <div class="lyric-workspace">
   <div class="now-playing">
     <span>当前歌曲</span>
     <strong id="current-song">未载入歌曲</strong>
@@ -165,6 +168,8 @@
     </div>
     <span id="message" role="status"></span>
   </footer>
+  </div>
+  <div id="live-deck" class="live-deck"></div>
   <dialog id="import-dialog" aria-labelledby="import-title">
     <div class="dialog-head"><h2 id="import-title">导入 LRC</h2><button id="close-import" aria-label="关闭导入窗口">关闭</button></div>
     <label for="lrc-input">粘贴 LRC 文本</label>

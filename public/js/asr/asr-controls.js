@@ -19,6 +19,8 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
   const optionsKey = `${ASR_OPTIONS_KEY}-${owner}`;
   const defaultModel = owner === 'speech' ? STREAMING_MODEL : REALTIME_MODEL;
   const media = navigator.mediaDevices;
+  const secureOrigin = window.isSecureContext !== false;
+  const canCapture = Boolean(media && typeof AudioWorkletNode === 'function');
   const source = $('audio-source');
   const device = $('audio-device');
   const deviceMeter = createDeviceMeter({ select: device, list: $('device-list'), constraints: AUDIO_CONSTRAINTS,
@@ -120,10 +122,10 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
         configPending ? '保存中…' : configMessage ||
         (shared?.configured ? '已配置，可测试连接。' : '未配置 API Key。');
     }
-    start.disabled = !online || !media || !shared?.configured || Boolean(local) || busy;
+    start.disabled = !online || !canCapture || !shared?.configured || Boolean(local) || busy;
     stop.disabled = !online || (!local && !['listening', 'loading'].includes(phase));
-    source.disabled = Boolean(local) || busy;
-    device.disabled = Boolean(local) || busy || source.value === 'tab';
+    source.disabled = !canCapture || Boolean(local) || busy;
+    device.disabled = !canCapture || Boolean(local) || busy || source.value === 'tab';
     deviceMeter.setTab(source.value === 'tab');
     deviceMeter.setPaused(device.disabled);
     test.disabled = !online || !shared?.configured || busy || Boolean(local);
@@ -143,7 +145,8 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
       phase === 'listening' ? (shared.owner === 'speech' ? '语音字幕采集中' : '歌词纠偏采集中') :
       phase === 'stopping' ? '结束最后一句…' :
       local || phase === 'loading' ? '连接音源与百炼…' :
-      !media && shared?.configured ? '请用 Chrome 或 Edge 打开本机地址采集音频。' :
+      !secureOrigin ? `当前为局域网 HTTP，无法在本页采集音频；请在本机打开 http://localhost${location.port ? `:${location.port}` : ''} 采集。` :
+      !canCapture ? '当前浏览器不支持音频采集，请使用 Chrome 或 Edge。' :
       shared && !shared.configured ? '先保存 API Key，再启动识别。' :
       shared?.serviceMessage || '读取百炼配置…');
     $('asr-partial').textContent = (ownCapture && (shared.partial || (owner === 'speech' ? shared.finals?.at(-1)?.text : ''))) || '等待语音';

@@ -8,7 +8,7 @@ runBrowserTask('ui-smoke', async ({ page, state, patch, command, modules, output
   const saved = (predicate, label) => waitFor(async () => { const current = await state(); return predicate(current) && current; }, label);
   const control = await page('control.html');
   const overlay = await page('overlay.html', { transparent: true });
-  check('seven module tabs', await control.evaluate(`document.querySelectorAll('[data-module-button]').length === 7`));
+  check('nine module tabs', await control.evaluate(`document.querySelectorAll('[data-module-button]').length === 9`));
   for (const id of modules) {
     await control.click(`[data-module-button="${id}"]`);
     check(`${id} tab opens its settings`, await control.evaluate(`[...document.querySelectorAll('[data-module-panel]')].filter(p => !p.hidden).map(p => p.dataset.modulePanel).join(',') === ${JSON.stringify(id)}`));
@@ -63,16 +63,18 @@ runBrowserTask('ui-smoke', async ({ page, state, patch, command, modules, output
   check('countdown label and timer render', true);
 
   await control.click('[data-module-button="eventMark"]');
-  check('activity mark has editable kicker and title', await control.evaluate(`['eventMarkKicker', 'eventMarkTitle'].every((id) => document.getElementById(id) instanceof HTMLInputElement)`));
-  await control.fill('#eventMarkKicker', '烟洲中学·艺术节');
+  check('activity mark has editable label and title', await control.evaluate(`['eventMarkLabel', 'eventMarkTitle'].every((id) => document.getElementById(id) instanceof HTMLInputElement)`));
+  await control.fill('#eventMarkLabel', '烟洲中学·艺术节');
   await control.fill('#eventMarkTitle', '第十届校园歌手大赛');
-  await saved((value) => value.settings.modules.eventMark.kicker === '烟洲中学·艺术节'
+  await saved((value) => value.settings.modules.eventMark.label === '烟洲中学·艺术节'
     && value.settings.modules.eventMark.title === '第十届校园歌手大赛'
     && value.savedRevision === value.revision, 'activity mark text saved');
-  await overlay.wait(`document.querySelector('.event-mark-kicker')?.textContent === '烟洲中学·艺术节' && document.querySelector('.event-mark-title')?.textContent === '第十届校园歌手大赛'`, 'activity mark text output');
+  await overlay.wait(`document.querySelector('.event-mark-label')?.textContent === '烟洲中学·艺术节' && document.querySelector('.event-mark-title')?.textContent === '第十届校园歌手大赛'`, 'activity mark text output');
   check('activity mark text edits reach disk and output', true);
-  check('activity mark keeps the original emblem artwork', await overlay.evaluate(`(() => { const image = document.querySelector('.event-mark-emblem'); return image instanceof HTMLImageElement && image.complete && image.naturalWidth === 274 && image.naturalHeight === 262; })()`));
+  check('activity mark keeps the original emblem artwork', await overlay.evaluate(`(() => { const image = document.querySelector('.event-mark-emblem'); return image instanceof HTMLImageElement && image.complete && image.naturalWidth === 238 && image.naturalHeight === 254; })()`));
   check('module cards no longer show position, size or animation details', await control.evaluate(`document.querySelectorAll('[data-module-summary], [data-module-detail], [data-module-map], .module-map, .module-foot').length === 0`));
+  const fittedTitle = await overlay.evaluate(`(() => { const title = document.querySelector('.event-mark-title'); return title ? parseFloat(getComputedStyle(title).fontSize) : 0; })()`);
+  check('activity mark title never exceeds the base size', fittedTitle > 0 && fittedTitle <= 46);
 
   const lyrics = await page('lyrics.html');
   check('lyrics desk loads the fixture library', await lyrics.evaluate(`document.getElementById('current-song').textContent === '青春的回响' && document.querySelectorAll('#timeline-list > li').length === 8`));
@@ -110,9 +112,38 @@ runBrowserTask('ui-smoke', async ({ page, state, patch, command, modules, output
   check('visibility toggle saves both states', true);
   await control.screenshot(path.join(output, 'ui-final.png'));
 
+  // 底部导播条点击激活热键防误触与双页切换过渡检查
+  check('live deck has nine tally buttons', await control.evaluate(`document.querySelectorAll('#liveDeck .deck-tally').length === 9`));
+  const cdBefore = (await state()).settings.modules.countdown.visible;
+  await control.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '7', code: 'Digit7', text: '7' });
+  await control.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '7', code: 'Digit7' });
+  await new Promise((r) => setTimeout(r, 200));
+  check('unarmed deck hotkey 7 is ignored', (await state()).settings.modules.countdown.visible === cdBefore);
+  await control.send('Page.bringToFront');
+  await control.evaluate(`document.querySelector('.deck-hotkey-pad').focus()`);
+  await control.wait(`document.querySelector('.live-deck').classList.contains('is-hotkeys-active')`, 'deck hotkeys armed');
+  await control.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '7', code: 'Digit7', text: '7' });
+  await control.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '7', code: 'Digit7' });
+  await saved((value) => value.settings.modules.countdown.visible === !cdBefore, 'armed deck hotkey toggles countdown');
+  await control.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '7', code: 'Digit7', text: '7' });
+  await control.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '7', code: 'Digit7' });
+  await saved((value) => value.settings.modules.countdown.visible === cdBefore, 'countdown restored via hotkey');
+  await control.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+  await control.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+  await control.wait(`!document.querySelector('.live-deck').classList.contains('is-hotkeys-active')`, 'escape disarms deck hotkeys');
+  check('deck click-to-activate hotkey lifecycle works', true);
+
+  // 顶部导航切换过渡（主控台 ↔ 歌词台）
+  await control.click('.page-nav a[href="/lyrics.html"]');
+  await control.wait(`location.pathname === '/lyrics.html' && !!document.querySelector('.lyric-workspace') && document.querySelectorAll('#live-deck .deck-tally').length === 9`, 'navigated to lyrics');
+  await control.click('.page-nav a[href="/control.html"]');
+  await control.wait(`location.pathname === '/control.html' && !!document.querySelector('.app-shell') && document.querySelectorAll('#liveDeck .deck-tally').length === 9`, 'navigated back to control');
+  check('control and lyrics page transition works cleanly', true);
+
   const beforeClear = (await state()).settings.modules;
+  await control.wait(`document.getElementById('emergencyClear') && !document.getElementById('emergencyClear').disabled`, 'control reconnected after navigation');
   await control.click('#emergencyClear');
-  await saved((value) => ['hosts', 'program', 'lyrics', 'speech'].every((id) => !value.settings.modules[id].visible), 'emergency clear');
+  await saved((value) => ['hosts', 'program', 'lyrics', 'speech', 'ticker', 'scoreboard'].every((id) => !value.settings.modules[id].visible), 'emergency clear');
   const cleared = (await state()).settings.modules;
   check('emergency clear removes temporary modules and preserves corner marks', ['logo', 'eventMark', 'countdown'].every((id) => cleared[id].visible === beforeClear[id].visible));
   check('browser pages have no runtime or resource errors', [control, overlay, lyrics].every((client) => !client.errors.length));

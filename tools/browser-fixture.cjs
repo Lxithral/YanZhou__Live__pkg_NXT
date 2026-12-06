@@ -8,7 +8,7 @@ const WebSocket = require('ws');
 
 const ROOT = path.resolve(__dirname, '..');
 const OUTPUT_DIR = path.join(__dirname, '.tmp');
-const MODULE_IDS = ['logo', 'hosts', 'program', 'lyrics', 'speech', 'eventMark', 'countdown'];
+const MODULE_IDS = ['logo', 'hosts', 'program', 'lyrics', 'speech', 'eventMark', 'countdown', 'ticker', 'scoreboard'];
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function waitFor(probe, label, timeoutMs = 8000) {
@@ -133,7 +133,7 @@ async function openPage(devtools, url, { width = 1920, height = 1080, transparen
     await page.wait(`document.readyState === 'complete'`, 'page load');
     if (url.endsWith('/control.html')) await page.wait(`document.getElementById('connectionText')?.textContent.includes('已连接')`, 'control connection');
     if (url.endsWith('/lyrics.html')) await page.wait(`document.getElementById('connection')?.textContent.includes('已连接')`, 'lyrics connection');
-    if (url.endsWith('/overlay.html')) await page.wait(`document.querySelectorAll('#overlay-canvas > .module-layer').length === 7`, 'overlay renderers');
+    if (url.endsWith('/overlay.html')) await page.wait(`document.querySelectorAll('#overlay-canvas > .module-layer').length === ${MODULE_IDS.length}`, 'overlay renderers');
     await page.settle();
     return page;
   } catch (error) { client.close(); throw error; }
@@ -196,6 +196,14 @@ async function runBrowserTask(name, task) {
     ].map(([type, title, performer], index) => ({ id: `demo-program-${index + 1}`, number: String(index + 1).padStart(2, '0'), type, title, performer, desc: '校园艺术节 · 节目演示', cover: '' }));
     Object.assign(settings.modules.program, { visible: true, items, selectedId: items[1].id, current: items[1].title, next: items[2].title });
     Object.assign(settings.modules.eventMark, { x: 1340 });
+    Object.assign(settings.modules.ticker, {
+      scrollMode: 'static',
+      label: '现场通知',
+      text: '欢迎收看烟洲中学校园艺术节直播 · 请将手机调至静音',
+      presets: ['欢迎收看烟洲中学校园艺术节直播 · 请将手机调至静音', '中场休息 10 分钟，精彩节目稍后继续'],
+    });
+    const scores = items.slice(0, 4).map((item, index) => ({ id: `demo-score-${index + 1}`, name: item.performer, subtitle: item.type, song: item.title, score: 96.5 - index * 1.5, note: '' }));
+    Object.assign(settings.modules.scoreboard, { entries: scores, selectedId: scores[0].id, boardTitle: '校园歌手大赛 · 实时得分榜' });
     Object.assign(settings.modules.countdown, { visible: true, target: new Date(Date.now() + 1800000).toISOString() });
     await fs.writeFile(path.join(directory, 'settings.json'), JSON.stringify(settings, null, 2));
     app = await createPackagingServer({ settingsPath: path.join(directory, 'settings.json'), rootDir: ROOT, asr: { apiKey: '', connect() { throw new Error('Cloud connections are disabled in browser checks'); } } });
