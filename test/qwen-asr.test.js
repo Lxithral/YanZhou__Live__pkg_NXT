@@ -8,9 +8,11 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { createPackagingServer } from '../server/server.js';
 import { createSpeechSession } from '../server/speech-session.js';
 import { readDashScopeConfig } from '../server/asr-capture.js';
-import { CONTEST_HOTWORDS_2026, STREAMING_MODEL, usesStreamingProtocol, validateAsrOptions } from '../public/js/asr/asr-settings.js';
+import { ASR_MODEL, CONTEST_HOTWORDS_2026, usesStreamingProtocol, validateAsrOptions } from '../public/js/asr/asr-settings.js';
 const EVENTS = 'conversation.item.input_audio_transcription.';
 const PCM = Buffer.alloc(1280);
+// 界面只提供流式模型；实时会话接口仍由服务端兼容，用这个 ID 覆盖那条分支。
+const REALTIME = 'qwen3-asr-flash-realtime';
 
 test('custom model ids pass validation and pick the interface by name', () => {
   assert.equal(validateAsrOptions({ model: 'qwen3-asr-flash-realtime-2026-01' }).model, 'qwen3-asr-flash-realtime-2026-01');
@@ -75,7 +77,7 @@ async function fixture(t, { statusCode = 0, autoFinish = true, streaming = false
           const message = JSON.parse(data);
           if (message.header.action === 'run-task') {
             taskId = message.header.task_id;
-            assert.equal(message.payload.model, STREAMING_MODEL);
+            assert.equal(message.payload.model, ASR_MODEL);
             assert.equal(message.payload.parameters.format, 'pcm');
             assert.equal(message.payload.parameters.sample_rate, 16000);
             state.vocabulary = message.payload.parameters.vocabulary;
@@ -150,11 +152,11 @@ test('streaming probe and capture send temporary vocabulary and binary audio', a
   const setup = await fixture(t, { streaming: true });
   const control = await setup.connect();
   const options = {
-    model: STREAMING_MODEL,
+    model: ASR_MODEL,
     hotwords: [...CONTEST_HOTWORDS_2026, '烟洲中学，彩排嘉宾'].join('\n'),
   };
   const expected = Object.fromEntries([...CONTEST_HOTWORDS_2026, '彩排嘉宾'].map((word) => [word, 5]));
-  const rejected = await setup.connect(true, { hotwords: '烟洲中学' });
+  const rejected = await setup.connect(true, { model: REALTIME, hotwords: '烟洲中学' });
   await rejected.wait((event) => event.type === 'error' && /切换/.test(event.message));
   assert.equal(setup.state.opens, 0);
   control.send({ type: 'asr:test', options });
@@ -166,7 +168,7 @@ test('streaming probe and capture send temporary vocabulary and binary audio', a
   setup.state.response = { sentence_id: 1, begin_time: 0, text: '烟洲', sentence_end: false };
   audio.socket.send(PCM);
   assert.deepEqual(setup.state.vocabulary, expected);
-  await control.wait((event) => event.model === STREAMING_MODEL && event.partial === '烟洲');
+  await control.wait((event) => event.model === ASR_MODEL && event.partial === '烟洲');
   setup.state.response = { ...setup.state.response, end_time: 80, text: '烟洲中学', sentence_end: true };
   audio.socket.send(PCM);
   await control.wait((event) => event.finals?.at(-1)?.text === '烟洲中学');
@@ -182,13 +184,13 @@ test('the explicit connection test sends no PCM and reports auth failure and rec
   const lyrics = await setup.connect();
   await control.wait((m) => m.type === 'lyrics:asr' && m.configured);
   assert.equal(setup.state.opens, 0);
-  control.send({ type: 'asr:test' });
+  control.send({ type: 'asr:test', options: { model: REALTIME } });
   await control.wait((m) => m.testing);
   const denied = await lyrics.wait((m) => m.type === 'lyrics:asr' && /鉴权失败/.test(m.serviceMessage));
   assert.equal(denied.testing, false);
   assert.ok(!JSON.stringify(denied).includes(setup.asr.apiKey));
   setup.state.statusCode = 0;
-  lyrics.send({ type: 'asr:test' });
+  lyrics.send({ type: 'asr:test', options: { model: REALTIME } });
   await control.wait((m) => m.type === 'lyrics:asr' && !m.testing && /连接正常/.test(m.serviceMessage));
   assert.equal(setup.state.frames, 0);
   assert.equal(setup.state.finishes, 1);
@@ -213,7 +215,7 @@ test('the host session feeds speech captions without saving text or credentials'
   assert.equal((await control.wait((m) => m.type === 'lyrics:asr')).configured, true);
   control.send({ type: 'patch', id: 'speech-style', patch: { modules: { speech: { visible: true, textColor: '#abcdef' } } } });
   await control.wait((m) => m.type === 'state' && m.id === 'speech-style');
-  const audio = await setup.connect(true);
+  const audio = await setup.connect(true, { model: REALTIME });
   await audio.wait((m) => m.type === 'ready');
   setup.state.response = { text: '欢迎来到', stash: '校园歌手大赛' };
   audio.socket.send(PCM);
@@ -223,7 +225,7 @@ test('the host session feeds speech captions without saving text or credentials'
   const lyric = await control.wait((m) => m.type === 'lyrics:asr' && m.partial);
   assert.equal(lyric.partial, partial.text);
   assert.equal(lyric.owner, 'speech');
-  const duplicate = await setup.connect(true);
+  const duplicate = await setup.connect(true, { model: REALTIME });
   assert.match((await duplicate.wait((m) => m.type === 'error')).message, /共用/);
   assert.equal(setup.state.opens, 1);
   setup.state.response = { text: '欢迎来到校园歌手大赛。', final: true };
@@ -253,7 +255,7 @@ test('ASR cannot go on air as lyrics, and a cloud disconnect leaves existing lyr
   const control = await setup.connect();
   await control.wait((m) => m.type === 'speech:state' && !m.text);
   await control.wait((m) => m.type === 'lyrics:state' && !m.armed);
-  const audio = await setup.connect(true);
+  const audio = await setup.connect(true, { model: REALTIME });
   await audio.wait((m) => m.type === 'ready');
   setup.state.response = { text: '接下来请欣赏精彩表演', final: true };
   audio.socket.send(PCM);
@@ -268,7 +270,7 @@ test('ASR cannot go on air as lyrics, and a cloud disconnect leaves existing lyr
   const { source, armed } = setup.app.getState().settings.modules.lyrics;
   assert.equal(source, 'manual');
   assert.equal(armed, true);
-  const recovered = await setup.connect(true);
+  const recovered = await setup.connect(true, { model: REALTIME });
   await recovered.wait((m) => m.type === 'ready');
   assert.equal(setup.state.opens, 2);
 });
@@ -276,14 +278,14 @@ test('ASR cannot go on air as lyrics, and a cloud disconnect leaves existing lyr
 test('stopping a non-responsive cloud session releases the socket within the finish timeout', async (t) => {
   const setup = await fixture(t, { autoFinish: false });
   const control = await setup.connect();
-  const first = await setup.connect(true);
+  const first = await setup.connect(true, { model: REALTIME });
   await first.wait((m) => m.type === 'ready');
   const closed = new Promise((resolve) => setup.state.upstream.once('close', resolve));
   control.send({ type: 'asr:stop' });
   await control.wait((m) => m.type === 'lyrics:asr' && m.phase === 'stopping');
   await control.wait((m) => m.type === 'lyrics:asr' && m.phase === 'idle');
   await closed;
-  const second = await setup.connect(true);
+  const second = await setup.connect(true, { model: REALTIME });
   await second.wait((m) => m.type === 'ready');
   assert.equal(setup.state.opens, 2);
 });
@@ -302,7 +304,7 @@ test('only timed finals from the lyric capture correct the timeline without prod
   ] });
   await command('lyrics:onair', 'onair', { source: 'timeline' });
   await command('lyrics:correct', 'correct', { enabled: true });
-  const hostAudio = await setup.connect(true);
+  const hostAudio = await setup.connect(true, { model: REALTIME });
   await hostAudio.wait((m) => m.type === 'ready');
   await command('lyrics:transport', 'play-host', { action: 'play', value: null });
   setup.state.response = { text: '照亮我的青春', final: true };
@@ -313,7 +315,7 @@ test('only timed finals from the lyric capture correct the timeline without prod
   setup.state.upstream.terminate();
   await control.wait((m) => m.type === 'lyrics:asr' && m.phase === 'error');
   await command('lyrics:transport', 'rewind', { action: 'seek', value: 0 });
-  const audio = await setup.connect(true, undefined, 'lyrics');
+  const audio = await setup.connect(true, { model: REALTIME }, 'lyrics');
   await audio.wait((m) => m.type === 'ready');
   await command('lyrics:transport', 'play', { action: 'play', value: null });
   setup.state.response = { text: '照亮我的青春', item: 'first', final: true, timed: false };
@@ -368,7 +370,7 @@ test('speech patches reject unknown fields including the removed hold setting', 
     control.send({ type: 'patch', id, patch: { modules: { speech: values } } });
     assert.equal((await control.wait((m) => m.id === id)).type, 'error');
   }
-  const audio = await setup.connect(true);
+  const audio = await setup.connect(true, { model: REALTIME });
   await audio.wait((m) => m.type === 'ready');
   audio.socket.send(Buffer.alloc(10));
   assert.match((await audio.wait((m) => m.type === 'error')).message, /音频格式/);

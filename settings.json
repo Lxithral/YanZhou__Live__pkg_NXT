@@ -106,6 +106,7 @@
     "program": {
       "visible": true,
       "autoHideAfterTear": true,
+      "autoLoadLyrics": true,
       "label": "正在演出",
       "current": "绿光",
       "nextLabel": "接下来",
@@ -113,8 +114,8 @@
       "queue": "",
       "accentColor": "#D4AB78",
       "textColor": "#F4F0E8",
-      "x": 127,
-      "y": 698,
+      "x": 134,
+      "y": 650,
       "scale": 1.41,
       "opacity": 100,
       "animation": {
@@ -259,19 +260,19 @@
       "source": "timeline",
       "doc": [],
       "transport": {
-        "position": 0,
+        "position": 5000,
         "rate": 1
       },
       "manual": {
         "lines": null,
-        "index": 0,
-        "current": "过眼云烟聚了散了心神不定",
+        "index": null,
+        "current": "",
         "autoSeconds": 0
       },
       "armed": true,
       "song": {
-        "id": "0db7d75d86c2b8e0d54125eb866c0175",
-        "version": "bb0c7da9e8103ddf256d281b206e23464b6437e5a49f060bc2721458de02e9a0"
+        "id": "41d461c9cbb315e45740ee4ba613bf38",
+        "version": "0ea6b828a04a2a7abd3b72e9a352bd4b4fc687ed8280c34ab7eb58fdf4fc7613"
       },
       "songOrder": [
         "3d5bb6d2e15cd109e0ed4e904d2979f8",
@@ -302,6 +303,10 @@
     },
     "eventMark": {
       "visible": true,
+      "showMark": true,
+      "label": "烟洲中学",
+      "title": "第四届歌手大赛",
+      "textColor": "#F5E2BC",
       "x": 1440,
       "y": 936,
       "scale": 1,
@@ -317,14 +322,80 @@
       "label": "距离开始",
       "target": "",
       "textColor": "#F4F0E8",
-      "x": 760,
-      "y": 96,
+      "x": 1523,
+      "y": 49,
       "scale": 1,
       "opacity": 100,
       "animation": {
         "enter": "fade-up",
         "exit": "fade-down",
         "duration": 400
+      }
+    },
+    "ticker": {
+      "visible": false,
+      "scrollMode": "scroll",
+      "label": "现场通知",
+      "text": "欢迎收看中山市烟洲中学直播",
+      "speed": 90,
+      "presets": [
+        "欢迎收看中山市烟洲中学直播",
+        "中场休息 10 分钟，精彩节目稍后继续",
+        "请下一组参赛选手提前到舞台左侧候场"
+      ],
+      "accentColor": "#772B2C",
+      "textColor": "#F4F0E8",
+      "x": 96,
+      "y": 984,
+      "scale": 1,
+      "opacity": 100,
+      "animation": {
+        "enter": "fade-up",
+        "exit": "fade-down",
+        "duration": 400
+      }
+    },
+    "scoreboard": {
+      "visible": false,
+      "viewMode": "single",
+      "label": "现场得分",
+      "boardTitle": "实时得分榜",
+      "topCount": 5,
+      "x": 1360,
+      "y": 520,
+      "scale": 1,
+      "opacity": 100,
+      "animation": {
+        "enter": "fade-up",
+        "exit": "fade-down",
+        "duration": 500
+      },
+      "entries": [],
+      "selectedId": null,
+      "awards": {
+        "title": "获奖名单",
+        "activeTierId": "",
+        "tiers": [
+          {
+            "id": "tier-first",
+            "name": "一等奖",
+            "style": "gold",
+            "items": []
+          },
+          {
+            "id": "tier-second",
+            "name": "二等奖",
+            "style": "silver",
+            "items": []
+          },
+          {
+            "id": "tier-third",
+            "name": "三等奖",
+            "style": "bronze",
+            "items": []
+          }
+        ],
+        "pool": []
       }
     }
   },

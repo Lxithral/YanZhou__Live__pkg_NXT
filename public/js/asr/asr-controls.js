@@ -1,5 +1,5 @@
-import { CONTEST_HOTWORDS_2026, CUSTOM_MODEL, MAX_HOTWORD_TEXT, MAX_HOTWORDS, REALTIME_MODEL, SCHOOL_HOTWORDS, STREAMING_MODEL,
-  splitHotwords, usesStreamingProtocol, validateAsrOptions } from './asr-settings.js';
+import { ASR_MODEL, CONTEST_HOTWORDS_2026, MAX_HOTWORD_TEXT, MAX_HOTWORDS, SCHOOL_HOTWORDS,
+  splitHotwords, validateAsrOptions } from './asr-settings.js';
 import { createDeviceMeter } from './device-meter.js';
 
 const CABLE = /cable output|vb-audio|vb-cable/i;
@@ -17,7 +17,6 @@ function explain(error) {
 export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyrics', command = () => {} }) {
   const $ = (id) => document.getElementById(prefix + id);
   const optionsKey = `${ASR_OPTIONS_KEY}-${owner}`;
-  const defaultModel = owner === 'speech' ? STREAMING_MODEL : REALTIME_MODEL;
   const media = navigator.mediaDevices;
   const secureOrigin = window.isSecureContext !== false;
   const canCapture = Boolean(media && typeof AudioWorkletNode === 'function');
@@ -28,16 +27,13 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
   const start = $('asr-start');
   const stop = $('asr-stop');
   const test = $('asr-test');
-  const model = $('asr-model');
-  const modelCustom = $('model-custom');
-  const modelCustomWrap = $('model-custom-wrap');
+  const modelName = $('model-name');
   const hotwordField = $('asr-hotword-field');
   const hotwords = $('asr-hotwords');
   const preset = $('asr-hotword-preset');
   const hotwordHint = $('asr-hotword-hint');
   const defaultHotwordHint = hotwordHint?.textContent;
   const apiKey = $('asr-api-key');
-  const workspaceId = $('asr-workspace-id');
   const configSave = $('asr-config-save');
   const configStatus = $('asr-config-status');
   const keyToggle = $('asr-key-toggle');
@@ -49,15 +45,9 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
   let lastHistory;
   let configPending = false;
   let configMessage = '';
-  let configDirty = false;
-
-  function chosenModel() {
-    return model.value === CUSTOM_MODEL ? modelCustom?.value.trim() ?? '' : model.value;
-  }
 
   function options() {
-    const modelId = chosenModel();
-    const selected = { model: modelId, hotwords: usesStreamingProtocol(modelId) ? hotwords?.value ?? '' : '' };
+    const selected = { model: ASR_MODEL, hotwords: hotwords?.value ?? '' };
     validateAsrOptions(selected);
     return selected;
   }
@@ -68,24 +58,16 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
     } catch { return null; }
   }
   function restoreOptions() {
+    // 模型固定，只恢复热词；旧版本保存的 model 字段直接忽略。
     const saved = readSavedOptions();
-    const savedModel = typeof saved?.model === 'string' ? saved.model : '';
-    const preset = [...model.options].some((option) => option.value === savedModel && option.value !== CUSTOM_MODEL);
-    model.value = !savedModel ? defaultModel : preset ? savedModel : CUSTOM_MODEL;
-    if (modelCustom) modelCustom.value = preset ? '' : savedModel;
-    if (modelCustomWrap) modelCustomWrap.hidden = model.value !== CUSTOM_MODEL;
     const savedHotwords = typeof saved?.hotwords === 'string' ? saved.hotwords : readSavedOptions(ASR_OPTIONS_KEY)?.hotwords;
     if (hotwords) hotwords.value = typeof savedHotwords === 'string'
       ? savedHotwords.slice(0, MAX_HOTWORD_TEXT)
       : SCHOOL_HOTWORDS.join('\n');
   }
   function saveOptions() {
-    // 模型和热词按页面分开保存，互不影响。
-    try {
-      localStorage.setItem(optionsKey, JSON.stringify({
-        model: chosenModel(), ...(hotwords && { hotwords: hotwords.value }),
-      }));
-    }
+    // 热词按页面分开保存，互不影响。
+    try { localStorage.setItem(optionsKey, JSON.stringify({ hotwords: hotwords?.value ?? '' })); }
     catch {}
   }
 
@@ -112,11 +94,10 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
     if (configSave) {
       const editable = shared?.credentialsEditable === true;
       configSave.disabled = !online || !editable || busy || Boolean(local) || configPending;
-      apiKey.disabled = workspaceId.disabled = busy || Boolean(local) || configPending;
+      apiKey.disabled = busy || Boolean(local) || configPending;
       keyToggle.disabled = apiKey.disabled;
       configSave.textContent = configPending ? '保存中…' : '保存 API Key';
       apiKey.placeholder = shared?.configured ? '已配置，填写新 Key 可替换' : '北京区百炼 API Key';
-      if (!configDirty) workspaceId.value = shared?.workspaceId ?? '';
       configStatus.textContent = !online ? '等待连接…' :
         !editable ? '重启服务后可保存 API Key。' :
         configPending ? '保存中…' : configMessage ||
@@ -129,12 +110,9 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
     deviceMeter.setTab(source.value === 'tab');
     deviceMeter.setPaused(device.disabled);
     test.disabled = !online || !shared?.configured || busy || Boolean(local);
-    model.disabled = Boolean(local) || busy;
-    if (modelCustom) modelCustom.disabled = model.disabled;
     if (hotwordField) {
-      hotwords.disabled = model.disabled;
-      preset.disabled = model.disabled;
-      hotwordField.hidden = !usesStreamingProtocol(chosenModel());
+      hotwords.disabled = Boolean(local) || busy;
+      preset.disabled = hotwords.disabled;
     }
     if ($('asr-correct')) {
       $('asr-correct').disabled = !online;
@@ -298,8 +276,8 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
     render();
   };
   if (configSave) {
-    const changed = () => { configDirty = true; configMessage = '配置已修改，请保存。'; render(); };
-    apiKey.oninput = workspaceId.oninput = changed;
+    const changed = () => { configMessage = '配置已修改，请保存。'; render(); };
+    apiKey.oninput = changed;
     keyToggle.onclick = () => {
       const visible = apiKey.type === 'password';
       apiKey.type = visible ? 'text' : 'password';
@@ -310,27 +288,20 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
     configSave.onclick = () => {
       if (configSave.disabled) return;
       const key = apiKey.value.trim();
-      const workspace = workspaceId.value.trim();
       if (!/^[\x21-\x7E]{1,1024}$/u.test(key)) {
         configMessage = '请填写有效的 API Key。'; apiKey.focus(); render(); return;
       }
-      if (workspace && !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/iu.test(workspace)) {
-        configMessage = '业务空间 ID 格式无效。'; workspaceId.focus(); render(); return;
-      }
       configPending = true;
       configMessage = '';
-      try { command('asr:configure', { apiKey: key, workspaceId: workspace }); }
+      // 业务空间 ID 不再在界面维护；原样回传服务端已有的值，避免覆盖 .env 里手工配置的域名空间。
+      const workspace = shared?.workspaceId ?? '';
+      try { command('asr:configure', { apiKey: key, ...(workspace && { workspaceId: workspace }) }); }
       catch { configPending = false; configMessage = '保存失败，请检查服务连接。'; }
       render();
     };
   }
+  if (modelName) modelName.textContent = ASR_MODEL;
   restoreOptions();
-  model.onchange = () => {
-    if (modelCustomWrap) modelCustomWrap.hidden = model.value !== CUSTOM_MODEL;
-    if (modelCustom && model.value === CUSTOM_MODEL) modelCustom.focus();
-    saveOptions(); failure = ''; render();
-  };
-  if (modelCustom) modelCustom.oninput = () => { saveOptions(); failure = ''; render(); };
   if (hotwordField) {
     hotwords.oninput = () => {
       saveOptions();
@@ -345,7 +316,7 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
         return;
       }
       const draft = combined.join('\n');
-      try { validateAsrOptions({ model: STREAMING_MODEL, hotwords: draft }); }
+      try { validateAsrOptions({ model: ASR_MODEL, hotwords: draft }); }
       catch (error) { hotwordHint.textContent = error.message; return; }
       hotwords.value = draft;
       hotwords.oninput();
@@ -375,7 +346,6 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
         keyToggle.textContent = '显示';
         keyToggle.setAttribute('aria-label', '显示 API Key');
         keyToggle.setAttribute('aria-pressed', 'false');
-        configDirty = false;
       }
       render();
     },

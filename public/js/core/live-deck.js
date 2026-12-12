@@ -19,7 +19,7 @@ const HELP_ROWS = [
   { keys: ['Space'], desc: '歌词播放 / 暂停（手动源时切下一句）' },
   { keys: ['←', '→'], desc: '时间轴微调 ±0.5s / 手动模式切上、下一句' },
   { keys: ['Shift', 'C'], desc: '清屏语音字幕（手动源时同时清手动句）' },
-  { keys: ['⌫ / Del', '×2'], desc: '2.5 秒内连按两次删除键确认应急清屏（防误触）' },
+  { keys: ['⌫ / Del', '×2'], desc: '2.5 秒内连按两次删除键（或连点两次按钮）确认应急清屏（防误触）' },
   { keys: ['Esc'], desc: '立即退出热键激活状态' },
 ];
 
@@ -154,7 +154,8 @@ export function createLiveDeck({
   const utilityGroup = el('div', 'deck-group');
   const hotkeyPad = el('div', 'deck-hotkey-pad', '导播热键 · 点击激活');
   hotkeyPad.tabIndex = 0;
-  hotkeyPad.setAttribute('role', 'group');
+  hotkeyPad.setAttribute('role', 'button');
+  hotkeyPad.setAttribute('aria-pressed', 'false');
   hotkeyPad.setAttribute('aria-label', '导播热键激活区，点击后快捷键生效，点击其他区域或按 Esc 退出');
   hotkeyPad.title = '点击此处激活导播快捷键；点其他地方、切走窗口或按 Esc 自动退出';
   hotkeyPad.addEventListener('focus', () => setHotkeysActive(true));
@@ -173,8 +174,8 @@ export function createLiveDeck({
     label: '应急清屏',
     key: '⌫×2',
     className: 'is-danger',
-    title: '一键撤下人物、节目、歌词、语音、公告和评分卡，保留角标与倒计时（激活热键后 2.5s 内连按两次 Backspace 或 Delete）',
-    onClick: () => triggerEmergencyClear(false),
+    title: '一键撤下人物、节目、歌词、语音、公告和评分卡，保留角标与倒计时；2.5 秒内连点两次按钮或连按两次 Backspace / Delete 才执行',
+    onClick: () => triggerEmergencyClear(),
   });
   utilityGroup.append(hotkeyPad, helpBtn.btn, clearBtn.btn);
 
@@ -234,6 +235,7 @@ export function createLiveDeck({
     if (!hotkeysActive) disarmClearConfirm();
     mount.classList.toggle('is-hotkeys-active', hotkeysActive);
     hotkeyPad.classList.toggle('is-active', hotkeysActive);
+    hotkeyPad.setAttribute('aria-pressed', String(hotkeysActive));
     hotkeyPad.textContent = hotkeysActive ? '导播热键 · 已激活' : '导播热键 · 点击激活';
   }
 
@@ -336,20 +338,20 @@ export function createLiveDeck({
     onClearSpeech?.();
   }
 
-  function triggerEmergencyClear(fromKey = false) {
+  function triggerEmergencyClear() {
     if (!connected) return;
-    // 键盘触发应急清屏采用 2.5 秒内二次确认，防止手滑清掉全场画面；鼠标点击直接执行
-    if (fromKey && !clearArmed) {
+    // 鼠标与键盘都走 2.5 秒内二次确认：清屏会撤下整场包装，单次点击太容易手滑
+    if (!clearArmed) {
       clearArmed = true;
-      clearBtn.text.textContent = '再按确认';
+      clearBtn.text.textContent = '再确认';
       clearBtn.btn.classList.add('is-confirming');
-      onNotify('再按一次删除键（⌫ / Del）确认应急清屏');
+      onNotify('2.5 秒内再点一次「再确认」（或再按一次删除键）执行应急清屏');
       clearTimeout(clearConfirmTimer);
       clearConfirmTimer = setTimeout(disarmClearConfirm, CLEAR_CONFIRM_MS);
       return;
     }
     disarmClearConfirm();
-    if (fromKey) flashButton(clearBtn.btn);
+    flashButton(clearBtn.btn);
     onEmergencyClear?.();
   }
 
@@ -504,7 +506,7 @@ export function createLiveDeck({
       if (event.repeat) return;
       event.preventDefault();
       event.stopPropagation();
-      triggerEmergencyClear(true);
+      triggerEmergencyClear();
     }
   }
 

@@ -1,24 +1,20 @@
 import { buildLyricDocument, documentEnd, LYRIC_BYTES, jsonBytes, parseLrc, RATES, timelineIndex } from './lyrics/lyrics-model.js';
 import { createLyricsClock, timecode } from './lyrics/lyrics-clock.js';
 import { createLyricsRenderer } from './render/lyrics-renderer.js';
-import { bindAsrControls } from './asr/asr-controls.js';
 
 import { initThemedSelects } from './core/themed-select.js';
 import { createLiveDeck } from './core/live-deck.js';
+import { bindDeckVisibility } from './core/deck-visibility.js';
 
 const $ = (id) => document.getElementById(id);
 initThemedSelects();
 const clock = createLyricsClock();
 const preview = createLyricsRenderer($('mini-canvas'));
-const asr = bindAsrControls({ command: (type, options) => { if (ready) socket.send(JSON.stringify({ type, options })); }, correct: (enabled) => send('lyrics:correct', { enabled }), timecode });
 const liveControls = [...document.querySelectorAll('[data-live]')];
 const pending = new Map();
 const instance = crypto.randomUUID();
 const dialog = $('import-dialog');
-const nextColumn = $('up-next');
-const columns = nextColumn.parentElement;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const NEXT_LEAD_MS = 15_000;
 let socket;
 let ready = false;
 let reconnectDelay = 500;
@@ -39,43 +35,11 @@ let suggestedArtist = '';
 let songCatalog = [];
 let selectedSong = null;
 let clearRequest;
-let nextSong;
-let nextSongPreview;
-let nextColumnOpen = false;
 let renderFrame;
 let timelineRow = -2;
-let manualRow = null;
 let timelineFollowTimer;
 let seekPreview = null;
 let seekRequest;
-let correctionMotion;
-let correctionFeedback;
-let correctionRow;
-
-function showCorrectionFeedback(now) {
-  const badge = $('timeline-correction');
-  if (correctionFeedback && now >= correctionFeedback.until) correctionFeedback = undefined;
-  if (correctionFeedback && !correctionFeedback.settled) {
-    correctionFeedback.row = timelineList.children[timelineRow]?.firstElementChild;
-    correctionFeedback.settled = !correctionMotion;
-  }
-  const row = correctionFeedback?.row;
-  if (row !== correctionRow) {
-    correctionRow?.classList.remove('is-corrected');
-    row?.classList.add('is-corrected');
-    correctionRow = row;
-  }
-  const label = correctionFeedback?.label ?? '';
-  if (badge.textContent !== label) badge.textContent = label;
-}
-
-function animatedProgress(position, now) {
-  if (!correctionMotion) return position;
-  const elapsed = Math.min(1, (now - correctionMotion.startedAt) / correctionMotion.duration);
-  const displayed = position + correctionMotion.offset * (1 - elapsed) ** 3;
-  if (elapsed === 1) correctionMotion = undefined;
-  return displayed;
-}
 
 for (const rate of RATES) $('rate').add(new Option(`${rate.toFixed(2)}×`, rate));
 
@@ -85,13 +49,10 @@ function message(text = '') {
 
 function updateControls() {
   for (const control of liveControls) control.disabled = !ready;
-  $('emergency-clear').disabled = !ready || Boolean(clearRequest);
   for (const id of ['play', 'back', 'forward', 'rate', 'playback-progress']) $(id).disabled = !ready || !clock.doc.length;
-  $('manual-play').disabled = !ready || !clock.state?.manual.next;
   $('load').disabled = !ready || !importDoc.length || !importFits || Boolean(importEndError) || !$('song-title').value.trim() || Boolean(importRequest);
   $('song-select').disabled = !ready || !songCatalog.length;
   $('song-load').disabled = !ready || !$('song-select').value;
-  $('load-next').disabled = !ready || !nextSong;
   for (const button of document.querySelectorAll('.lyric-list button')) button.disabled = !ready;
 }
 
@@ -127,9 +88,10 @@ const liveDeck = createLiveDeck({
   onLyricManual: (action, value) => manual(action, value),
   onLyricSource: (source) => push(source),
   onClearSpeech: () => sendRaw({ type: 'speech:clear' }),
-  onEmergencyClear: () => $('emergency-clear').click(),
+  onEmergencyClear: () => requestEmergencyClear(),
   onNotify: message,
 });
+bindDeckVisibility($('deckToggle'), $('live-deck'));
 
 function renderList(id, lines, display, select) {
   const list = $(id);
@@ -187,14 +149,6 @@ function markRow(id, oldIndex, newIndex, follow = false) {
 function centerRow(list, index) {
   const target = list.children[index];
   if (!target) return;
-  const referencePane = list.closest('.reference-scroll');
-  if (referencePane) {
-    if (referencePane.querySelector('details[open]')) return;
-    const offset = target.getBoundingClientRect().top - referencePane.getBoundingClientRect().top;
-    const top = referencePane.scrollTop + offset - (referencePane.clientHeight - target.offsetHeight) / 2;
-    referencePane.scrollTo({ top, behavior: reducedMotion.matches ? 'instant' : 'smooth' });
-    return;
-  }
   const top = target.offsetTop - (list.clientHeight - target.offsetHeight) / 2;
   list.scrollTo({ top, behavior: reducedMotion.matches ? 'instant' : 'smooth' });
 }
@@ -219,25 +173,12 @@ timelineList.addEventListener('keydown', (event) => {
   if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) pauseTimelineFollow();
 });
 
-columns.addEventListener('transitionend', (event) => {
-  if (event.target !== columns || event.propertyName !== 'grid-template-columns') return;
-  if (!timelineFollowTimer) centerRow(timelineList, timelineRow);
-  centerRow($('manual-list'), manualRow);
-  centerRow($('reference-list'), timelineRow);
-});
-
 function drawTimeline(position, state) {
   const index = Math.min(clock.doc.length - 1, timelineIndex(clock.doc, position, state.transport.end));
   if (index !== timelineRow) {
     markRow('timeline-list', timelineRow, index);
-    markRow('reference-list', timelineRow, index, true);
     timelineRow = index;
     if (!timelineFollowTimer) centerRow(timelineList, index);
-  }
-  const manualIndex = state.manual.index;
-  if (manualRow !== manualIndex) {
-    markRow('manual-list', manualRow, manualIndex, true);
-    manualRow = manualIndex;
   }
 }
 
@@ -249,8 +190,7 @@ function drawClock() {
   if ($('position').value !== code) $('position').value = code;
   const playing = state.transport.playing && position < state.transport.end;
   const progress = $('playback-progress');
-  const displayPosition = seekPreview ?? Math.min(state.transport.end, Math.max(0, animatedProgress(position, performance.now())));
-  progress.classList.toggle('is-correcting', Boolean(correctionMotion) && seekPreview === null);
+  const displayPosition = seekPreview ?? Math.min(state.transport.end, Math.max(0, position));
   const percent = state.transport.end ? Math.min(100, Math.max(0, displayPosition / state.transport.end * 100)) : 0;
   if (seekPreview === null && Number(progress.value) !== percent) progress.value = percent;
   progress.style.setProperty('--playback-fill', `${percent}%`);
@@ -260,18 +200,10 @@ function drawClock() {
   const playbackState = !clock.doc.length ? '未载入歌词' : seekPreview !== null ? '调节中' : playing ? '播放中' :
     position >= state.transport.end ? '已结束' : '已暂停';
   if ($('playback-state').textContent !== playbackState) $('playback-state').textContent = playbackState;
-  updateNextColumn(position);
   drawTimeline(position, state);
-  showCorrectionFeedback(performance.now());
   const playLabel = playing ? '暂停' : '播放';
   if ($('play').textContent !== playLabel) $('play').textContent = playLabel;
-  const remaining = ready ? clock.remaining() : null;
-  $('countdown').hidden = remaining === null;
-  if (remaining !== null) {
-    $('countdown').firstElementChild.textContent = Math.ceil(remaining / 1000);
-    $('countdown').style.setProperty('--remaining', `${remaining / (state.manual.autoSeconds * 10)}%`);
-  }
-  if (playing || remaining > 0 || correctionMotion || correctionFeedback) renderFrame = requestAnimationFrame(drawClock);
+  if (playing) renderFrame = requestAnimationFrame(drawClock);
 }
 
 function cancelSeekPreview() {
@@ -286,9 +218,9 @@ function updateOutput() {
   const outputSource = $('output-source');
   outputSource.value = selected;
   outputSource.options[0].textContent = selected ? '停止推送' : '待推送';
-  for (const source of ['timeline', 'manual']) {
-    $(`${source}-air`).hidden = selected !== source || !lyricsVisible || !ready;
-  }
+  // 时间轴列有 ON AIR 标记；手动源没有列表，只剩顶栏的红色来源提示。
+  const timelineAir = $('timeline-air');
+  if (timelineAir) timelineAir.hidden = selected !== 'timeline' || !lyricsVisible || !ready;
   $('output-source-group').classList.toggle('is-live', Boolean(selected) && lyricsVisible && ready);
 }
 
@@ -299,18 +231,9 @@ function renderState(state) {
     clearTimeout(timelineFollowTimer);
     timelineFollowTimer = undefined;
     renderList('timeline-list', clock.doc, (line) => line.text + (line.credit ? ' · 署名' : ''), (line) => transport('seek', line.start));
-    renderList('reference-list', clock.doc, (line) => line.text + (line.credit ? ' · 署名' : ''));
     timelineRow = -2;
   }
-  if (Object.hasOwn(state.manual, 'lines')) {
-    renderList('manual-list', clock.lines, (line) => line, (_line, index) => manual('select', index));
-    manualRow = undefined;
-  }
-  $('manual-current').textContent = state.manual.current || '—';
-  $('manual-next').textContent = state.manual.next || '—';
   $('rate').value = state.transport.rate;
-  if (state.manual.autoSeconds) $('auto').value = state.manual.autoSeconds;
-  $('manual-play').textContent = state.manual.autoSeconds ? '停止切句' : '自动切句';
   updateOutput();
   updateControls();
   cancelAnimationFrame(renderFrame);
@@ -385,26 +308,7 @@ function connect() {
         $('connection').textContent = '已连接';
         $('connection').className = 'connection-status connected';
       }
-      const corrected = clock.state && !state.doc && seekPreview === null && Number.isFinite(state.correctionDelta);
-      const canAnimate = corrected && !reducedMotion.matches;
-      const now = performance.now();
-      const previous = canAnimate ? animatedProgress(clock.position(now), now) : null;
       clock.apply(state);
-      if (canAnimate) {
-        const adjustment = state.transport.adjustment;
-        correctionMotion = {
-          startedAt: now,
-          duration: adjustment?.duration ?? 420,
-          offset: adjustment ? 0 : previous - clock.position(now),
-        };
-      } else if (state.doc || state.id || !state.transport.playing) correctionMotion = undefined;
-      if (corrected) {
-        const delta = state.correctionDelta;
-        correctionFeedback = {
-          label: `纠偏${delta < 0 ? '回退' : '前移'} ${(Math.abs(delta) / 1000).toFixed(1)} 秒`,
-          until: now + 1600,
-        };
-      } else if (state.doc || state.id || !state.transport.playing) correctionFeedback = undefined;
       preview.updateLyrics(clock);
       if (pending.has(state.id)) {
         pending.get(state.id)();
@@ -417,8 +321,6 @@ function connect() {
       selectedSong = state.activeId;
       renderSongs();
       renderSkipNotice(state.skipped);
-    } else if (state.type === 'lyrics:asr') {
-      asr.update(state, ready);
     } else if (state.type === 'saved') {
       if (saveError && $('message').textContent === saveError) message();
       saveError = '';
@@ -443,10 +345,7 @@ function connect() {
     ready = false;
     endConnectGrace();
     clearRequest = undefined;
-    correctionMotion = undefined;
-    correctionFeedback = undefined;
     cancelSeekPreview();
-    asr.update(undefined, false);
     speechState = { text: '' };
     liveDeck.update({ connected: false, speechState });
     if (pending.size) message('部分操作未收到确认。重连后请核对当前状态。');
@@ -491,55 +390,11 @@ function renderSongs() {
     ...songCatalog.map((song) => new Option(counts.get(songNameKey(song.title)) > 1
       ? `${song.title} · ${songVersionLabel(song)}` : song.title, song.id)));
   select.value = selectedSong ?? '';
-  const activeIndex = songCatalog.findIndex((song) => song.id === selectedSong);
-  const current = songCatalog[activeIndex];
+  const current = songCatalog.find((song) => song.id === selectedSong);
   $('current-song').textContent = current?.title ?? '未载入歌曲';
   $('current-artist').textContent = current ? current.artist || '未填歌手' : '';
-  nextSong = current ? songCatalog[activeIndex + 1] : undefined;
-  if (!nextSong || nextSongPreview?.id !== nextSong.id || nextSongPreview.updatedAt !== nextSong.updatedAt) {
-    nextSongPreview = undefined;
-  }
-  updateNextColumn();
   renderReplaceChoices();
   updateControls();
-}
-
-function updateNextColumn(position = clock.position()) {
-  const state = clock.state;
-  const visible = Boolean(state?.songId === selectedSong && clock.doc.length &&
-    state.transport.end - position <= NEXT_LEAD_MS);
-  if (visible !== nextColumnOpen) {
-    nextColumnOpen = visible;
-    if (!visible && nextColumn.contains(document.activeElement)) $('play').focus({ preventScroll: true });
-    nextColumn.inert = !visible;
-    nextColumn.setAttribute('aria-hidden', String(!visible));
-    columns.classList.toggle('has-next', visible);
-  }
-  if (!visible) return;
-  if (!nextSong) {
-    if ($('next-song').textContent !== '暂无下一首') {
-      $('next-song').textContent = '暂无下一首';
-      $('next-artist').textContent = '';
-      $('up-next-list').replaceChildren();
-    }
-    return;
-  }
-  if (nextSongPreview) return;
-  $('next-song').textContent = nextSong.title;
-  $('next-artist').textContent = nextSong.artist || '未填歌手';
-  const request = nextSongPreview = { id: nextSong.id, updatedAt: nextSong.updatedAt };
-  $('up-next-list').textContent = '读取歌词…';
-  fetch(`/api/lyrics/song?${new URLSearchParams({ id: request.id })}`)
-    .then((response) => {
-      if (!response.ok) throw new Error('下一首歌词读取失败。');
-      return response.json();
-    })
-    .then((lines) => {
-      if (nextSongPreview === request) renderList('up-next-list', lines, (line) => line);
-    })
-    .catch(() => {
-      if (nextSongPreview === request) $('up-next-list').textContent = '下一首歌词读取失败。';
-    });
 }
 
 function syncImport() {
@@ -644,11 +499,11 @@ function invalidateImport() {
 document.querySelectorAll('[data-push]').forEach((button) => {
   button.onclick = () => push(button.dataset.push);
 });
-$('emergency-clear').onclick = () => {
+function requestEmergencyClear() {
   if (clearRequest) return;
   clearRequest = send('stage:clear');
   updateControls();
-};
+}
 $('output-source').onchange = (event) => {
   const source = event.target.value || null;
   updateOutput();
@@ -658,11 +513,8 @@ $('play').onclick = () => transport(clock.state.transport.playing && clock.posit
 $('back').onclick = () => transport('nudge', -500);
 $('forward').onclick = () => transport('nudge', 500);
 $('rate').onchange = ({ target }) => transport('rate', Number(target.value));
-$('clear-correction-log').onclick = () => send('lyrics:clear-correction-log', {});
 $('playback-progress').oninput = ({ target }) => {
   if (!ready || !clock.doc.length) return;
-  correctionMotion = undefined;
-  correctionFeedback = undefined;
   const end = clock.state.transport.end;
   seekPreview = Math.min(end, Math.max(0, Math.round(Number(target.value) / 100 * end)));
   seekRequest = undefined;
@@ -684,24 +536,6 @@ $('playback-progress').addEventListener('pointercancel', cancelSeekPreview);
 $('playback-progress').addEventListener('blur', () => {
   if (seekPreview !== null && !seekRequest) cancelSeekPreview();
 });
-$('previous').onclick = () => manual('step', -1);
-$('next').onclick = () => manual('step', 1);
-$('clear').onclick = () => manual('clear');
-$('manual-play').onclick = () => manual('auto', clock.state.manual.autoSeconds ? 0 : Number($('auto').value));
-$('auto').onchange = ({ target }) => {
-  if (clock.state?.manual.autoSeconds) manual('auto', Number(target.value));
-};
-$('manual-column').addEventListener('keydown', (event) => {
-  if (!ready || event.isComposing || event.keyCode === 229 || event.repeat ||
-      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  if (event.target !== $('manual-hotkeys') && !event.target.closest('#manual-list button')) return;
-  const action = { Enter: 1, ArrowRight: 1, ' ': 1, ArrowLeft: -1, Escape: 0 }[event.key];
-  if (action === undefined) return;
-  event.preventDefault();
-  event.stopPropagation();
-  if (action) manual('step', action);
-  else manual('clear');
-});
 $('open-import').onclick = () => dialog.showModal();
 $('close-import').onclick = () => dialog.close();
 $('lrc-input').oninput = invalidateImport;
@@ -716,11 +550,10 @@ $('replace-song').onchange = () => { importKey = undefined; };
 $('song-select').onchange = updateControls;
 function loadSong(id) {
   send('lyrics:select-song', { id }, () => {
-    message(`已载入《${songCatalog.find((song) => song.id === selectedSong)?.title ?? '歌曲'}》`);
+    message(`已载入《${songCatalog.find((song) => song.id === id)?.title ?? '歌曲'}》`);
   });
 }
 $('song-load').onclick = () => loadSong($('song-select').value);
-$('load-next').onclick = () => loadSong(nextSong.id);
 $('parse').onclick = () => prepareImport();
 $('lrc-file').onchange = async ({ target }) => {
   const file = target.files[0];

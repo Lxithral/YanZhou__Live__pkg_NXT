@@ -1,14 +1,12 @@
-export const REALTIME_MODEL = 'qwen3-asr-flash-realtime';
-export const STREAMING_MODEL = 'qwen-audio-3.0-asr-flash-streaming';
+// 只有一个识别模型：流式任务接口，支持热词。
+export const ASR_MODEL = 'qwen-audio-3.1-asr-flash-streaming';
 export const MAX_HOTWORDS = 50;
 export const MAX_HOTWORD_TEXT = 3000;
-// 下拉列表里代表「自己填模型 ID」的占位值，不会发给服务端。
-export const CUSTOM_MODEL = '__custom';
 const MODEL_ID = /^[a-z0-9](?:[a-z0-9._-]{0,63})$/iu;
 
-// 百炼的两类实时接口：型号名里带 streaming 的走流式任务，其余走实时会话。
+// 型号名里带 streaming 的走流式任务接口，其余走实时会话接口。
 export function usesStreamingProtocol(model) {
-  return model === STREAMING_MODEL || /streaming/iu.test(model);
+  return /streaming/iu.test(model);
 }
 
 export const SCHOOL_HOTWORDS = Object.freeze([
@@ -49,7 +47,7 @@ export function validateAsrOptions(options = {}) {
       Object.keys(options).some((key) => !['model', 'hotwords'].includes(key))) {
     throw new Error('识别设置格式无效。');
   }
-  const { model = REALTIME_MODEL, hotwords = '' } = options;
+  const { model = ASR_MODEL, hotwords = '' } = options;
   if (typeof model !== 'string' || !MODEL_ID.test(model) ||
       typeof hotwords !== 'string' || hotwords.length > MAX_HOTWORD_TEXT) {
     throw new Error('识别模型 ID 或热词格式无效。');

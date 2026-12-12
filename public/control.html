@@ -8,6 +8,7 @@
   <script src="/js/core/secure-shim.js"></script>
   <script src="/js/core/theme.js"></script>
   <script src="/js/core/page-transition.js"></script>
+  <link rel="preload" href="/assets/fonts/MiSansVF.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="icon" type="image/x-icon" href="/assets/favicon.ico" sizes="16x16 32x32 48x48 64x64">
   <link rel="stylesheet" href="/css/control.css">
   <link rel="stylesheet" href="/css/live-deck.css">
@@ -22,10 +23,10 @@
       <a href="/lyrics.html"><span class="page-nav-label" data-nav-label="lyrics">歌词台</span></a>
     </nav>
     <div class="header-actions">
-      <button type="button" class="button emergency-clear" id="emergencyClear" title="撤下节目、人物和字幕，保留角标" disabled>应急清屏</button>
       <a class="button output-link" href="/overlay.html" target="_blank" rel="noopener">打开输出</a>
       <button type="button" class="button" id="copyOutputUrl" title="复制 OBS 浏览器来源地址（/overlay.html）">复制 OBS 地址</button>
       <button type="button" class="button" id="copyDockUrl" title="复制 OBS 自定义浏览器停靠面板地址（/dock.html）">复制 OBS 面板</button>
+      <button type="button" class="button deck-toggle" id="deckToggle" aria-pressed="true" title="隐藏底部导播条">导播条</button>
       <span class="header-divider" aria-hidden="true"></span>
       <div class="theme-switch" role="group" aria-label="界面主题">
         <button type="button" data-theme-option="auto" title="跟随系统" aria-label="跟随系统主题" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button>
@@ -42,57 +43,57 @@
   <div class="app-shell">
     <aside class="module-sidebar" aria-label="包装模块">
       <div class="sidebar-head"><h2>包装图层</h2><span id="liveCount" class="live-count">—</span></div>
-      <div class="module-list" role="tablist" aria-label="包装模块列表">
+      <div class="module-list" role="group" aria-label="包装模块列表">
         <div class="module-card active">
-          <button type="button" class="module-item active" data-module-button="logo" role="tab" aria-selected="true">
+          <button type="button" class="module-item active" data-module-button="logo" aria-current="true">
             <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">01</span><span class="module-copy"><span class="module-title-row"><strong>Logo 挂角</strong></span><span class="module-state" data-module-state="logo">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="logo" aria-label="隐藏Logo 挂角">隐藏</button>
         </div>
         <div class="module-card">
-          <button type="button" class="module-item" data-module-button="hosts" role="tab" aria-selected="false">
+          <button type="button" class="module-item" data-module-button="hosts">
             <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">02</span><span class="module-copy"><span class="module-title-row"><strong>人物信息条</strong></span><span class="module-state" data-module-state="hosts">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="hosts" aria-label="隐藏人物信息条">隐藏</button>
         </div>
         <div class="module-card">
-          <button type="button" class="module-item" data-module-button="program" role="tab" aria-selected="false">
+          <button type="button" class="module-item" data-module-button="program">
             <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">03</span><span class="module-copy"><span class="module-title-row"><strong>节目单</strong></span><span class="module-state" data-module-state="program">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="program" aria-label="隐藏节目单">隐藏</button>
         </div>
         <div class="module-card">
-          <button type="button" class="module-item" data-module-button="lyrics" role="tab" aria-selected="false">
+          <button type="button" class="module-item" data-module-button="lyrics">
             <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">04</span><span class="module-copy"><span class="module-title-row"><strong>歌词字幕</strong></span><span class="module-state" data-module-state="lyrics">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="lyrics" aria-label="隐藏歌词字幕">隐藏</button>
         </div>
         <div class="module-card">
-          <button type="button" class="module-item" data-module-button="speech" role="tab" aria-selected="false">
+          <button type="button" class="module-item" data-module-button="speech">
             <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">05</span><span class="module-copy"><span class="module-title-row"><strong>语音字幕</strong></span><span class="module-state" data-module-state="speech">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="speech" aria-label="隐藏语音字幕">隐藏</button>
         </div>
         <div class="module-card">
-          <button type="button" class="module-item" data-module-button="eventMark" role="tab" aria-selected="false">
+          <button type="button" class="module-item" data-module-button="eventMark">
             <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">06</span><span class="module-copy"><span class="module-title-row"><strong>活动角标</strong></span><span class="module-state" data-module-state="eventMark">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="eventMark" aria-label="隐藏活动角标">隐藏</button>
         </div>
         <div class="module-card">
-          <button type="button" class="module-item" data-module-button="countdown" role="tab" aria-selected="false">
+          <button type="button" class="module-item" data-module-button="countdown">
             <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">07</span><span class="module-copy"><span class="module-title-row"><strong>倒计时</strong></span><span class="module-state" data-module-state="countdown">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="countdown" aria-label="隐藏倒计时">隐藏</button>
         </div>
         <div class="module-card">
-          <button type="button" class="module-item" data-module-button="ticker" role="tab" aria-selected="false">
+          <button type="button" class="module-item" data-module-button="ticker">
             <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">08</span><span class="module-copy"><span class="module-title-row"><strong>公告条</strong></span><span class="module-state" data-module-state="ticker">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="ticker" aria-label="隐藏公告条">隐藏</button>
         </div>
         <div class="module-card">
-          <button type="button" class="module-item" data-module-button="scoreboard" role="tab" aria-selected="false">
+          <button type="button" class="module-item" data-module-button="scoreboard">
             <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">09</span><span class="module-copy"><span class="module-title-row"><strong>评分卡</strong></span><span class="module-state" data-module-state="scoreboard">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="scoreboard" aria-label="隐藏评分卡">隐藏</button>
@@ -143,7 +144,7 @@
         </section>
       </div>
     </aside>
-    <main class="monitor-column">
+    <main class="monitor-column" id="monitorColumn">
       <div class="section-heading">
         <h1>画面监看<span class="heading-tag">选中 <b id="activeModuleTag">Logo 挂角</b></span></h1>
       </div>
@@ -170,7 +171,7 @@
         </div>
       </section>
       <section class="focus-card" aria-labelledby="focusTitle">
-        <div class="focus-heading"><h2 id="focusTitle">Logo 挂角 · 局部放大</h2><span id="focusScale">自动适配</span></div>
+        <div class="focus-heading"><h2 id="focusTitle">Logo 挂角 · 局部放大</h2><span id="focusScale">自动适配</span><button type="button" class="button focus-toggle" id="focusToggle" aria-expanded="true" aria-controls="focusStage">收起</button></div>
         <div class="focus-stage" id="focusStage" data-background="checker" aria-label="选中模块的局部放大预览">
           <div class="focus-canvas" id="focusCanvas"></div>
         </div>
@@ -368,19 +369,12 @@
               <summary><strong>API Key</strong></summary>
               <div class="asr-group-content">
                 <div class="field"><label class="field-label" for="speech-asr-api-key">API Key</label><div class="asr-key-row"><input class="text-input" id="speech-asr-api-key" type="password" autocomplete="off" spellcheck="false" maxlength="1024" placeholder="输入阿里云百炼 API Key"><button class="button" id="speech-asr-key-toggle" type="button" aria-label="显示 API Key" aria-pressed="false">显示</button></div></div>
-                <div class="field"><label class="field-label" for="speech-asr-workspace-id">业务空间 ID <span class="hint">可选</span></label><input class="text-input" id="speech-asr-workspace-id" type="text" autocomplete="off" spellcheck="false" maxlength="256"></div>
                 <div class="asr-config-footer"><button class="button primary" id="speech-asr-config-save" type="button" disabled>保存配置</button><p class="asr-config-note">两页共用，保存到本机。</p></div>
                 <p class="asr-config-status" id="speech-asr-config-status" role="status"></p>
               </div>
             </details>
-            <details class="asr-settings-group">
-              <summary><strong>识别模型</strong></summary>
-              <div class="asr-group-content">
-                <select class="select-input" id="speech-asr-model" aria-label="识别模型"><option value="qwen3-asr-flash-realtime">千问 3 实时</option><option value="qwen-audio-3.0-asr-flash-streaming">千问音频 3.0 流式 · 支持热词</option><option value="__custom">自定义模型 ID</option></select>
-                <div id="speech-model-custom-wrap" hidden><input class="text-input" id="speech-model-custom" type="text" maxlength="64" spellcheck="false" autocomplete="off" placeholder="百炼模型 ID" aria-label="自定义模型 ID"></div>
-              </div>
-            </details>
-            <details class="asr-settings-group asr-hotwords" id="speech-asr-hotword-field" hidden>
+            <p class="asr-config-note">识别模型固定为 <span class="asr-model-fixed" id="speech-model-name">qwen-audio-3.1-asr-flash-streaming</span>，流式接口，支持热词。</p>
+            <details class="asr-settings-group asr-hotwords" id="speech-asr-hotword-field">
               <summary><strong>临时热词</strong></summary>
               <div class="asr-group-content">
                 <div class="asr-hotword-heading">
@@ -615,8 +609,8 @@
   </div>
   <footer id="liveDeck" class="live-deck"></footer>
   <div class="color-picker" id="colorPicker" hidden>
-    <div class="picker-area" id="pickerArea"><div class="picker-dot" id="pickerDot"></div></div>
-    <div class="picker-hue" id="pickerHue"><div class="picker-hue-dot" id="pickerHueDot"></div></div>
+    <div class="picker-area" id="pickerArea" tabindex="0" role="slider" aria-label="饱和度与明度，方向键调整" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="#FFFFFF"><div class="picker-dot" id="pickerDot"></div></div>
+    <div class="picker-hue" id="pickerHue" tabindex="0" role="slider" aria-label="色相，方向键调整" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0"><div class="picker-hue-dot" id="pickerHueDot"></div></div>
     <div class="picker-presets" id="pickerPresets" role="group" aria-label="常用颜色"></div>
     <div class="picker-footer"><code id="pickerHex">#FFFFFF</code><span>HEX</span></div>
   </div>

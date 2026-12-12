@@ -8,6 +8,9 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   const saved = (predicate, label) => waitFor(async () => { const current = await state(); return predicate(current) && current; }, label);
   const control = await page('control.html');
   const overlay = await page('overlay.html', { transparent: true });
+  // 直接打开/刷新不做进场等待：首次打开本来就从空白开始，内容随加载出现即可。
+  // 只有从另一个页面切过来（带 sessionStorage 里的方向）才隐藏内容等首帧数据。
+  check('first load shows content immediately without the arrival hold', await control.evaluate(`!document.documentElement.dataset.pageEnter && !document.documentElement.dataset.pageEnterActive && getComputedStyle(document.querySelector('.app-shell')).opacity === '1'`));
   check('nine module tabs', await control.evaluate(`document.querySelectorAll('[data-module-button]').length === 9`));
   for (const id of modules) {
     await control.click(`[data-module-button="${id}"]`);
@@ -78,11 +81,14 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
 
   const lyrics = await page('lyrics.html');
   check('lyrics desk loads the fixture library', await lyrics.evaluate(`document.getElementById('current-song').textContent === '青春的回响' && document.querySelectorAll('#timeline-list > li').length === 8`));
+  // 手动源不再有列表：来源在顶栏切换，切句用底部导播条
   const before = (await state()).settings.modules.lyrics.manual.current;
-  await lyrics.click('#next');
+  await lyrics.fill('#output-source', 'manual', 'change');
+  await lyrics.wait(`document.querySelector('#live-deck .deck-btn.is-primary')?.textContent.includes('下一句')`, 'deck switches to manual stepping');
+  await lyrics.click('#live-deck .deck-btn.is-primary');
   await saved((value) => value.settings.modules.lyrics.manual.current !== before, 'manual next line');
   await overlay.wait(`document.querySelector('.lyrics-main')?.textContent.includes('在烟洲遇见每一束光')`, 'manual lyric output');
-  check('manual lyric advance reaches output', true);
+  check('manual source steps from the live deck', true);
 
   await lyrics.click('#open-import');
   await lyrics.fill('#lrc-input', '[00:00.00]新的舞台\n[00:06.00]新的回响');
@@ -92,8 +98,7 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   await lyrics.click('#load');
   await lyrics.wait(`!document.getElementById('import-dialog').open && document.getElementById('current-song').textContent === '界面检查导入曲'`, 'import saved and loaded');
   check('LRC import saves to the temporary library and loads', true);
-  await lyrics.click('#manual-list .lyric-row');
-  await lyrics.click('[data-push="manual"]');
+  await lyrics.click('[data-push="timeline"]');
   await overlay.wait(`document.querySelector('.lyrics-main')?.textContent.includes('新的舞台')`, 'imported lyric output');
   check('imported lyrics can be pushed', true);
 
@@ -211,15 +216,60 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   await control.wait(`!document.querySelector('.live-deck').classList.contains('is-hotkeys-active')`, 'escape disarms deck hotkeys');
   check('deck click-to-activate hotkey lifecycle works', true);
 
+  // 右上角开关收起 / 展开底部导播条
+  await control.click('#deckToggle');
+  await control.wait(`document.getElementById('liveDeck').hidden && document.getElementById('deckToggle').getAttribute('aria-pressed') === 'false'`, 'deck hidden');
+  check('header switch hides the live deck', await control.evaluate(`document.getElementById('liveDeck').getBoundingClientRect().height === 0`));
+  await control.click('#deckToggle');
+  await control.wait(`!document.getElementById('liveDeck').hidden && document.getElementById('deckToggle').getAttribute('aria-pressed') === 'true'`, 'deck shown');
+  check('the same switch brings the live deck back', true);
+
   // 顶部导航切换过渡（主控台 ↔ 歌词台）
-  await control.click('.page-nav a[href="/lyrics.html"]');
+  const leave = await control.evaluate(`(() => {
+    const toMs = (value) => value.split(',').map((part) => {
+      const text = part.trim();
+      return text.endsWith('ms') ? parseFloat(text) : parseFloat(text) * 1000;
+    });
+    const nav = document.querySelector('.page-nav');
+    const link = [...nav.querySelectorAll('a')].find((a) => new URL(a.href).pathname === '/lyrics.html');
+    link.click();
+    const shellStyle = getComputedStyle(document.querySelector('.app-shell'));
+    return {
+      stayed: location.pathname === '/control.html',
+      dir: document.documentElement.dataset.pageLeave || '',
+      animation: shellStyle.animationName,
+      shellMs: toMs(shellStyle.animationDuration)[0],
+      pillMs: toMs(getComputedStyle(nav.querySelector('.page-nav-pill')).transitionDuration)[0],
+      variableMs: toMs(getComputedStyle(document.documentElement).getPropertyValue('--page-leave').trim())[0],
+    };
+  })()`);
+  check('page switch plays a directional leave animation before navigating', leave.stayed && leave.dir === 'forward' && leave.animation === 'page-slide-out-left');
+  check('page switch drives shell and nav pill from one shared timing', leave.shellMs === leave.pillMs && leave.shellMs === leave.variableMs);
   await control.wait(`location.pathname === '/lyrics.html' && !!document.querySelector('.lyric-workspace') && document.querySelectorAll('#live-deck .deck-tally').length === 9`, 'navigated to lyrics');
+  // 首帧数据到达前，内容区和导播条都必须不可见：用户只看到顶栏，而不是空骨架。
+  check('arriving page hides the shell and deck until its first frame of data lands', await control.evaluate(`(() => {
+    const rules = [...document.styleSheets].flatMap((sheet) => {
+      try { return [...sheet.cssRules]; } catch { return []; }
+    });
+    const hides = (fragment) => rules.some((item) => item.selectorText?.includes(fragment) && item.style?.opacity === '0');
+    return hides('[data-page-enter] :is(') && hides('[data-page-enter] .live-deck');
+  })()`));
+  // 进场动画结束（animationend 或超时兜底）后必须把状态清干净，页面回到常态。
+  await control.wait(`!document.documentElement.dataset.pageEnter && !document.documentElement.dataset.pageEnterActive && !document.documentElement.dataset.pageLeave`, 'enter state cleared');
+  check('arriving page is not left in a stale transition state', await control.evaluate(`getComputedStyle(document.querySelector('.lyric-workspace')).opacity === '1'`));
   await control.click('.page-nav a[href="/control.html"]');
-  await control.wait(`location.pathname === '/control.html' && !!document.querySelector('.app-shell') && !document.getElementById('emergencyClear')?.disabled && document.querySelectorAll('#liveDeck .deck-tally').length === 9`, 'navigated back to control');
-  check('control and lyrics page transition works cleanly', true);
+  await control.wait(`location.pathname === '/control.html' && !!document.querySelector('.app-shell') && !document.querySelector('#liveDeck .deck-btn.is-danger')?.disabled && document.querySelectorAll('#liveDeck .deck-tally').length === 9`, 'navigated back to control');
+  // 进场动画的结束时机在测试里无法可靠捕捉，这里只验证它一定会被清理干净、页面回到常态。
+  await control.wait(`!document.documentElement.dataset.pageLeave && !document.documentElement.dataset.pageEnter && !document.documentElement.dataset.pageEnterActive`, 'transition state cleared');
+  check('control and lyrics page transition works cleanly', await control.evaluate(`(() => {
+    const style = getComputedStyle(document.querySelector('.app-shell'));
+    return style.opacity === '1' && (style.transform === 'none' || style.transform === 'matrix(1, 0, 0, 1, 0, 0)');
+  })()`));
 
   const beforeClear = (await state()).settings.modules;
-  await control.click('#emergencyClear');
+  await control.click('#liveDeck .deck-btn.is-danger');
+  check('emergency clear arms first instead of firing on a single click', (await state()).settings.modules.hosts.visible === beforeClear.hosts.visible);
+  await control.click('#liveDeck .deck-btn.is-danger');
   await saved((value) => ['hosts', 'program', 'lyrics', 'speech', 'ticker', 'scoreboard'].every((id) => !value.settings.modules[id].visible), 'emergency clear');
   const cleared = (await state()).settings.modules;
   check('emergency clear removes temporary modules and preserves corner marks', ['logo', 'eventMark', 'countdown'].every((id) => cleared[id].visible === beforeClear[id].visible));

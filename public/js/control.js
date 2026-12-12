@@ -18,6 +18,7 @@ import { initThemedSelects } from './core/themed-select.js';
 import { createLiveDeck } from './core/live-deck.js';
 import { createSidebarRack } from './core/sidebar-rack.js';
 import { handleTimeSyncPong, sendTimeSync, startClockSync, syncFromServerTime } from './core/server-clock.js';
+import { bindDeckVisibility } from './core/deck-visibility.js';
 
 const $ = (id) => document.getElementById(id);
 initThemedSelects();
@@ -253,7 +254,6 @@ let showOrder = null;
 let ticketState;
 let pendingTicketId;
 let pendingClearId;
-const emergencyClear = $('emergencyClear');
 const programTear = $('programTear');
 programTear.onclick = () => {
   if (programTear.disabled || socket?.readyState !== WebSocket.OPEN) return;
@@ -299,7 +299,7 @@ const liveDeck = createLiveDeck({
   onLyricManual: (action, value) => sendWs({ type: 'lyrics:manual', id: `deck-${crypto.randomUUID()}`, payload: { action, value } }),
   onLyricSource: (source) => sendWs({ type: 'lyrics:onair', id: `deck-${crypto.randomUUID()}`, payload: { source } }),
   onClearSpeech: () => sendWs({ type: 'speech:clear' }),
-  onEmergencyClear: () => emergencyClear.onclick(),
+  onEmergencyClear: () => requestEmergencyClear(),
   onNotify: toast,
 });
 const sidebarRack = createSidebarRack({
@@ -316,6 +316,7 @@ const sidebarRack = createSidebarRack({
   onSelectProgram: (id) => stageControls.selectProgram(id),
   onNotify: toast,
 });
+bindDeckVisibility($('deckToggle'), $('liveDeck'));
 
 function setInput(id, value) {
   const input = $(id);
@@ -552,6 +553,14 @@ function updateSaveStatus(deferred = false) {
   }
 }
 
+function requestEmergencyClear() {
+  if (!ready || socket?.readyState !== WebSocket.OPEN || pendingClearId) return;
+  flush();
+  if (!ready || socket.readyState !== WebSocket.OPEN) return;
+  pendingClearId = crypto.randomUUID();
+  socket.send(JSON.stringify({ type: 'stage:clear', id: pendingClearId }));
+}
+
 function updateConnection(state) {
   connectionState = state;
   if (state === 'connected') {
@@ -570,7 +579,7 @@ function updateConnection(state) {
   $('connectionStatus').className = silentConnecting ? 'connection-status is-pending' : ('connection-status ' + state);
   $('connectionText').textContent = silentConnecting ? '' : state === 'connected' ? '已连接' : state === 'disconnected' ? '已断线' : '连接中…';
   $('previewOffline').hidden = state === 'connected' || silentConnecting;
-  emergencyClear.disabled = state !== 'connected' || Boolean(pendingClearId);
+  // 应急清屏已移到导播条（先点一次待命、再点一次执行），这里不再有顶栏按钮。
   stageControls.render(settings, ready, { connecting: silentConnecting });
   updateSaveStatus();
 }
@@ -584,8 +593,8 @@ function updateActiveUI() {
     const active = button.dataset.moduleButton === activeModule;
     button.classList.toggle('active', active);
     button.closest('.module-card').classList.toggle('active', active);
-    button.setAttribute('aria-selected', String(active));
-    button.tabIndex = active ? 0 : -1;
+    if (active) button.setAttribute('aria-current', 'true');
+    else button.removeAttribute('aria-current');
   }
   for (const panel of document.querySelectorAll('[data-module-panel]')) {
     panel.hidden = panel.dataset.modulePanel !== activeModule;
@@ -1027,7 +1036,6 @@ function connect() {
       if (stageControls.result(message)) return;
       if (pendingClearId && message.id === pendingClearId) {
         pendingClearId = undefined;
-        emergencyClear.disabled = !ready;
         toast(message.message);
         return;
       }
@@ -1177,7 +1185,13 @@ function renderPicker() {
   $('pickerDot').style.left = `${s * 100}%`;
   $('pickerDot').style.top = `${(1 - v) * 100}%`;
   $('pickerHueDot').style.left = `${(h / 360) * 100}%`;
-  $('pickerHex').textContent = hsvToHex(h, s, v);
+  const hex = hsvToHex(h, s, v);
+  $('pickerHex').textContent = hex;
+  const area = $('pickerArea');
+  area.setAttribute('aria-valuenow', String(Math.round(v * 100)));
+  area.setAttribute('aria-valuetext', `${hex}，饱和度 ${Math.round(s * 100)}%，明度 ${Math.round(v * 100)}%`);
+  $('pickerHue').setAttribute('aria-valuenow', String(Math.round(h)));
+  $('pickerHue').setAttribute('aria-valuetext', `${Math.round(h)} 度`);
 }
 
 function commitPicker() {
@@ -1186,21 +1200,23 @@ function commitPicker() {
 }
 
 function openPicker(moduleId, field) {
-  pickerTarget = { moduleId, field };
+  pickerTarget = { moduleId, field, swatch: $(field.id) };
   pickerHsv = hexToHsv(settings.modules[moduleId][field.key]);
   renderPicker();
   picker.hidden = false;
-  const swatch = $(field.id);
-  const anchor = swatch.getBoundingClientRect();
+  const anchor = pickerTarget.swatch.getBoundingClientRect();
   const width = picker.offsetWidth;
   const height = picker.offsetHeight;
   picker.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, anchor.left))}px`;
   picker.style.top = `${anchor.bottom + height + 8 > window.innerHeight - 8 ? Math.max(8, anchor.top - height - 8) : anchor.bottom + 8}px`;
+  $('pickerArea').focus({ preventScroll: true });
 }
 
-function closePicker() {
+function closePicker({ restoreFocus = false } = {}) {
+  const swatch = pickerTarget?.swatch;
   picker.hidden = true;
   pickerTarget = null;
+  if (restoreFocus) swatch?.focus();
 }
 
 function bindPicker() {
@@ -1250,13 +1266,39 @@ function bindPicker() {
     renderPicker();
     commitPicker();
   });
+  // 键盘操作：左右调饱和度 / 色相，上下调明度，按住 Shift 走大步
+  const clamp01 = (value) => Math.min(1, Math.max(0, value));
+  area.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    const amount = event.shiftKey ? 0.1 : 0.02;
+    if (event.key === 'ArrowLeft') pickerHsv.s = clamp01(pickerHsv.s - amount);
+    else if (event.key === 'ArrowRight') pickerHsv.s = clamp01(pickerHsv.s + amount);
+    else if (event.key === 'ArrowUp') pickerHsv.v = clamp01(pickerHsv.v + amount);
+    else if (event.key === 'ArrowDown') pickerHsv.v = clamp01(pickerHsv.v - amount);
+    else return;
+    event.preventDefault();
+    renderPicker();
+    commitPicker();
+  });
+  hue.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    const amount = event.shiftKey ? 30 : 6;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') pickerHsv.h = (pickerHsv.h - amount + 360) % 360;
+    else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') pickerHsv.h = (pickerHsv.h + amount) % 360;
+    else if (event.key === 'Home') pickerHsv.h = 0;
+    else if (event.key === 'End') pickerHsv.h = 360;
+    else return;
+    event.preventDefault();
+    renderPicker();
+    commitPicker();
+  });
   document.addEventListener('pointerdown', (event) => {
     if (picker.hidden) return;
     if (event.target.closest('.color-picker') || event.target.closest('.color-control')) return;
     closePicker();
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !picker.hidden) closePicker();
+    if (event.key === 'Escape' && !picker.hidden) closePicker({ restoreFocus: true });
   });
 }
 
@@ -1511,14 +1553,6 @@ function bindDrag() {
 }
 
 function bindGlobalControls() {
-  emergencyClear.onclick = () => {
-    if (!ready || socket.readyState !== WebSocket.OPEN || pendingClearId) return;
-    flush();
-    if (!ready || socket.readyState !== WebSocket.OPEN) return;
-    pendingClearId = crypto.randomUUID();
-    emergencyClear.disabled = true;
-    socket.send(JSON.stringify({ type: 'stage:clear', id: pendingClearId }));
-  };
   for (const toggle of document.querySelectorAll('[data-module-visibility]')) {
     toggle.addEventListener('click', () => {
       const moduleId = toggle.dataset.moduleVisibility;
@@ -1532,7 +1566,7 @@ function bindGlobalControls() {
     button.id = `module-tab-${name}`;
     panel.id = `module-panel-${name}`;
     button.setAttribute('aria-controls', panel.id);
-    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('role', 'region');
     panel.setAttribute('aria-labelledby', button.id);
     button.addEventListener('click', () => selectModule(button.dataset.moduleButton));
     button.addEventListener('keydown', (event) => {
@@ -1545,6 +1579,13 @@ function bindGlobalControls() {
     });
   }
   $('moduleVisible').addEventListener('click', () => edit(activeModule, { visible: !settings.modules[activeModule].visible }));
+  const focusToggle = $('focusToggle');
+  focusToggle.addEventListener('click', () => {
+    const collapsed = $('monitorColumn').classList.toggle('is-focus-collapsed');
+    focusToggle.setAttribute('aria-expanded', String(!collapsed));
+    focusToggle.textContent = collapsed ? '展开' : '收起';
+    sizePreviewToViewport();
+  });
   $('previewStage').addEventListener('keydown', (event) => {
     if (layoutLocked || event.target !== $('previewStage') || !settings.modules[activeModule].visible) return;
     const amount = event.shiftKey ? 10 : 1;

@@ -99,8 +99,11 @@ export function bindStageControls({ send, edit, toast }) {
     else hotkeys.append(kbd('←'), kbd('→'), node('span', '切节目'), kbd('0'), node('span', '显隐'));
     hotkeys.append(node('span', '点此框后生效', 'stage-hotkeys-hint'));
     hotkeys.tabIndex = 0;
-    hotkeys.setAttribute('role', 'group');
-    hotkeys.setAttribute('aria-label', kind === 'hosts' ? '主持人热键操作区' : '节目热键操作区');
+    hotkeys.setAttribute('role', 'button');
+    hotkeys.setAttribute('aria-pressed', 'false');
+    hotkeys.setAttribute('aria-label', kind === 'hosts' ? '主持人热键操作区，聚焦后快捷键生效' : '节目热键操作区，聚焦后快捷键生效');
+    hotkeys.addEventListener('focus', () => hotkeys.setAttribute('aria-pressed', 'true'));
+    hotkeys.addEventListener('blur', () => hotkeys.setAttribute('aria-pressed', 'false'));
     hotkeys.onkeydown = (event) => {
       if (event.target !== hotkeys || event.isComposing || event.repeat || event.ctrlKey || event.altKey || event.metaKey || !ready) return;
       const module = settings.modules[kind];
