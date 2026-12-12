@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { runBrowserTask, waitFor } = require('./browser-fixture.cjs');
 
-runBrowserTask('ui-smoke', async ({ page, state, patch, command, modules, output }) => {
+runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, output }) => {
   let checks = 0;
   const check = (name, value) => { assert.ok(value, name); checks += 1; console.log(`PASS ${name}`); };
   const saved = (predicate, label) => waitFor(async () => { const current = await state(); return predicate(current) && current; }, label);
@@ -257,6 +257,27 @@ runBrowserTask('ui-smoke', async ({ page, state, patch, command, modules, output
   await dock.screenshot(path.join(output, 'dock-dark-640.png'));
   check(`OBS dock renders cleanly across narrow (${narrowOverflow}px) and wide (${wideOverflow}px) viewports`, narrowOverflow <= 2 && wideOverflow <= 2);
 
-  check('browser pages have no runtime or resource errors', [control, overlay, lyrics, dock].every((client) => !client.errors.length));
+  // 刷新控制页时（Logo 为节拍线样式）不得闪现“中山市烟洲中学”文字台标或校徽文字区块
+  await patch('logo', { visible: true, variant: 'rhythm', title: 'YZBTVS', subtitle: '' });
+  const staticControlHtml = await (await fetch(`${base}/control.html`)).text();
+  check('control.html static markup does not hardcode old school logo title', !staticControlHtml.includes('中山市烟洲中学'));
+  const reloadedControl = await page('control.html', {
+    initScript: `(() => {
+      window.__flashedSchoolLogo = false;
+      const checkNode = () => {
+        const summary = document.getElementById('summaryTitle')?.textContent || '';
+        const visibleSchool = [...document.querySelectorAll('.logo-body')].some((el) => !el.hidden && !el.closest('.module-layer')?.hidden);
+        if (summary.includes('中山市烟洲中学') || visibleSchool) window.__flashedSchoolLogo = true;
+      };
+      new MutationObserver(checkNode).observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+      document.addEventListener('DOMContentLoaded', checkNode);
+    })();`,
+  });
+  await reloadedControl.wait(`document.getElementById('summaryTitle')?.textContent === 'YZBTVS 节拍线'`, 'reloaded control with rhythm logo');
+  const flashed = await reloadedControl.evaluate(`Boolean(window.__flashedSchoolLogo)`);
+  check('reloading control.html with rhythm logo never flashes school text logo', !flashed);
+
+  const pageErrors = [control, reloadedControl, overlay, lyrics, dock].flatMap((client) => client.errors);
+  check(`browser pages have no runtime or resource errors${pageErrors.length ? `: ${pageErrors.join('; ')}` : ''}`, !pageErrors.length);
   console.log(`All ${checks} UI checks passed. Diagnostic screenshot: tools/.tmp/ui-final.png`);
 }).catch((error) => { console.error(error); process.exitCode = 1; });

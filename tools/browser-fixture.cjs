@@ -92,11 +92,12 @@ async function connect(url) {
   };
 }
 
-async function openPage(devtools, url, { width = 1920, height = 1080, transparent = false } = {}) {
+async function openPage(devtools, url, { width = 1920, height = 1080, transparent = false, initScript = '' } = {}) {
   const target = await fetchJson(`${devtools}/json/new?about:blank`, { method: 'PUT' });
   const client = await connect(target.webSocketDebuggerUrl);
   try {
     for (const domain of ['Page', 'Runtime', 'Log', 'Network']) await client.send(`${domain}.enable`);
+    if (initScript) await client.send('Page.addScriptToEvaluateOnNewDocument', { source: initScript });
     await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     if (transparent) await client.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
     const evaluate = async (expression) => {
@@ -133,6 +134,7 @@ async function openPage(devtools, url, { width = 1920, height = 1080, transparen
     await page.wait(`document.readyState === 'complete'`, 'page load');
     if (url.endsWith('/control.html')) await page.wait(`document.getElementById('connectionText')?.textContent.includes('已连接')`, 'control connection');
     if (url.endsWith('/lyrics.html')) await page.wait(`document.getElementById('connection')?.textContent.includes('已连接')`, 'lyrics connection');
+    if (url.endsWith('/dock.html')) await page.wait(`document.getElementById('dockConnection')?.classList.contains('connected')`, 'dock connection');
     if (url.endsWith('/overlay.html')) await page.wait(`document.querySelectorAll('#overlay-canvas > .module-layer').length === ${MODULE_IDS.length}`, 'overlay renderers');
     await page.settle();
     return page;

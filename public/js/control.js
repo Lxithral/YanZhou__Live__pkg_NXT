@@ -197,18 +197,19 @@ const FALLBACK_SETTINGS = {
   canvas: { width: 1920, height: 1080 },
   modules: {
     speech: { visible: false, textColor: '#F4F0E8', x: 240, y: 848, scale: 1, opacity: 100, animation: { enter: 'fade', exit: 'fade', duration: 200 } },
-    eventMark: { visible: true, showMark: true, label: '烟洲中学', title: '第四届歌手大赛', textColor: '#F5E2BC', x: 1544, y: 940, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
+    eventMark: { visible: false, showMark: true, label: '', title: '', textColor: '#F5E2BC', x: 1544, y: 940, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
     countdown: { visible: false, label: '距离开始', target: '', textColor: '#F4F0E8', x: 760, y: 96, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 } },
-    logo: { visible: true, showMark: true, title: '中山市烟洲中学', subtitle: 'YANZHOU · LIVE', textColor: '#F4F0E8', weight: 500, x: 112, y: 70, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
-    hosts: { visible: false, label: '主持人', names: '张三\n李四', slotCount: 2, activeSlot: 0, style: 'h', customColors: false, accentColor: '#71C4DE', textColor: '#2C2C2E', x: 96, y: 912, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
-    program: { visible: false, autoHideAfterTear: false, autoLoadLyrics: true, label: '正在演出', current: '节目名称', nextLabel: '接下来', next: '下一个节目', accentColor: '#A69AF5', textColor: '#F4F0E8', x: 1280, y: 770, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
-    lyrics: { visible: true, accentColor: '#F4F0E8', textColor: '#F4F0E8', x: 240, y: 678, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
-    ticker: { visible: false, scrollMode: 'scroll', label: '现场通知', text: '欢迎收看中山市烟洲中学直播', speed: 90, presets: [], accentColor: '#772B2C', textColor: '#F4F0E8', x: 96, y: 984, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 } },
+    logo: { visible: false, variant: 'rhythm', showMark: true, title: '', subtitle: '', textColor: '#F4F0E8', weight: 500, x: 112, y: 70, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
+    hosts: { visible: false, label: '主持人', names: '', slotCount: 2, activeSlot: 0, style: 'h', customColors: false, accentColor: '#71C4DE', textColor: '#2C2C2E', x: 96, y: 912, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
+    program: { visible: false, autoHideAfterTear: false, autoLoadLyrics: true, label: '正在演出', current: '', nextLabel: '接下来', next: '', accentColor: '#A69AF5', textColor: '#F4F0E8', x: 1280, y: 770, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
+    lyrics: { visible: false, accentColor: '#F4F0E8', textColor: '#F4F0E8', x: 240, y: 678, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
+    ticker: { visible: false, scrollMode: 'scroll', label: '现场通知', text: '', speed: 90, presets: [], accentColor: '#772B2C', textColor: '#F4F0E8', x: 96, y: 984, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 } },
     scoreboard: { visible: false, viewMode: 'single', label: '现场得分', boardTitle: '实时得分榜', topCount: 5, entries: [], selectedId: null, awards: { title: '获奖名单', activeTierId: '', tiers: [], pool: [] }, x: 1360, y: 520, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 500 } },
   },
 };
 
 let settings = structuredClone(FALLBACK_SETTINGS);
+let hasServerState = false;
 let socket;
 let stopClockSync = () => {};
 let ready = false;
@@ -417,6 +418,7 @@ function positionLimits(renderer) {
 }
 
 function edit(moduleId, patch) {
+  if (!hasServerState) return;
   patch = clampPosition(moduleId, { ...patch });
   let changed = false;
   for (const [key, value] of Object.entries(patch)) {
@@ -613,6 +615,15 @@ function renderControls() {
 }
 
 function updateSummary() {
+  if (!hasServerState) {
+    $('summaryTitle').textContent = '—';
+    $('summaryX').textContent = '—';
+    $('summaryY').textContent = '—';
+    $('summaryScale').textContent = '—';
+    $('visibilitySummary').textContent = '同步中';
+    $('visibilitySummary').classList.add('hidden-state');
+    return;
+  }
   const module = settings.modules[activeModule];
   $('summaryTitle').textContent = MODULES[activeModule].summary(module);
   $('summaryX').textContent = module.x;
@@ -631,7 +642,7 @@ function updateSelection() {
 }
 
 function fitFocus() {
-  if (!focusRenderer) return;
+  if (!hasServerState || !focusRenderer) return;
   const stage = $('focusStage');
   const canvas = $('focusCanvas');
   const module = settings.modules[activeModule];
@@ -663,7 +674,12 @@ function fitFocus() {
 
 function rebuildFocus() {
   focusRenderer?.dispose?.();
+  focusRenderer = null;
   $('focusCanvas').replaceChildren();
+  if (!hasServerState) {
+    $('focusScale').textContent = '同步中';
+    return;
+  }
   focusRenderer = MODULES[activeModule].create($('focusCanvas'), { sample: ['lyrics', 'speech', 'ticker', 'scoreboard'].includes(activeModule) });
   focusRenderer.updateTicket?.(ticketState);
   focusRenderer.updateLyrics?.(lyricsClock);
@@ -672,6 +688,16 @@ function rebuildFocus() {
 }
 
 function render() {
+  updateActiveUI();
+  updateSaveStatus();
+  if (!hasServerState) {
+    renderTicketControl();
+    updateSummary();
+    $('speech-clear').disabled = !ready;
+    liveDeck.update({ connected: ready, settings: null, stage: { ticket: ticketState }, lyricClock: lyricsClock, speechState });
+    sidebarRack.update({ connected: ready, settings: null, lyricClock: lyricsClock, speechState, sharedAsr });
+    return;
+  }
   stageControls.render(settings, ready);
   tickerControls.render(settings);
   scoreboardControls.render(settings, ready);
@@ -679,12 +705,10 @@ function render() {
   speechAsr.update(sharedAsr, ready);
   $('speech-clear').disabled = !ready;
   for (const moduleId of MODULE_ORDER) previewRenderers[moduleId].update(settings.modules[moduleId]);
-  updateActiveUI();
   renderControls();
   updateSummary();
   updateSelection();
   fitFocus();
-  updateSaveStatus();
   $('autoAvoidToggle').checked = settings.layout?.autoAvoid !== false;
   avoidance.schedule();
   liveDeck.update({ connected: ready, settings, stage: { ticket: ticketState }, lyricClock: lyricsClock, speechState });
@@ -727,6 +751,8 @@ function renderTicketControl() {
 function applyServerState(message) {
   if (message.serverNow !== undefined) syncFromServerTime(message.serverNow);
   if (!message.settings?.modules || !message.settings?.canvas) return;
+  const firstState = !hasServerState;
+  hasServerState = true;
   settings = structuredClone(message.settings);
   for (const moduleId of message.cleared ?? []) {
     localIntent.delete(`${moduleId}.visible`);
@@ -780,9 +806,14 @@ function applyServerState(message) {
   updateConnection('connected');
   liveDeck.update({ connected: ready, settings, stage: { ticket: ticketState }, lyricClock: lyricsClock, speechState });
   sidebarRack.update({ connected: ready, settings, lyricClock: lyricsClock, speechState, sharedAsr });
-  // 拖动中收到的回执只更新数据，松手后统一重绘；平时也合并到下一帧，一帧最多重绘一次。
+  // 拖动中收到的回执只更新数据，松手后统一重绘；首次同步立即首帧渲染，避免空白延迟与旧占位闪烁。
   if (drag?.moved) return;
-  scheduleRender();
+  if (firstState) {
+    rebuildFocus();
+    render();
+  } else {
+    scheduleRender();
+  }
   edit('hosts', { x: settings.modules.hosts.x, y: settings.modules.hosts.y });
   queueFlush();
 }
