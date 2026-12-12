@@ -111,9 +111,14 @@ const SCENE_SLOTS = [
   { id: 'slot-2', emptyLabel: '空位 2', defaultName: '场景 2' },
 ];
 
+const DOCK_SNAPSHOT_KEY = 'yzb:dock-snapshot-v1';
+const CONNECT_GRACE_MS = 600;
 let socket = null;
 let stopClockSync = () => {};
 let ready = false;
+let connectGrace = true;
+let connectGraceTimer = 0;
+let connectionState = 'connecting';
 let reconnectTimer = 0;
 let reconnectDelay = 700;
 let settings = null;
@@ -1421,10 +1426,63 @@ function render() {
   }
 }
 
+function saveDockSnapshot() {
+  if (!settings?.modules) return;
+  try {
+    sessionStorage.setItem(DOCK_SNAPSHOT_KEY, JSON.stringify({
+      origin: location.origin,
+      settings,
+      ticket: ticketState,
+    }));
+  } catch {}
+}
+
+function loadDockSnapshot() {
+  try {
+    const raw = sessionStorage.getItem(DOCK_SNAPSHOT_KEY);
+    if (!raw) return false;
+    const data = JSON.parse(raw);
+    if (!data || data.origin !== location.origin || !data.settings?.modules) return false;
+    settings = data.settings;
+    if (data.ticket) ticketState = data.ticket;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function finishDockHydrating() {
+  document.body.classList.remove('is-hydrating');
+}
+
+function endDockConnectGrace() {
+  clearTimeout(connectGraceTimer);
+  connectGraceTimer = 0;
+  if (!connectGrace) return;
+  connectGrace = false;
+  document.body.classList.remove('is-connect-grace');
+  finishDockHydrating();
+  if (!ready) setConnection(connectionState);
+}
+
 function setConnection(state) {
+  connectionState = state;
+  if (state === 'connected') {
+    clearTimeout(connectGraceTimer);
+    connectGraceTimer = 0;
+    connectGrace = false;
+    document.body.classList.remove('is-connect-grace');
+  } else if (state === 'disconnected') {
+    clearTimeout(connectGraceTimer);
+    connectGraceTimer = 0;
+    connectGrace = false;
+    document.body.classList.remove('is-connect-grace');
+    finishDockHydrating();
+  }
+  const silentConnecting = state === 'connecting' && connectGrace;
   const badge = $('dockConnection');
-  badge.className = `dock-conn ${state}`;
-  $('dockConnectionText').textContent = state === 'connected' ? '已连接' : state === 'disconnected' ? '已断线' : '连接中';
+  badge.className = silentConnecting ? 'dock-conn is-pending' : `dock-conn ${state}`;
+  $('dockConnectionText').textContent = silentConnecting ? '' : state === 'connected' ? '已连接' : state === 'disconnected' ? '已断线' : '连接中';
 }
 
 function connect() {
@@ -1449,6 +1507,8 @@ function connect() {
       setConnection('connected');
       render();
       renderObsUi(obsBridge.getState());
+      finishDockHydrating();
+      saveDockSnapshot();
     } else if (message.type === 'program:ticket') {
       ticketState = message.ticket;
       renderProgramCard();
@@ -1491,6 +1551,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 window.addEventListener('pagehide', () => {
+  saveDockSnapshot();
   flushPatches();
   stopClockSync();
   obsBridge.destroy();
@@ -1503,6 +1564,9 @@ initSceneSlots();
 initTuneControls();
 setDockMode(dockMode, { animate: false });
 setQuickTab(quickTab, { animate: false });
+const dockHydrated = loadDockSnapshot();
+connectGraceTimer = setTimeout(endDockConnectGrace, CONNECT_GRACE_MS);
 render();
 renderObsUi(obsBridge.getState());
+if (dockHydrated) finishDockHydrating();
 connect();

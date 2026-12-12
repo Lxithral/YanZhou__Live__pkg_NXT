@@ -29,5 +29,7 @@
       });
     }
     apply();
+    // 兜底释放首帧遮罩，避免脚本异常或网络卡顿时页面长时间不可见
+    setTimeout(() => document.body?.classList.remove('is-hydrating'), 450);
   });
 })();

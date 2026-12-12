@@ -15,9 +15,9 @@ runBrowserTask('screenshots', async ({ page, patch }) => {
     },
   });
 
-  // 先打开歌词台设置深色主题与示例场景槽，同源后续页面直接按真实状态首帧加载
+  // 先打开歌词台设置浅色主题与示例场景槽，同源后续页面直接按真实状态首帧加载
   const lyrics = await page('lyrics.html');
-  await lyrics.theme('dark');
+  await lyrics.theme('light');
   await lyrics.evaluate(`localStorage.setItem('yanzhou:custom-scenes-v2', ${JSON.stringify(demoScenes)})`);
   await lyrics.screenshot(path.join(directory, 'lyrics-desk.png'));
 

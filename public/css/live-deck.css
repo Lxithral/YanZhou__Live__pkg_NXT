@@ -88,18 +88,25 @@ html[data-theme=light] .live-deck.is-hotkeys-active {
   opacity: .36;
   cursor: not-allowed;
 }
+body.is-connect-grace .live-deck .deck-btn:disabled {
+  opacity: 1;
+}
 .live-deck .deck-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-/* 图层 Tally 键：仅播出中亮起导播红 LED，未播为哑光实体灰 */
+/* 图层 Tally 键：面静点亮——未播微沉灰键帽，在播浮起中性实体键帽 + 精准导播红 LED 灯珠 */
 .live-deck .deck-tally {
   padding: 0 8px 0 7px;
-  color: var(--muted);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--faint);
 }
 .live-deck .deck-tally:hover:not(:disabled) {
+  background: var(--hover);
   color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--line-2);
 }
 .live-deck .deck-dot {
   flex: none;
@@ -115,18 +122,21 @@ html[data-theme=light] .live-deck .deck-dot {
   box-shadow: none;
 }
 .live-deck .deck-tally.is-live {
-  background: var(--on-soft);
-  color: var(--on-text);
-  box-shadow: inset 0 0 0 1px var(--on-line);
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: var(--bevel);
   font-weight: 600;
 }
+html[data-theme=light] .live-deck .deck-tally.is-live {
+  box-shadow: inset 0 0 0 1px var(--line-3), 0 1px 2px #0f172a0f;
+}
 .live-deck .deck-tally.is-live:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--on) 22%, var(--panel));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on) 65%, transparent);
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line-3);
 }
 .live-deck .deck-tally.is-live .deck-dot {
   background: var(--on);
-  box-shadow: 0 0 5px color-mix(in srgb, var(--on) 70%, transparent);
+  box-shadow: 0 0 5px color-mix(in srgb, var(--on) 65%, transparent);
 }
 .live-deck .deck-tally.is-armed:not(.is-live) .deck-dot {
   background: var(--warn);
@@ -149,9 +159,9 @@ html[data-theme=light] .live-deck .deck-dot {
   letter-spacing: 0;
 }
 .live-deck .deck-tally.is-live .deck-key {
-  color: var(--on-text);
-  background: color-mix(in srgb, var(--on) 14%, var(--field));
-  box-shadow: inset 0 0 0 1px var(--on-line);
+  color: var(--muted);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line-2);
 }
 
 /* 当前节目内嵌 OLED 读数窗 */
@@ -216,21 +226,21 @@ html[data-theme=light] .live-deck .deck-dot {
   box-shadow: inset 0 0 0 1px var(--accent-line);
 }
 
-/* 应急清屏防护红键 */
+/* 应急清屏防护键（常态克制中性+微红字，悬停与二次确认态亮红） */
 .live-deck .deck-btn.is-danger:not(:disabled) {
-  background: var(--live-soft);
+  background: var(--raised);
   color: var(--live-text);
-  box-shadow: inset 0 0 0 1px var(--on-line);
+  box-shadow: var(--bevel);
   font-weight: 600;
 }
 .live-deck .deck-btn.is-danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--live) 24%, var(--panel));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--live) 72%, transparent);
+  background: var(--live-soft);
+  box-shadow: inset 0 0 0 1px var(--on-line);
 }
 .live-deck .deck-btn.is-danger .deck-key {
   color: var(--live-text);
-  background: color-mix(in srgb, var(--live) 14%, var(--field));
-  box-shadow: inset 0 0 0 1px var(--on-line);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line-2);
 }
 
 .live-deck .deck-spacer {

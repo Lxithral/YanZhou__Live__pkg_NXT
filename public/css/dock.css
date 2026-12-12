@@ -58,9 +58,14 @@ body.dock-page {
   white-space: nowrap;
 }
 .dock-conn i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.dock-conn { min-width: 62px; justify-content: center; transition: opacity 140ms ease, color 120ms; }
+.dock-conn.is-pending { opacity: 0; pointer-events: none; }
 .dock-conn.connected { color: var(--ok); }
 .dock-conn.connected i { box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--ok) 24%, transparent); }
 .dock-conn.disconnected { color: var(--danger); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 48%, transparent); }
+body.dock-page.is-hydrating .dock-main { opacity: 0; }
+body.dock-page.is-connect-grace .button:disabled,
+body.dock-page.is-connect-grace .dock-layer-key:disabled { opacity: 1; }
 
 .dock-live-pill {
   display: inline-flex;
@@ -69,14 +74,21 @@ body.dock-page {
   height: 24px;
   padding: 0 7px;
   border-radius: 4px;
-  background: var(--on-soft);
-  box-shadow: inset 0 0 0 1px var(--on-line);
-  color: var(--on-text);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--text);
   font: 600 11px/1 var(--mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.dock-live-pill::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--on); }
+.dock-live-pill::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--on);
+  box-shadow: 0 0 4px color-mix(in srgb, var(--on) 55%, transparent);
+}
 
 .dock-header-actions {
   display: inline-flex;
@@ -94,12 +106,13 @@ body.dock-page {
 
 .dock-clear-btn:not(:disabled) {
   color: var(--live-text);
-  background: var(--live-soft);
-  box-shadow: inset 0 0 0 1px var(--on-line);
+  background: var(--raised);
+  box-shadow: var(--bevel);
   font-weight: 600;
 }
 .dock-clear-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--live) 24%, var(--panel));
+  background: var(--live-soft);
+  box-shadow: inset 0 0 0 1px var(--on-line);
 }
 .dock-clear-btn.is-confirming:not(:disabled) {
   background: var(--live);
@@ -317,9 +330,9 @@ html[data-theme=light] .dock-card {
   padding: 0 7px 0 6px;
   border: 0;
   border-radius: 6px;
-  background: var(--raised);
-  box-shadow: var(--bevel);
-  color: var(--muted);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--faint);
   font-size: 12px;
   font-weight: 550;
   text-align: left;
@@ -328,7 +341,7 @@ html[data-theme=light] .dock-card {
 .dock-layer-key:hover:not(:disabled) {
   background: var(--hover);
   color: var(--text);
-  box-shadow: inset 0 1px 0 #ffffff12, inset 0 0 0 1px var(--line-3);
+  box-shadow: inset 0 0 0 1px var(--line-2);
 }
 .dock-layer-key:active:not(:disabled) {
   background: var(--active);
@@ -339,7 +352,7 @@ html[data-theme=light] .dock-card {
   width: 3px;
   height: 18px;
   border-radius: 2px;
-  background: var(--line-3);
+  background: var(--line-2);
   transition: background-color 130ms, box-shadow 130ms;
 }
 .dock-key-ch {
@@ -356,19 +369,23 @@ html[data-theme=light] .dock-card {
   white-space: nowrap;
 }
 .dock-layer-key.is-live {
-  background: var(--on-soft);
-  color: var(--on-text);
-  box-shadow: inset 0 0 0 1px var(--on-line);
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: var(--bevel);
   font-weight: 650;
 }
+html[data-theme=light] .dock-layer-key.is-live {
+  box-shadow: inset 0 0 0 1px var(--line-3), 0 1px 2px #0f172a0f;
+}
 .dock-layer-key.is-live:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--on) 22%, var(--panel));
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line-3);
 }
 .dock-layer-key.is-live .dock-key-tally {
   background: var(--on);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--on) 70%, transparent);
+  box-shadow: 0 0 5px color-mix(in srgb, var(--on) 55%, transparent);
 }
-.dock-layer-key.is-live .dock-key-ch { color: var(--on-text); opacity: .8; }
+.dock-layer-key.is-live .dock-key-ch { color: var(--muted); }
 .dock-layer-key.is-armed:not(.is-live) .dock-key-tally { background: var(--warn); }
 .dock-layer-key.is-flash,
 .dock-scene-btn.is-flash {
@@ -444,9 +461,9 @@ html[data-theme=light] .dock-card {
   color: var(--text);
 }
 .dock-scene-btn.is-current {
-  background: var(--on-soft);
-  color: var(--on-text);
-  box-shadow: inset 0 0 0 1px var(--on-line);
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--line-3);
   font-weight: 600;
 }
 .dock-scene-dot {
@@ -506,7 +523,8 @@ html[data-theme=light] .dock-card {
 .dock-host-btn:hover:not(:disabled) { background: var(--hover); }
 .dock-host-btn.is-cued { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
 .dock-host-btn.is-cued::before { background: var(--accent); }
-.dock-host-btn.is-live { background: var(--on-soft); box-shadow: inset 0 0 0 1px var(--on-line); }
+.dock-host-btn.is-live { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-3); }
+html[data-theme=light] .dock-host-btn.is-live { box-shadow: inset 0 0 0 1px var(--line-3), 0 1px 2px #0f172a0d; }
 .dock-host-btn.is-live::before { background: var(--on); }
 .dock-host-btn strong { font-size: 12px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dock-host-btn small { font-size: 10.5px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -521,6 +539,9 @@ html[data-theme=light] .dock-card {
   box-shadow: var(--inset-well);
 }
 .dock-src-group button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   height: 20px;
   padding: 0 6px;
   border: 0;
@@ -532,7 +553,8 @@ html[data-theme=light] .dock-card {
 }
 .dock-src-group button:hover:not(:disabled) { color: var(--text); }
 .dock-src-group button.active { background: var(--raised); color: var(--text); box-shadow: var(--bevel); font-weight: 600; }
-.dock-src-group button.is-live { background: var(--on); color: #fff; box-shadow: none; }
+.dock-src-group button.is-live { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-3); font-weight: 650; }
+.dock-src-group button.is-live::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--on); box-shadow: 0 0 4px color-mix(in srgb, var(--on) 60%, transparent); }
 
 .dock-lyric-readout {
   padding: 5px 8px;
@@ -640,7 +662,7 @@ html[data-theme=light] .dock-card {
   transition: background-color 100ms, box-shadow 100ms;
 }
 .dock-preset-btn:hover:not(:disabled) { background: var(--hover); }
-.dock-preset-btn.is-live { background: var(--on-soft); color: var(--on-text); box-shadow: inset 0 0 0 1px var(--on-line); font-weight: 600; }
+.dock-preset-btn.is-live { background: var(--raised); color: var(--text); box-shadow: inset 3px 0 0 var(--on), inset 0 0 0 1px var(--line-2); font-weight: 600; }
 .dock-preset-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .dock-segmented {
@@ -696,7 +718,7 @@ html[data-theme=light] .dock-card {
   letter-spacing: .04em;
   color: var(--text);
 }
-.dock-cd-clock.is-live { color: var(--on-text); }
+.dock-cd-clock.is-live { color: var(--text); }
 .dock-cd-presets {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -713,9 +735,9 @@ html[data-theme=light] .dock-card {
 .dock-tune-head-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .dock-mini-btn { height: 24px !important; padding: 0 8px !important; font-size: 11px !important; }
 .dock-active-toggle[aria-pressed=true] {
-  color: var(--on-text);
-  background: var(--on-soft);
-  box-shadow: inset 0 0 0 1px var(--on-line);
+  color: var(--text);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line-3);
   font-weight: 600;
 }
 .dock-active-toggle[aria-pressed=false] {

@@ -11,13 +11,13 @@
   <link rel="stylesheet" href="/css/control.css">
   <link rel="stylesheet" href="/css/dock.css">
 </head>
-<body class="dock-page">
+<body class="dock-page is-connect-grace is-hydrating">
   <header class="dock-header">
     <div class="dock-header-row">
       <div class="dock-status-group">
-        <span class="dock-conn" id="dockConnection" role="status" title="服务连接状态">
+        <span class="dock-conn is-pending" id="dockConnection" role="status" title="服务连接状态">
           <i aria-hidden="true"></i>
-          <span id="dockConnectionText">连接中</span>
+          <span id="dockConnectionText"></span>
         </span>
         <span class="dock-live-pill" id="dockLiveCount" title="当前画面中显示的包装数量">0 / 9</span>
       </div>

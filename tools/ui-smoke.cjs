@@ -257,25 +257,34 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   await dock.screenshot(path.join(output, 'dock-dark-640.png'));
   check(`OBS dock renders cleanly across narrow (${narrowOverflow}px) and wide (${wideOverflow}px) viewports`, narrowOverflow <= 2 && wideOverflow <= 2);
 
-  // 刷新控制页时（Logo 为节拍线样式）不得闪现“中山市烟洲中学”文字台标或校徽文字区块
+  // 刷新控制页时（Logo 为节拍线样式）不得闪现“中山市烟洲中学”文字台标或“未连接/重连后同步”提示
   await patch('logo', { visible: true, variant: 'rhythm', title: 'YZBTVS', subtitle: '' });
   const staticControlHtml = await (await fetch(`${base}/control.html`)).text();
   check('control.html static markup does not hardcode old school logo title', !staticControlHtml.includes('中山市烟洲中学'));
   const reloadedControl = await page('control.html', {
     initScript: `(() => {
       window.__flashedSchoolLogo = false;
+      window.__flashedOffline = false;
       const checkNode = () => {
         const summary = document.getElementById('summaryTitle')?.textContent || '';
         const visibleSchool = [...document.querySelectorAll('.logo-body')].some((el) => !el.hidden && !el.closest('.module-layer')?.hidden);
         if (summary.includes('中山市烟洲中学') || visibleSchool) window.__flashedSchoolLogo = true;
+        const offlineBanner = document.getElementById('previewOffline');
+        const connText = document.getElementById('connectionText')?.textContent || '';
+        const stageOffline = [...document.querySelectorAll('.stage-source')].some((el) => el.classList.contains('is-offline') || el.textContent.includes('断线'));
+        if ((offlineBanner && !offlineBanner.hidden) || connText.includes('连接中') || connText.includes('断线') || stageOffline) {
+          window.__flashedOffline = true;
+        }
       };
       new MutationObserver(checkNode).observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
       document.addEventListener('DOMContentLoaded', checkNode);
     })();`,
   });
-  await reloadedControl.wait(`document.getElementById('summaryTitle')?.textContent === 'YZBTVS 节拍线'`, 'reloaded control with rhythm logo');
+  await reloadedControl.wait(`document.getElementById('summaryTitle')?.textContent === 'YZBTVS 节拍线' && !document.body.classList.contains('is-hydrating') && !document.body.classList.contains('is-connect-grace')`, 'reloaded control with rhythm logo');
   const flashed = await reloadedControl.evaluate(`Boolean(window.__flashedSchoolLogo)`);
+  const flashedOffline = await reloadedControl.evaluate(`Boolean(window.__flashedOffline)`);
   check('reloading control.html with rhythm logo never flashes school text logo', !flashed);
+  check('loading control.html within grace window never flashes offline or connecting banner', !flashedOffline);
 
   const pageErrors = [control, reloadedControl, overlay, lyrics, dock].flatMap((client) => client.errors);
   check(`browser pages have no runtime or resource errors${pageErrors.length ? `: ${pageErrors.join('; ')}` : ''}`, !pageErrors.length);

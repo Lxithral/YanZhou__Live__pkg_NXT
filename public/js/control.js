@@ -208,11 +208,16 @@ const FALLBACK_SETTINGS = {
   },
 };
 
+const SNAPSHOT_KEY = 'yzb:control-snapshot-v1';
+const CONNECT_GRACE_MS = 600;
 let settings = structuredClone(FALLBACK_SETTINGS);
 let hasServerState = false;
 let socket;
 let stopClockSync = () => {};
 let ready = false;
+let connectGrace = true;
+let connectGraceTimer = 0;
+let connectionState = 'connecting';
 let revision = 0;
 let savedRevision = -1;
 let saveError = '';
@@ -462,6 +467,55 @@ function flush() {
   }
 }
 
+function saveSnapshot() {
+  if (!hasServerState || !settings?.modules || !settings?.canvas) return;
+  try {
+    sessionStorage.setItem(SNAPSHOT_KEY, JSON.stringify({
+      origin: location.origin,
+      settings,
+      ticket: ticketState,
+      showOrder,
+      activeModule,
+    }));
+  } catch {}
+}
+
+function loadSnapshot() {
+  try {
+    const raw = sessionStorage.getItem(SNAPSHOT_KEY);
+    if (!raw) return false;
+    const data = JSON.parse(raw);
+    if (!data || data.origin !== location.origin || !data.settings?.modules || !data.settings?.canvas) return false;
+    settings = data.settings;
+    settings.modules.lyrics ??= structuredClone(FALLBACK_SETTINGS.modules.lyrics);
+    settings.modules.speech ??= structuredClone(FALLBACK_SETTINGS.modules.speech);
+    settings.modules.countdown ??= structuredClone(FALLBACK_SETTINGS.modules.countdown);
+    settings.modules.ticker ??= structuredClone(FALLBACK_SETTINGS.modules.ticker);
+    settings.modules.scoreboard ??= structuredClone(FALLBACK_SETTINGS.modules.scoreboard);
+    if (data.ticket) ticketState = data.ticket;
+    if (Array.isArray(data.showOrder)) showOrder = data.showOrder;
+    if (MODULES[data.activeModule]) activeModule = data.activeModule;
+    hasServerState = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function finishHydrating() {
+  document.body.classList.remove('is-hydrating');
+}
+
+function endConnectGrace() {
+  clearTimeout(connectGraceTimer);
+  connectGraceTimer = 0;
+  if (!connectGrace) return;
+  connectGrace = false;
+  document.body.classList.remove('is-connect-grace');
+  finishHydrating();
+  if (!ready) updateConnection(connectionState);
+}
+
 let saveStatusTimer;
 let saveStatusSince = 0;
 function updateSaveStatus(deferred = false) {
@@ -472,8 +526,13 @@ function updateSaveStatus(deferred = false) {
     return;
   }
   const status = $('saveStatus');
-  status.classList.remove('saving', 'offline', 'error');
-  if (saveError) {
+  const silentBoot = !ready && connectGrace && !saveError && !localIntent.size;
+  status.classList.remove('saving', 'offline', 'error', 'is-pending');
+  if (silentBoot) {
+    status.classList.add('is-pending');
+    $('saveText').textContent = '';
+    $('saveDetail').textContent = '';
+  } else if (saveError) {
     status.classList.add('error');
     $('saveText').textContent = '保存失败';
     $('saveDetail').textContent = saveError;
@@ -494,11 +553,25 @@ function updateSaveStatus(deferred = false) {
 }
 
 function updateConnection(state) {
-  $('connectionStatus').className = 'connection-status ' + state;
-  $('connectionText').textContent = state === 'connected' ? '已连接' : state === 'disconnected' ? '已断线' : '连接中…';
-  $('previewOffline').hidden = state === 'connected';
+  connectionState = state;
+  if (state === 'connected') {
+    clearTimeout(connectGraceTimer);
+    connectGraceTimer = 0;
+    connectGrace = false;
+    document.body.classList.remove('is-connect-grace');
+  } else if (state === 'disconnected') {
+    clearTimeout(connectGraceTimer);
+    connectGraceTimer = 0;
+    connectGrace = false;
+    document.body.classList.remove('is-connect-grace');
+    finishHydrating();
+  }
+  const silentConnecting = state === 'connecting' && connectGrace;
+  $('connectionStatus').className = silentConnecting ? 'connection-status is-pending' : ('connection-status ' + state);
+  $('connectionText').textContent = silentConnecting ? '' : state === 'connected' ? '已连接' : state === 'disconnected' ? '已断线' : '连接中…';
+  $('previewOffline').hidden = state === 'connected' || silentConnecting;
   emergencyClear.disabled = state !== 'connected' || Boolean(pendingClearId);
-  stageControls.render(settings, ready);
+  stageControls.render(settings, ready, { connecting: silentConnecting });
   updateSaveStatus();
 }
 
@@ -698,7 +771,7 @@ function render() {
     sidebarRack.update({ connected: ready, settings: null, lyricClock: lyricsClock, speechState, sharedAsr });
     return;
   }
-  stageControls.render(settings, ready);
+  stageControls.render(settings, ready, { connecting: !ready && connectGrace });
   tickerControls.render(settings);
   scoreboardControls.render(settings, ready);
   renderTicketControl();
@@ -722,6 +795,7 @@ function selectModule(moduleId) {
   closePicker();
   rebuildFocus();
   render();
+  saveSnapshot();
 }
 
 function applyTicket(next, animate = false) {
@@ -807,12 +881,15 @@ function applyServerState(message) {
   liveDeck.update({ connected: ready, settings, stage: { ticket: ticketState }, lyricClock: lyricsClock, speechState });
   sidebarRack.update({ connected: ready, settings, lyricClock: lyricsClock, speechState, sharedAsr });
   // 拖动中收到的回执只更新数据，松手后统一重绘；首次同步立即首帧渲染，避免空白延迟与旧占位闪烁。
+  saveSnapshot();
   if (drag?.moved) return;
-  if (firstState) {
+  if (firstState || !focusRenderer) {
     rebuildFocus();
     render();
+    finishHydrating();
   } else {
     scheduleRender();
+    finishHydrating();
   }
   edit('hosts', { x: settings.modules.hosts.x, y: settings.modules.hosts.y });
   queueFlush();
@@ -1552,7 +1629,7 @@ function bindGlobalControls() {
       }
     }
   });
-  window.addEventListener('pagehide', flush);
+  window.addEventListener('pagehide', () => { saveSnapshot(); flush(); });
   window.addEventListener('resize', sizePreviewToViewport);
   new ResizeObserver(fitCanvas).observe($('previewStage'));
   new ResizeObserver(fitFocus).observe($('focusStage'));
@@ -1564,7 +1641,17 @@ bindPicker();
 bindFields();
 bindDrag();
 bindGlobalControls();
-rebuildFocus();
-render();
-sizePreviewToViewport();
+const hydrated = loadSnapshot();
+connectGraceTimer = setTimeout(endConnectGrace, CONNECT_GRACE_MS);
+if (hydrated) {
+  document.body.dataset.module = activeModule;
+  rebuildFocus();
+  render();
+  sizePreviewToViewport();
+  finishHydrating();
+} else {
+  rebuildFocus();
+  render();
+  sizePreviewToViewport();
+}
 connect();

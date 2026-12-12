@@ -332,6 +332,21 @@ function renderSkipNotice(skipped) {
   };
 }
 
+const CONNECT_GRACE_MS = 600;
+let connectGrace = true;
+let connectGraceTimer = 0;
+
+function endConnectGrace() {
+  clearTimeout(connectGraceTimer);
+  connectGraceTimer = 0;
+  connectGrace = false;
+  document.body.classList.remove('is-connect-grace', 'is-hydrating');
+  if (!ready && $('connection').classList.contains('is-pending')) {
+    $('connection').textContent = '连接中…';
+    $('connection').className = 'connection-status';
+  }
+}
+
 function connect() {
   socket = new WebSocket(new URL('/ws', location.href.replace(/^http/, 'ws')));
   socket.addEventListener('message', ({ data }) => {
@@ -366,6 +381,7 @@ function connect() {
         ready = true;
         reconnectDelay = 500;
         saveError = '';
+        endConnectGrace();
         $('connection').textContent = '已连接';
         $('connection').className = 'connection-status connected';
       }
@@ -425,6 +441,7 @@ function connect() {
   });
   socket.addEventListener('close', () => {
     ready = false;
+    endConnectGrace();
     clearRequest = undefined;
     correctionMotion = undefined;
     correctionFeedback = undefined;
@@ -743,4 +760,5 @@ $('load').onclick = () => {
   });
   updateControls();
 };
+connectGraceTimer = setTimeout(endConnectGrace, CONNECT_GRACE_MS);
 connect();
