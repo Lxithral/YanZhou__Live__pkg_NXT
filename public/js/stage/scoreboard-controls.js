@@ -36,6 +36,11 @@ export function bindScoreboardControls({ send, edit, toast }) {
   let lastAwardsSig = '';
   let poolFilter = '';
   let draggedItemId = null;
+  let lastMovedItemId = null;
+  let lastMovedAt = 0;
+  let justDraggedAt = 0;
+  let workbenchOpen = false;
+  let quickMenuItemId = null;
 
   function sendSb(payload) {
     if (!connected) return;
@@ -161,7 +166,12 @@ export function bindScoreboardControls({ send, edit, toast }) {
   titleInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); commitTitle(); titleInput.blur(); }
   });
-  titleRow.append(titleLabel, titleInput);
+  const expandBtn = el('button', 'button aw-mini-btn aw-expand-btn');
+  expandBtn.type = 'button';
+  expandBtn.id = 'awardsExpandBtn';
+  expandBtn.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9"/></svg><span>展开大看板</span>';
+  expandBtn.title = '打开居中宽屏双栏工作台：左侧固定待分配池，右侧并排展示全部奖项，横拖更轻松';
+  titleRow.append(titleLabel, titleInput, expandBtn);
 
   const revealBar = el('div', 'aw-reveal-bar');
   awardsHeaderCard.append(titleRow, revealBar);
@@ -337,6 +347,215 @@ export function bindScoreboardControls({ send, edit, toast }) {
 
   awardsPane.append(awardsHeaderCard, poolBox, tiersWrap, addTierBox);
 
+  // 2.5 宽屏双栏大看板工作台（<dialog> 复用同一组实时 DOM，左固定候选池 + 右多列并排奖项）
+  const workbenchPlaceholder = el('div', 'aw-wb-placeholder');
+  workbenchPlaceholder.hidden = true;
+  workbenchPlaceholder.innerHTML = '<span>获奖名单大看板已在居中工作台展开</span>';
+  const focusWbBtn = el('button', 'button aw-mini-btn', '收回到侧栏');
+  focusWbBtn.type = 'button';
+  focusWbBtn.onclick = () => closeWorkbench();
+  workbenchPlaceholder.append(focusWbBtn);
+
+  const workbenchDialog = el('dialog', 'aw-workbench-dialog');
+  workbenchDialog.id = 'awardsWorkbench';
+  workbenchDialog.setAttribute('aria-label', '获奖名单宽屏拖拽工作台');
+
+  const wbTop = el('div', 'aw-wb-head');
+  const wbTitleWrap = el('div', 'aw-wb-title');
+  wbTitleWrap.innerHTML = '<h2>获奖名单 · 宽屏工作台</h2><small>左侧筛选与录入候选，右侧横向直拖至任意奖项；也可点击任意卡片一键归类</small>';
+  const wbCloseBtn = el('button', 'button primary', '完成');
+  wbCloseBtn.type = 'button';
+  wbCloseBtn.id = 'awardsWorkbenchClose';
+  wbCloseBtn.onclick = () => closeWorkbench();
+  wbTop.append(wbTitleWrap, wbCloseBtn);
+
+  const wbHeaderSlot = el('div', 'aw-wb-header-slot');
+  const wbGrid = el('div', 'aw-wb-grid');
+  const wbPoolCol = el('div', 'aw-wb-pool-col');
+  const wbTiersCol = el('div', 'aw-wb-tiers-col');
+  wbGrid.append(wbPoolCol, wbTiersCol);
+  workbenchDialog.append(wbTop, wbHeaderSlot, wbGrid);
+  document.body.append(workbenchDialog);
+
+  function openWorkbench() {
+    if (workbenchOpen) return;
+    closeQuickMenu();
+    workbenchOpen = true;
+    expandBtn.hidden = true;
+    wbHeaderSlot.append(awardsHeaderCard);
+    wbPoolCol.append(poolBox);
+    wbTiersCol.append(tiersWrap, addTierBox);
+    awardsPane.replaceChildren(workbenchPlaceholder);
+    workbenchPlaceholder.hidden = false;
+    workbenchDialog.showModal();
+  }
+
+  function closeWorkbench() {
+    if (!workbenchOpen) return;
+    closeQuickMenu();
+    workbenchOpen = false;
+    expandBtn.hidden = false;
+    workbenchPlaceholder.hidden = true;
+    awardsPane.replaceChildren(awardsHeaderCard, poolBox, tiersWrap, addTierBox);
+    if (workbenchDialog.open) workbenchDialog.close();
+  }
+
+  expandBtn.onclick = () => openWorkbench();
+  workbenchDialog.addEventListener('close', () => {
+    if (workbenchOpen) closeWorkbench();
+  });
+  workbenchDialog.addEventListener('click', (event) => {
+    if (event.target === workbenchDialog) closeWorkbench();
+  });
+
+  // 2.6 点击卡片「一键归类」快捷浮层（同时支持右栏与宽屏工作台顶层渲染）
+  const quickMenu = el('div', 'aw-quick-menu');
+  quickMenu.id = 'awardsQuickMenu';
+  quickMenu.setAttribute('role', 'menu');
+  quickMenu.hidden = true;
+
+  function closeQuickMenu() {
+    quickMenu.hidden = true;
+    quickMenuItemId = null;
+  }
+
+  function moveItemWithFeedback(itemId, toTierId, toIndex) {
+    lastMovedItemId = itemId;
+    lastMovedAt = performance.now();
+    sendSb({
+      action: 'awards-move-item',
+      itemId,
+      toTierId,
+      ...(toIndex !== undefined ? { toIndex } : {}),
+    });
+  }
+
+  function openQuickMenu(chip, item, currentTierId) {
+    if (!connected) return;
+    const tiers = settings?.modules?.scoreboard?.awards?.tiers ?? [];
+    if (!tiers.length) return;
+    if (!quickMenu.hidden && quickMenuItemId === item.id) {
+      closeQuickMenu();
+      return;
+    }
+    quickMenuItemId = item.id;
+    const hostRoot = workbenchOpen && workbenchDialog.open ? workbenchDialog : document.body;
+    if (quickMenu.parentElement !== hostRoot) hostRoot.append(quickMenu);
+
+    const head = el('div', 'aw-qm-head', `分配「${item.name}」到`);
+    const list = el('div', 'aw-qm-list');
+    for (const tier of tiers) {
+      const btn = el('button', `aw-qm-item${currentTierId === tier.id ? ' is-current' : ''}`);
+      btn.type = 'button';
+      btn.setAttribute('role', 'menuitem');
+      btn.dataset.style = tier.style || 'champagne';
+      btn.innerHTML = `<span class="aw-tier-dot" aria-hidden="true"></span><span class="aw-qm-name"></span><span class="aw-qm-mark" aria-hidden="true">${currentTierId === tier.id ? '✓' : ''}</span>`;
+      btn.querySelector('.aw-qm-name').textContent = tier.name;
+      btn.onclick = () => {
+        closeQuickMenu();
+        if (currentTierId !== tier.id) {
+          moveItemWithFeedback(item.id, tier.id);
+          toast(`已将「${item.name}」归入「${tier.name}」`);
+        }
+      };
+      list.append(btn);
+    }
+    if (currentTierId) {
+      const sep = el('div', 'aw-qm-sep');
+      const backBtn = el('button', 'aw-qm-item is-return');
+      backBtn.type = 'button';
+      backBtn.setAttribute('role', 'menuitem');
+      backBtn.textContent = '退回待分配候选池';
+      backBtn.onclick = () => {
+        closeQuickMenu();
+        moveItemWithFeedback(item.id, null);
+        toast(`已将「${item.name}」退回待分配池`);
+      };
+      list.append(sep, backBtn);
+    }
+
+    quickMenu.replaceChildren(head, list);
+    quickMenu.hidden = false;
+    quickMenu.classList.remove('is-open');
+    void quickMenu.offsetWidth;
+    quickMenu.classList.add('is-open');
+
+    const anchor = chip.getBoundingClientRect();
+    const menuW = quickMenu.offsetWidth || 184;
+    const menuH = quickMenu.offsetHeight || 160;
+    const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, anchor.left));
+    const below = anchor.bottom + 6 + menuH <= window.innerHeight - 8;
+    const top = below ? anchor.bottom + 6 : Math.max(8, anchor.top - menuH - 6);
+    quickMenu.style.left = `${left}px`;
+    quickMenu.style.top = `${top}px`;
+  }
+
+  document.addEventListener('pointerdown', (event) => {
+    if (quickMenu.hidden) return;
+    if (quickMenu.contains(event.target) || event.target.closest?.('.aw-chip')) return;
+    closeQuickMenu();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !quickMenu.hidden) {
+      event.stopPropagation();
+      closeQuickMenu();
+    }
+  });
+
+  // 2.7 拖拽靠近容器上下边缘时自动平稳滚屏（解决矮窗口下原位拖不到低层奖项的痛点）
+  let autoScrollFrame = 0;
+  let autoScrollTarget = null;
+  let autoScrollVelocity = 0;
+
+  function stopAutoScroll() {
+    cancelAnimationFrame(autoScrollFrame);
+    autoScrollFrame = 0;
+    autoScrollTarget = null;
+    autoScrollVelocity = 0;
+  }
+
+  function tickAutoScroll() {
+    if (!draggedItemId || !autoScrollTarget || !autoScrollVelocity) {
+      stopAutoScroll();
+      return;
+    }
+    autoScrollTarget.scrollTop += autoScrollVelocity;
+    autoScrollFrame = requestAnimationFrame(tickAutoScroll);
+  }
+
+  function updateAutoScroll(clientY, eventTarget) {
+    if (!draggedItemId) { stopAutoScroll(); return; }
+    const candidates = workbenchOpen
+      ? [eventTarget?.closest?.('.aw-wb-tiers-col'), eventTarget?.closest?.('.aw-pool-zone'), wbTiersCol]
+      : [eventTarget?.closest?.('.aw-pool-zone'), host.closest('.module-panel')];
+    const EDGE = 58;
+    for (const scroller of candidates) {
+      if (!scroller || scroller.scrollHeight <= scroller.clientHeight + 4) continue;
+      const rect = scroller.getBoundingClientRect();
+      if (clientY < rect.top - 16 || clientY > rect.bottom + 16) continue;
+      let velocity = 0;
+      if (clientY < rect.top + EDGE && scroller.scrollTop > 0) {
+        velocity = -Math.max(2, Math.round(((rect.top + EDGE - clientY) / EDGE) * 12));
+      } else if (clientY > rect.bottom - EDGE && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight) {
+        velocity = Math.max(2, Math.round(((clientY - (rect.bottom - EDGE)) / EDGE) * 12));
+      }
+      if (velocity !== 0) {
+        autoScrollTarget = scroller;
+        autoScrollVelocity = velocity;
+        if (!autoScrollFrame) autoScrollFrame = requestAnimationFrame(tickAutoScroll);
+        return;
+      }
+    }
+    stopAutoScroll();
+  }
+
+  document.addEventListener('dragover', (event) => {
+    if (!draggedItemId) return;
+    updateAutoScroll(event.clientY, event.target instanceof Element ? event.target : null);
+  });
+  document.addEventListener('drop', stopAutoScroll);
+  document.addEventListener('dragend', stopAutoScroll);
+
   host.replaceChildren(scoresPane, awardsPane);
 
   // ─────────────── 统一 HTML5 拖拽引擎（支持跨框换奖 + 同框精准插序） ───────────────
@@ -392,26 +611,25 @@ export function bindScoreboardControls({ send, edit, toast }) {
     });
     zone.addEventListener('drop', (event) => {
       event.preventDefault();
+      stopAutoScroll();
       const itemId = draggedItemId || event.dataTransfer.getData('text/plain');
       const { index } = computeDropTarget(zone, event.clientX, event.clientY);
       clearDropHints();
       draggedItemId = null;
       if (!connected || !itemId) return;
-      sendSb({
-        action: 'awards-move-item',
-        itemId,
-        toTierId: tierId,
-        // 在待分配池被搜索筛选时，直接追加到末尾以免错位
-        ...(tierId === null && poolFilter ? {} : { toIndex: index }),
-      });
+      moveItemWithFeedback(itemId, tierId, tierId === null && poolFilter ? undefined : index);
     });
   }
 
-  function buildAwardChip(item, { inPool }) {
+  function buildAwardChip(item, { inPool, tierId = null }) {
     const chip = el('div', 'aw-chip');
+    if (item.id === lastMovedItemId && performance.now() - lastMovedAt < 1800) {
+      chip.classList.add('is-landed');
+      lastMovedItemId = null;
+    }
     chip.draggable = connected;
     chip.dataset.itemId = item.id;
-    chip.title = inPool ? '拖动到下方任意奖项框分配奖项' : '可拖动调顺序、换奖项，或拖回待分配池';
+    chip.title = inPool ? '拖动到任意奖项框，或点击一键快选奖项' : '可拖动调顺序/换奖项，或点击快选改奖';
 
     const textWrap = el('span', 'aw-chip-text');
     textWrap.append(el('b', '', item.name));
@@ -425,20 +643,30 @@ export function bindScoreboardControls({ send, edit, toast }) {
     rmBtn.addEventListener('mousedown', (e) => e.stopPropagation());
     rmBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      closeQuickMenu();
       if (inPool) sendSb({ action: 'awards-remove-item', itemId: item.id });
-      else sendSb({ action: 'awards-move-item', itemId: item.id, toTierId: null });
+      else moveItemWithFeedback(item.id, null);
+    });
+
+    chip.addEventListener('click', (event) => {
+      if (event.target.closest('.aw-chip-x')) return;
+      if (performance.now() - justDraggedAt < 250) return;
+      openQuickMenu(chip, item, inPool ? null : tierId);
     });
 
     chip.addEventListener('dragstart', (event) => {
       if (!connected) { event.preventDefault(); return; }
+      closeQuickMenu();
       draggedItemId = item.id;
       chip.classList.add('is-dragging');
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('text/plain', item.id);
     });
     chip.addEventListener('dragend', () => {
+      justDraggedAt = performance.now();
       chip.classList.remove('is-dragging');
       clearDropHints();
+      stopAutoScroll();
       draggedItemId = null;
     });
 
@@ -569,9 +797,9 @@ export function bindScoreboardControls({ send, edit, toast }) {
       : pool;
     poolCount.textContent = poolFilter ? `${filteredPool.length}/${pool.length}` : String(pool.length);
     if (!filteredPool.length) {
-      poolDropZone.replaceChildren(el('span', 'aw-drop-hint', pool.length ? '无匹配班级，清空筛选查看全部' : '点上方「按年级生成 / 批量粘贴 / 导入节目单」添加候选，再拖进下方奖项框'));
+      poolDropZone.replaceChildren(el('span', 'aw-drop-hint', pool.length ? '无匹配班级，清空筛选查看全部' : '点上方「按年级生成 / 批量粘贴 / 导入节目单」添加候选，再拖进奖项框或点卡片快选'));
     } else {
-      poolDropZone.replaceChildren(...filteredPool.map((item) => buildAwardChip(item, { inPool: true })));
+      poolDropZone.replaceChildren(...filteredPool.map((item) => buildAwardChip(item, { inPool: true, tierId: null })));
     }
 
     // 3) 奖项分组拖拽框
@@ -641,9 +869,9 @@ export function bindScoreboardControls({ send, edit, toast }) {
       dropZone.dataset.tierId = tier.id;
       bindDropZone(dropZone, tier.id);
       if (!tier.items.length) {
-        dropZone.append(el('span', 'aw-drop-hint', `把班级 / 选手卡片拖到这里归入「${tier.name}」`));
+        dropZone.append(el('span', 'aw-drop-hint', `拖入卡片或点卡片快选归入「${tier.name}」`));
       } else {
-        dropZone.append(...tier.items.map((item) => buildAwardChip(item, { inPool: false })));
+        dropZone.append(...tier.items.map((item) => buildAwardChip(item, { inPool: false, tierId: tier.id })));
       }
 
       box.append(head, editRow, dropZone);

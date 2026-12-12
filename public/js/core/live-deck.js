@@ -143,7 +143,7 @@ export function createLiveDeck({
 
   // 4. 歌词播控 + 语音清屏
   const lyricGroup = el('div', 'deck-group');
-  const lyricPlay = makeBtn({ label: '播放', key: '␣', className: 'is-primary', title: '歌词播放/暂停，手动源时切下一句（激活热键后按 Space）', onClick: () => triggerLyricPrimary() });
+  const lyricPlay = makeBtn({ label: '播放', key: 'Space', className: 'is-primary', title: '歌词播放/暂停，手动源时切下一句（激活热键后按 Space）', onClick: () => triggerLyricPrimary() });
   const lyricBack = makeBtn({ label: '−0.5s', key: '←', title: '时间轴 −0.5s / 手动上一句（激活热键后按 ←）', onClick: () => triggerLyricStep(-1) });
   const lyricFwd = makeBtn({ label: '+0.5s', key: '→', title: '时间轴 +0.5s / 手动下一句（激活热键后按 →）', onClick: () => triggerLyricStep(1) });
   const lyricSrcBtn = makeBtn({ label: '待推送', title: '切换歌词输出源（时间轴 / 手动 / 停推）', onClick: () => triggerLyricSourceCycle() });

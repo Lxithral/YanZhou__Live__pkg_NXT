@@ -24,7 +24,8 @@
     <div class="header-actions">
       <button type="button" class="button emergency-clear" id="emergencyClear" title="撤下节目、人物和字幕，保留角标" disabled>应急清屏</button>
       <a class="button output-link" href="/overlay.html" target="_blank" rel="noopener">打开输出</a>
-      <button type="button" class="button" id="copyOutputUrl" title="复制 OBS 浏览器来源地址">复制 OBS 地址</button>
+      <button type="button" class="button" id="copyOutputUrl" title="复制 OBS 浏览器来源地址（/overlay.html）">复制 OBS 地址</button>
+      <button type="button" class="button" id="copyDockUrl" title="复制 OBS 自定义浏览器停靠面板地址（/dock.html）">复制 OBS 面板</button>
       <span class="header-divider" aria-hidden="true"></span>
       <div class="theme-switch" role="group" aria-label="界面主题">
         <button type="button" data-theme-option="auto" title="跟随系统" aria-label="跟随系统主题" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button>
@@ -40,62 +41,106 @@
   </header>
   <div class="app-shell">
     <aside class="module-sidebar" aria-label="包装模块">
-      <div class="sidebar-head"><h2>模块</h2><span id="liveCount" class="live-count">—</span></div>
+      <div class="sidebar-head"><h2>包装图层</h2><span id="liveCount" class="live-count">—</span></div>
       <div class="module-list" role="tablist" aria-label="包装模块列表">
         <div class="module-card active">
           <button type="button" class="module-item active" data-module-button="logo" role="tab" aria-selected="true">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>Logo 挂角</strong></span><span class="module-state" data-module-state="logo">—</span></span>
+            <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">01</span><span class="module-copy"><span class="module-title-row"><strong>Logo 挂角</strong></span><span class="module-state" data-module-state="logo">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="logo" aria-label="隐藏Logo 挂角">隐藏</button>
         </div>
         <div class="module-card">
           <button type="button" class="module-item" data-module-button="hosts" role="tab" aria-selected="false">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>人物信息条</strong></span><span class="module-state" data-module-state="hosts">—</span></span>
+            <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">02</span><span class="module-copy"><span class="module-title-row"><strong>人物信息条</strong></span><span class="module-state" data-module-state="hosts">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="hosts" aria-label="隐藏人物信息条">隐藏</button>
         </div>
         <div class="module-card">
           <button type="button" class="module-item" data-module-button="program" role="tab" aria-selected="false">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>节目单</strong></span><span class="module-state" data-module-state="program">—</span></span>
+            <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">03</span><span class="module-copy"><span class="module-title-row"><strong>节目单</strong></span><span class="module-state" data-module-state="program">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="program" aria-label="隐藏节目单">隐藏</button>
         </div>
         <div class="module-card">
           <button type="button" class="module-item" data-module-button="lyrics" role="tab" aria-selected="false">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>歌词字幕</strong></span><span class="module-state" data-module-state="lyrics">—</span></span>
+            <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">04</span><span class="module-copy"><span class="module-title-row"><strong>歌词字幕</strong></span><span class="module-state" data-module-state="lyrics">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="lyrics" aria-label="隐藏歌词字幕">隐藏</button>
         </div>
         <div class="module-card">
           <button type="button" class="module-item" data-module-button="speech" role="tab" aria-selected="false">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>语音字幕</strong></span><span class="module-state" data-module-state="speech">—</span></span>
+            <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">05</span><span class="module-copy"><span class="module-title-row"><strong>语音字幕</strong></span><span class="module-state" data-module-state="speech">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="speech" aria-label="隐藏语音字幕">隐藏</button>
         </div>
         <div class="module-card">
           <button type="button" class="module-item" data-module-button="eventMark" role="tab" aria-selected="false">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>活动角标</strong></span><span class="module-state" data-module-state="eventMark">—</span></span>
+            <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">06</span><span class="module-copy"><span class="module-title-row"><strong>活动角标</strong></span><span class="module-state" data-module-state="eventMark">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="eventMark" aria-label="隐藏活动角标">隐藏</button>
         </div>
         <div class="module-card">
           <button type="button" class="module-item" data-module-button="countdown" role="tab" aria-selected="false">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>倒计时</strong></span><span class="module-state" data-module-state="countdown">—</span></span>
+            <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">07</span><span class="module-copy"><span class="module-title-row"><strong>倒计时</strong></span><span class="module-state" data-module-state="countdown">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="countdown" aria-label="隐藏倒计时">隐藏</button>
         </div>
         <div class="module-card">
           <button type="button" class="module-item" data-module-button="ticker" role="tab" aria-selected="false">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>公告条</strong></span><span class="module-state" data-module-state="ticker">—</span></span>
+            <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">08</span><span class="module-copy"><span class="module-title-row"><strong>公告条</strong></span><span class="module-state" data-module-state="ticker">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="ticker" aria-label="隐藏公告条">隐藏</button>
         </div>
         <div class="module-card">
           <button type="button" class="module-item" data-module-button="scoreboard" role="tab" aria-selected="false">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-copy"><span class="module-title-row"><strong>评分卡</strong></span><span class="module-state" data-module-state="scoreboard">—</span></span>
+            <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">09</span><span class="module-copy"><span class="module-title-row"><strong>评分卡</strong></span><span class="module-state" data-module-state="scoreboard">—</span></span>
           </button>
           <button type="button" class="module-toggle" data-module-visibility="scoreboard" aria-label="隐藏评分卡">隐藏</button>
         </div>
+      </div>
+      <div class="sidebar-rack" id="sidebarRack">
+        <section class="rack-section rack-scenes" aria-label="自定义场景空位">
+          <div class="rack-head">
+            <h3>自定义场景</h3>
+            <div class="rack-head-actions">
+              <button type="button" class="rack-mini-btn" id="sceneSaveToggle" aria-pressed="false" title="点击后再点下方场景槽，可将当前画面图层组合覆盖保存">存当前</button>
+              <button type="button" class="rack-mini-btn" id="sceneManageToggle" aria-pressed="false" hidden title="重命名或清空已保存的场景">管理</button>
+            </div>
+          </div>
+          <div class="scene-grid" id="sceneGrid"></div>
+          <div class="scene-manage-panel" id="sceneManagePanel" hidden></div>
+        </section>
+        <section class="rack-section rack-utility" aria-label="导播辅助视图">
+          <div class="rack-head rack-tabs-head">
+            <div class="rack-tab-switch" id="rackTabSwitch" role="tablist" aria-label="左栏辅助切换">
+              <span class="rack-tab-pill" id="rackTabPill" aria-hidden="true"></span>
+              <button type="button" role="tab" id="rackTabRundown" data-rack-tab="rundown" aria-selected="true" class="active">节目流</button>
+              <button type="button" role="tab" id="rackTabStatus" data-rack-tab="status" aria-selected="false">状态</button>
+              <button type="button" role="tab" id="rackTabNotes" data-rack-tab="notes" aria-selected="false">便签</button>
+            </div>
+          </div>
+          <div class="rack-body">
+            <div class="rack-pane" id="rackPaneRundown" data-rack-pane="rundown" role="tabpanel" aria-labelledby="rackTabRundown">
+              <div class="rundown-list" id="rackRundownList"></div>
+            </div>
+            <div class="rack-pane" id="rackPaneStatus" data-rack-pane="status" role="tabpanel" aria-labelledby="rackTabStatus" hidden>
+              <dl class="telemetry-list" id="rackTelemetryList">
+                <div class="telemetry-row"><dt>倒计时</dt><dd id="telCountdown" class="telemetry-val" data-tone="muted"><i class="tel-dot" aria-hidden="true"></i><span>未设目标</span></dd></div>
+                <div class="telemetry-row"><dt>歌词输出</dt><dd id="telLyrics" class="telemetry-val" data-tone="muted"><i class="tel-dot" aria-hidden="true"></i><span>待推送</span></dd></div>
+                <div class="telemetry-row"><dt>语音字幕</dt><dd id="telSpeech" class="telemetry-val" data-tone="muted"><i class="tel-dot" aria-hidden="true"></i><span>未启动</span></dd></div>
+                <div class="telemetry-row"><dt>当前主持</dt><dd id="telHost" class="telemetry-val" data-tone="muted"><i class="tel-dot" aria-hidden="true"></i><span>未指定</span></dd></div>
+                <div class="telemetry-row"><dt>下一节目</dt><dd id="telNextProg" class="telemetry-val" data-tone="muted"><i class="tel-dot" aria-hidden="true"></i><span>—</span></dd></div>
+              </dl>
+            </div>
+            <div class="rack-pane rack-pane-notes" id="rackPaneNotes" data-rack-pane="notes" role="tabpanel" aria-labelledby="rackTabNotes" hidden>
+              <textarea id="rackNotesInput" class="rack-notes-input" placeholder="记录临时流程改动、嘉宾上台提醒或加播事项…" aria-label="导播现场便签"></textarea>
+              <div class="rack-notes-foot">
+                <span id="rackNotesMeta" class="rack-notes-meta">本地自动保存</span>
+                <button type="button" class="rack-mini-btn" id="rackNotesClear">清空</button>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
     </aside>
     <main class="monitor-column">
@@ -104,7 +149,7 @@
       </div>
       <section class="preview-card" aria-label="包装实时预览">
         <div class="preview-toolbar">
-          <div class="preview-live"><span class="preview-label">节目画面</span><span class="canvas-dimensions">1920 × 1080</span><span class="preview-zoom" id="previewScale">100%</span></div>
+          <div class="preview-live"><span class="pgm-badge" aria-hidden="true">PGM</span><span class="preview-label">节目画面</span><span class="canvas-dimensions">1920 × 1080</span><span class="preview-zoom" id="previewScale">100%</span></div>
           <div class="preview-tools">
             <div class="background-switch" role="group" aria-label="预览背景">
               <button type="button" data-background="dark" aria-label="实色灰底预览背景" aria-pressed="false" title="实色灰底"><span class="bg-sample dark"></span></button>

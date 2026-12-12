@@ -605,6 +605,7 @@ export async function createPackagingServer({
     const { lines, ...manualState } = manual;
     return {
       type: 'state', revision, savedRevision, savedAt,
+      serverNow: Date.now(),
       stage: stageSnapshot(),
       settings: {
         ...settings,
@@ -1120,6 +1121,24 @@ export async function createPackagingServer({
       }
     };
     client.on('message', (data, isBinary) => {
+      // 极轻量的时间同步与状态补拉直接即时响应，不进磁盘写队列，保证 RTT 亚毫秒级精度
+      if (!closing && !isBinary && data.length <= 512) {
+        try {
+          const quick = JSON.parse(data.toString());
+          if (quick?.type === 'time:sync') {
+            send(client, { type: 'time:sync', clientSentAt: quick.clientSentAt, serverNow: Date.now() });
+            return;
+          }
+          if (quick?.type === 'state:sync') {
+            send(client, getWireState());
+            send(client, lyricState({ doc: true, lines: true }));
+            send(client, speech.snapshot());
+            return;
+          }
+        } catch {
+          // 交给主处理流程统一报错
+        }
+      }
       const task = commandQueue.then(() => handleMessage(data, isBinary));
       commandQueue = task.catch(() => {});
     });
@@ -1194,6 +1213,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       '',
       '【本机 OBS 浏览器来源】宽 1920 × 高 1080，自定义帧率 60：',
       `  http://localhost:${port}/overlay.html`,
+      '',
+      '【本机 OBS 停靠面板】菜单「停靠窗口 → 自定义浏览器停靠窗口」填入：',
+      `  http://localhost:${port}/dock.html`,
       '',
     ];
     if (lanBase) {

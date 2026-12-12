@@ -16,6 +16,8 @@ import { bindScoreboardControls } from './stage/scoreboard-controls.js';
 
 import { initThemedSelects } from './core/themed-select.js';
 import { createLiveDeck } from './core/live-deck.js';
+import { createSidebarRack } from './core/sidebar-rack.js';
+import { handleTimeSyncPong, sendTimeSync, startClockSync, syncFromServerTime } from './core/server-clock.js';
 
 const $ = (id) => document.getElementById(id);
 initThemedSelects();
@@ -208,6 +210,7 @@ const FALLBACK_SETTINGS = {
 
 let settings = structuredClone(FALLBACK_SETTINGS);
 let socket;
+let stopClockSync = () => {};
 let ready = false;
 let revision = 0;
 let savedRevision = -1;
@@ -293,6 +296,20 @@ const liveDeck = createLiveDeck({
   onEmergencyClear: () => emergencyClear.onclick(),
   onNotify: toast,
 });
+const sidebarRack = createSidebarRack({
+  onApplyScene({ visible, scoreboardMode, name }) {
+    for (const moduleId of MODULE_ORDER) {
+      if (visible[moduleId] !== undefined) edit(moduleId, { visible: Boolean(visible[moduleId]) });
+    }
+    if (visible.scoreboard && scoreboardMode) {
+      edit('scoreboard', { viewMode: scoreboardMode });
+    }
+    flush();
+    toast(`已切换场景：${name}`);
+  },
+  onSelectProgram: (id) => stageControls.selectProgram(id),
+  onNotify: toast,
+});
 
 function setInput(id, value) {
   const input = $(id);
@@ -347,8 +364,16 @@ function hasPendingChanges() {
   return false;
 }
 
+function sameValue(a, b) {
+  if (Object.is(a, b)) return true;
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    try { return JSON.stringify(a) === JSON.stringify(b); } catch { return false; }
+  }
+  return false;
+}
+
 function setOne(moduleId, key, value) {
-  if (readValue(moduleId, key) === value) return false;
+  if (sameValue(readValue(moduleId, key), value)) return false;
   writeValue(moduleId, key, value);
   localIntent.set(`${moduleId}.${key}`, { module: moduleId, key, value });
   addPending(moduleId, key, value);
@@ -663,6 +688,7 @@ function render() {
   $('autoAvoidToggle').checked = settings.layout?.autoAvoid !== false;
   avoidance.schedule();
   liveDeck.update({ connected: ready, settings, stage: { ticket: ticketState }, lyricClock: lyricsClock, speechState });
+  sidebarRack.update({ connected: ready, settings, lyricClock: lyricsClock, speechState, sharedAsr });
 }
 
 function selectModule(moduleId) {
@@ -699,6 +725,7 @@ function renderTicketControl() {
 }
 
 function applyServerState(message) {
+  if (message.serverNow !== undefined) syncFromServerTime(message.serverNow);
   if (!message.settings?.modules || !message.settings?.canvas) return;
   settings = structuredClone(message.settings);
   for (const moduleId of message.cleared ?? []) {
@@ -718,9 +745,31 @@ function applyServerState(message) {
   settings.modules.countdown ??= structuredClone(FALLBACK_SETTINGS.modules.countdown);
   settings.modules.ticker ??= structuredClone(FALLBACK_SETTINGS.modules.ticker);
   settings.modules.scoreboard ??= structuredClone(FALLBACK_SETTINGS.modules.scoreboard);
-  if (message.id) sentPatches.delete(message.id);
+  // 服务端已确认本次 patch：立即释放对应 localIntent（即使服务端做了去空格、颜色大写、取整等归一化），避免 PGM 与 OBS 永久漂移
+  const ack = message.id ? sentPatches.get(message.id) : null;
+  if (ack) {
+    sentPatches.delete(message.id);
+    const pendingForModule = pendingPatches.get(ack.module);
+    for (const [key, value] of Object.entries(ack.values)) {
+      if (key === 'animation') {
+        for (const [subKey, subValue] of Object.entries(value)) {
+          const path = `${ack.module}.animation.${subKey}`;
+          if ((!pendingForModule?.animation || !Object.hasOwn(pendingForModule.animation, subKey)) &&
+              sameValue(localIntent.get(path)?.value, subValue)) {
+            localIntent.delete(path);
+          }
+        }
+      } else {
+        const path = `${ack.module}.${key}`;
+        if ((!pendingForModule || !Object.hasOwn(pendingForModule, key)) &&
+            sameValue(localIntent.get(path)?.value, value)) {
+          localIntent.delete(path);
+        }
+      }
+    }
+  }
   for (const [path, intent] of localIntent) {
-    if (readValue(intent.module, intent.key) === intent.value) localIntent.delete(path);
+    if (sameValue(readValue(intent.module, intent.key), intent.value)) localIntent.delete(path);
     else writeValue(intent.module, intent.key, intent.value);
   }
   revision = message.revision ?? revision;
@@ -729,6 +778,8 @@ function applyServerState(message) {
   reconnectDelay = 700;
   saveError = '';
   updateConnection('connected');
+  liveDeck.update({ connected: ready, settings, stage: { ticket: ticketState }, lyricClock: lyricsClock, speechState });
+  sidebarRack.update({ connected: ready, settings, lyricClock: lyricsClock, speechState, sharedAsr });
   // 拖动中收到的回执只更新数据，松手后统一重绘；平时也合并到下一帧，一帧最多重绘一次。
   if (drag?.moved) return;
   scheduleRender();
@@ -806,12 +857,20 @@ function updateLyricsProgress() {
 
 function connect() {
   clearTimeout(reconnectTimer);
+  stopClockSync();
   updateConnection('connecting');
   socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  socket.addEventListener('open', () => {
+    stopClockSync = startClockSync((payload) => {
+      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(payload));
+    });
+  });
   socket.addEventListener('message', (event) => {
     let message;
     try { message = JSON.parse(event.data); } catch { return; }
-    if (message.type === 'state') {
+    if (message.type === 'time:sync') {
+      handleTimeSyncPong(message);
+    } else if (message.type === 'state') {
       applyServerState(message);
     } else if (message.type === 'program:ticket') {
       if (message.id === pendingTicketId) pendingTicketId = undefined;
@@ -828,6 +887,7 @@ function connect() {
       focusRenderer?.updateLyrics?.(lyricsClock);
       updateLyricsProgress();
       liveDeck.update({ lyricClock: lyricsClock });
+      sidebarRack.update({ lyricClock: lyricsClock });
       revision = message.revision ?? revision;
       updateSaveStatus();
     } else if (message.type === 'lyrics:songs') {
@@ -841,10 +901,12 @@ function connect() {
       $('speech-caption-status').textContent = !message.text ? '字幕待推送' :
         message.partial ? '临时识别 · 随语音更新' : '已确认 · 保留到清屏';
       liveDeck.update({ speechState });
+      sidebarRack.update({ speechState });
       avoidance.schedule();
     } else if (message.type === 'lyrics:asr') {
       sharedAsr = message;
       speechAsr.update(message, ready);
+      sidebarRack.update({ sharedAsr });
     } else if (message.type === 'asr:config') {
       speechAsr.configResult(message);
     } else if (message.type === 'management:result') {
@@ -877,14 +939,15 @@ function connect() {
           if (key === 'animation') {
             for (const [subKey, subValue] of Object.entries(value)) {
               const path = `${rejected.module}.animation.${subKey}`;
-              if (localIntent.get(path)?.value === subValue) localIntent.delete(path);
+              if (sameValue(localIntent.get(path)?.value, subValue)) localIntent.delete(path);
             }
           } else {
             const path = `${rejected.module}.${key}`;
-            if (localIntent.get(path)?.value === value) localIntent.delete(path);
+            if (sameValue(localIntent.get(path)?.value, value)) localIntent.delete(path);
           }
         }
         sentPatches.delete(message.id);
+        sendWs({ type: 'state:sync' });
       }
       saveError = message.message || '请检查本地设置文件是否可写';
       updateSaveStatus();
@@ -892,6 +955,7 @@ function connect() {
     }
   });
   socket.addEventListener('close', () => {
+    stopClockSync();
     ready = false;
     pendingClearId = undefined;
     pendingTicketId = undefined;
@@ -902,6 +966,7 @@ function connect() {
     focusRenderer?.updateSpeech?.({ text: '' });
     speechState = { text: '' };
     liveDeck.update({ connected: false, speechState });
+    sidebarRack.update({ connected: false, speechState, sharedAsr });
     clearTimeout(lyricsProgressTimer);
     for (const intent of localIntent.values()) addPending(intent.module, intent.key, intent.value);
     updateConnection('disconnected');
@@ -1187,12 +1252,14 @@ function bindFields() {
     const meta = MODULES[moduleId];
     for (const field of meta.fields) {
       if (field.kind === 'text' || field.kind === 'textarea') {
-        $(field.id).addEventListener('input', (event) => edit(moduleId, { [field.key]: event.target.value }));
-        $(field.id).addEventListener('blur', render);
+        const element = $(field.id);
+        element.addEventListener('input', (event) => edit(moduleId, { [field.key]: event.target.value }));
+        element.addEventListener('change', (event) => { edit(moduleId, { [field.key]: event.target.value }); flush(); });
+        element.addEventListener('blur', () => { flush(); render(); });
       } else if (field.kind === 'select') {
-        $(field.id).addEventListener('change', (event) => edit(moduleId, { [field.key]: event.target.value }));
+        $(field.id).addEventListener('change', (event) => { edit(moduleId, { [field.key]: event.target.value }); flush(); });
       } else if (field.kind === 'boolean') {
-        $(field.id).addEventListener('change', (event) => edit(moduleId, { [field.key]: event.target.checked }));
+        $(field.id).addEventListener('change', (event) => { edit(moduleId, { [field.key]: event.target.checked }); flush(); });
       } else if (field.kind === 'color') {
         bindColorField(moduleId, field);
       } else if (field.kind === 'choice') {
@@ -1414,9 +1481,18 @@ function bindGlobalControls() {
     const url = `${location.origin}/overlay.html`;
     try {
       await navigator.clipboard.writeText(url);
-      toast(`已复制 ${url}`);
+      toast(`已复制 OBS 输出地址：${url}`);
     } catch {
       toast(`OBS 浏览器来源地址：${url}`);
+    }
+  });
+  $('copyDockUrl')?.addEventListener('click', async () => {
+    const url = `${location.origin}/dock.html`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast(`已复制 OBS 停靠面板地址：${url}`);
+    } catch {
+      toast(`OBS 停靠面板地址：${url}`);
     }
   });
   $('safeAreaToggle').addEventListener('change', (event) => { $('safeArea').hidden = !event.target.checked; });
@@ -1431,7 +1507,20 @@ function bindGlobalControls() {
     if (!ready || !socket || socket.readyState !== WebSocket.OPEN) return;
     socket.send(JSON.stringify({ type: 'patch', id: crypto.randomUUID(), patch: { layout: { autoAvoid } } }));
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) flush();
+    else {
+      if (renderFrame) {
+        cancelAnimationFrame(renderFrame);
+        renderFrame = 0;
+        render();
+      }
+      if (ready && socket?.readyState === WebSocket.OPEN) {
+        sendTimeSync((payload) => socket.send(JSON.stringify(payload)));
+        if (!localIntent.size && !hasPendingChanges()) sendWs({ type: 'state:sync' });
+      }
+    }
+  });
   window.addEventListener('pagehide', flush);
   window.addEventListener('resize', sizePreviewToViewport);
   new ResizeObserver(fitCanvas).observe($('previewStage'));

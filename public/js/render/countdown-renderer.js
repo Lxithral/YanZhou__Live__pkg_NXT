@@ -1,7 +1,7 @@
 import { createModuleLayer } from '../core/module-layer.js';
+import { onClockSync, serverNow } from '../core/server-clock.js';
 
 const STYLE_ID = 'yanzhou-countdown-renderer-style';
-const TICK_MS = 250;
 
 const STYLES = `
 .countdown-board .countdown-stack { display: grid; justify-items: center; row-gap: 10px; color: var(--countdown-color, #F4F0E8); }
@@ -23,13 +23,13 @@ function installStyles() {
 
 const pad = (value) => String(value).padStart(2, '0');
 
-/** 支持 datetime-local（2026-11-27T19:30）和只写钟点（19:30 / 19:30:00，按今天算）。 */
-export function parseCountdownTarget(value) {
+/** 支持 datetime-local（2026-11-27T19:30）和只写钟点（19:30 / 19:30:00，按服务端当日算）。 */
+export function parseCountdownTarget(value, nowMs = serverNow()) {
   const text = String(value ?? '').trim();
   if (!text) return null;
   const clock = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/u.exec(text);
   if (clock) {
-    const now = new Date();
+    const now = new Date(nowMs);
     return new Date(now.getFullYear(), now.getMonth(), now.getDate(),
       Number(clock[1]), Number(clock[2]), Number(clock[3] ?? 0));
   }
@@ -54,21 +54,41 @@ export function createCountdownRenderer(container) {
   let module = null;
   let target = null;
   let disposed = false;
+  let timer = 0;
+
+  function scheduleNext(remMs) {
+    clearTimeout(timer);
+    timer = 0;
+    if (disposed || !target || remMs <= 0) return;
+    // 对齐整秒翻页边界（+15ms 容差），让 PGM、局部放大、遥测和 OBS 在同一毫秒切秒
+    const nextFlip = (remMs % 1000) || 1000;
+    timer = setTimeout(tick, Math.min(1050, nextFlip + 15));
+  }
 
   function tick() {
     if (disposed || !module) return;
     let minutes = '--';
     let seconds = '--';
+    let remMs = 0;
     if (target) {
-      const totalSeconds = Math.max(0, Math.ceil((target.getTime() - Date.now()) / 1000));
+      remMs = target.getTime() - serverNow();
+      const totalSeconds = Math.max(0, Math.ceil(remMs / 1000));
       minutes = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
       seconds = pad(totalSeconds % 60);
     }
     if (minutesEl.textContent !== minutes) minutesEl.textContent = minutes;
     if (secondsEl.textContent !== seconds) secondsEl.textContent = seconds;
+    scheduleNext(remMs);
   }
 
-  const timer = setInterval(tick, TICK_MS);
+  const offSync = onClockSync(() => {
+    if (module) {
+      target = parseCountdownTarget(module.target);
+      tick();
+    }
+  });
+  const onVisible = () => { if (!document.hidden) tick(); };
+  document.addEventListener('visibilitychange', onVisible);
   document.fonts?.ready.then(tick);
 
   return {
@@ -87,7 +107,9 @@ export function createCountdownRenderer(container) {
     getBounds: () => layer.getBounds(),
     dispose() {
       disposed = true;
-      clearInterval(timer);
+      clearTimeout(timer);
+      offSync();
+      document.removeEventListener('visibilitychange', onVisible);
     },
   };
 }

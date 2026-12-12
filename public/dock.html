@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>OBS 包装停靠面板</title>
+  <script src="/js/core/secure-shim.js"></script>
+  <script src="/js/core/theme.js"></script>
+  <link rel="icon" type="image/x-icon" href="/assets/favicon.ico" sizes="16x16 32x32 48x48 64x64">
+  <link rel="stylesheet" href="/css/control.css">
+  <link rel="stylesheet" href="/css/dock.css">
+</head>
+<body class="dock-page">
+  <header class="dock-header">
+    <div class="dock-header-row">
+      <div class="dock-status-group">
+        <span class="dock-conn" id="dockConnection" role="status" title="服务连接状态">
+          <i aria-hidden="true"></i>
+          <span id="dockConnectionText">连接中</span>
+        </span>
+        <span class="dock-live-pill" id="dockLiveCount" title="当前画面中显示的包装数量">0 / 9</span>
+      </div>
+      <div class="dock-header-actions">
+        <button type="button" class="button dock-clear-btn" id="dockEmergencyClear" title="撤下人物、节目、歌词、语音、公告与评分卡，保留角标与倒计时（3 秒内点两次确认）" disabled>清屏</button>
+        <a class="button dock-icon-link" href="/control.html" target="_blank" rel="noopener" title="在浏览器打开完整主控台">主控</a>
+        <a class="button dock-icon-link" href="/lyrics.html" target="_blank" rel="noopener" title="在浏览器打开歌词台">歌词</a>
+        <button type="button" class="button dock-theme-btn" id="dockThemeBtn" title="切换深浅主题（自动 / 深色 / 浅色）" aria-label="切换界面主题">
+          <span id="dockThemeLabel">自动</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="dock-obs-bar" id="obsStatusBar" hidden>
+      <span class="dock-obs-scene" title="当前 OBS 场景">
+        <span class="dock-obs-tag">OBS</span>
+        <strong id="obsSceneName">—</strong>
+      </span>
+      <span class="dock-obs-badges">
+        <span class="dock-obs-badge" id="obsStreamBadge" hidden>推流</span>
+        <span class="dock-obs-badge is-rec" id="obsRecordBadge" hidden>录制</span>
+      </span>
+    </div>
+
+    <nav class="dock-mode-switch" id="dockModeSwitch" role="tablist" aria-label="停靠面板模式">
+      <span class="dock-mode-pill" id="dockModePill" aria-hidden="true"></span>
+      <button type="button" role="tab" id="dockTabLive" data-dock-mode="live" aria-selected="true" class="active">现场播控</button>
+      <button type="button" role="tab" id="dockTabTune" data-dock-mode="tune" aria-selected="false">参数调校</button>
+    </nav>
+  </header>
+
+  <main class="dock-main">
+    <!-- ═══════════════ 标签一：现场播控（直播高频一屏直达） ═══════════════ -->
+    <div class="dock-pane dock-pane-live" id="dockPaneLive" data-dock-pane="live" role="tabpanel" aria-labelledby="dockTabLive">
+      <div class="dock-col">
+        <!-- 1. 9 图层 3×3 整块大键矩阵 -->
+        <section class="dock-card" aria-label="包装图层开关">
+          <div class="dock-section-head">
+            <h2>包装图层</h2>
+            <label class="dock-avoid-toggle" title="模块重叠时自动让位，优先保护歌词与语音字幕">
+              <input type="checkbox" id="dockAutoAvoid" checked>
+              <span>自动避让</span>
+            </label>
+          </div>
+          <div class="dock-layer-grid" id="dockLayerGrid"></div>
+          <!-- 2 个自定义场景空位（与主控台共用存储） -->
+          <div class="dock-scene-strip">
+            <div class="dock-scene-head">
+              <span>自定义场景</span>
+              <div class="dock-scene-actions">
+                <button type="button" class="dock-mini-action" id="dockSceneSave" aria-pressed="false" title="点击后再点槽位，覆盖保存当前图层组合">存当前</button>
+                <button type="button" class="dock-mini-action" id="dockSceneClear" hidden title="清空已保存的场景空位">清空</button>
+              </div>
+            </div>
+            <div class="dock-scene-grid" id="dockSceneGrid"></div>
+          </div>
+        </section>
+
+        <!-- 2. 节目单 & 撕票直通条 -->
+        <section class="dock-card" aria-label="节目单快控">
+          <div class="dock-section-head">
+            <h2>节目单</h2>
+            <button type="button" class="button dock-mini-btn" id="dockTearBtn" disabled>撕票</button>
+          </div>
+          <div class="dock-card-body dock-compact-body">
+            <div class="dock-prog-row">
+              <button type="button" class="button dock-step-btn" id="dockProgPrev" title="上一节目" aria-label="上一节目" disabled>◀</button>
+              <select class="dock-select" id="dockProgSelect" aria-label="选择当前节目" disabled>
+                <option value="">暂无节目</option>
+              </select>
+              <button type="button" class="button dock-step-btn" id="dockProgNext" title="下一节目" aria-label="下一节目" disabled>▶</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. 主持人快切 -->
+        <section class="dock-card" aria-label="主持人快切">
+          <div class="dock-section-head">
+            <h2>主持人</h2>
+            <span class="dock-head-hint" id="dockHostHint">点击切换人名条</span>
+          </div>
+          <div class="dock-card-body dock-compact-body">
+            <div class="dock-host-grid" id="dockHostGrid"></div>
+          </div>
+        </section>
+      </div>
+
+      <div class="dock-col">
+        <!-- 4. 歌词 & 语音快控 -->
+        <section class="dock-card" aria-label="歌词与语音快控">
+          <div class="dock-section-head">
+            <h2>歌词 · 字幕</h2>
+            <div class="dock-src-group" id="dockLyricSrc" role="group" aria-label="歌词输出源">
+              <button type="button" data-lyric-src="" class="active" disabled>停推</button>
+              <button type="button" data-lyric-src="timeline" disabled>时间轴</button>
+              <button type="button" data-lyric-src="manual" disabled>手动</button>
+            </div>
+          </div>
+          <div class="dock-card-body dock-compact-body">
+            <div class="dock-lyric-readout" id="dockLyricReadout">待推送 · 未载入歌曲</div>
+            <div class="dock-lyric-controls">
+              <button type="button" class="button primary" id="dockLyricPlay" disabled>播放</button>
+              <button type="button" class="button" id="dockLyricBack" disabled>−0.5s</button>
+              <button type="button" class="button" id="dockLyricFwd" disabled>+0.5s</button>
+              <button type="button" class="button dock-caution-btn" id="dockCaptionClear" title="清空语音字幕（手动源时同步清手动句）" disabled>清字幕</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. 底部三选一快控槽（公告 / 评分颁奖 / 倒计时） -->
+        <section class="dock-card dock-quick-deck" aria-label="公告、评分与倒计时快控">
+          <div class="dock-quick-tabs" id="dockQuickTabs" role="tablist" aria-label="快控模块切换">
+            <span class="dock-quick-pill" id="dockQuickPill" aria-hidden="true"></span>
+            <button type="button" role="tab" id="dockSubTabTicker" data-quick-tab="ticker" aria-selected="true" class="active">公告</button>
+            <button type="button" role="tab" id="dockSubTabScore" data-quick-tab="scoreboard" aria-selected="false">评分/颁奖</button>
+            <button type="button" role="tab" id="dockSubTabCountdown" data-quick-tab="countdown" aria-selected="false">倒计时</button>
+          </div>
+          <div class="dock-card-body" id="dockQuickDeckBody">
+            <!-- 子面板 A：公告 -->
+            <div class="dock-subpane" id="dockSubPaneTicker" data-quick-pane="ticker" role="tabpanel" aria-labelledby="dockSubTabTicker">
+              <div class="dock-quick-row">
+                <input class="dock-input" id="dockTickerInput" maxlength="1000" placeholder="输入公告回车即上屏…" aria-label="公告内容" disabled>
+                <button type="button" class="button primary" id="dockTickerPush" disabled>上屏</button>
+              </div>
+              <div class="dock-preset-list" id="dockTickerPresets"></div>
+            </div>
+
+            <!-- 子面板 B：评分 / 颁奖 -->
+            <div class="dock-subpane" id="dockSubPaneScore" data-quick-pane="scoreboard" role="tabpanel" aria-labelledby="dockSubTabScore" hidden>
+              <div class="dock-segmented" id="dockScoreModeSeg">
+                <button type="button" data-sb-mode="single" class="active" disabled>单人亮分</button>
+                <button type="button" data-sb-mode="ranking" disabled>实时榜</button>
+                <button type="button" data-sb-mode="awards" disabled>获奖名单</button>
+              </div>
+              <div id="dockScoreContent" class="dock-stack"></div>
+            </div>
+
+            <!-- 子面板 C：倒计时（服务端整秒校时） -->
+            <div class="dock-subpane" id="dockSubPaneCountdown" data-quick-pane="countdown" role="tabpanel" aria-labelledby="dockSubTabCountdown" hidden>
+              <div class="dock-cd-oled">
+                <span class="dock-cd-label" id="dockCdLabel">距离开始</span>
+                <strong class="dock-cd-clock" id="dockCdClock">--:--</strong>
+              </div>
+              <div class="dock-cd-presets">
+                <button type="button" class="button" data-cd-plus="3" disabled>+3 分</button>
+                <button type="button" class="button" data-cd-plus="5" disabled>+5 分</button>
+                <button type="button" class="button" data-cd-plus="10" disabled>+10 分</button>
+              </div>
+              <div class="dock-quick-row">
+                <input class="dock-input" id="dockCdTarget" maxlength="40" placeholder="目标时间（如 19:30）" aria-label="倒计时目标时间" disabled>
+                <button type="button" class="button primary" id="dockCdApply" disabled>设定</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- ═══════════════ 标签二：参数调校 & OBS 场景联动 ═══════════════ -->
+    <div class="dock-pane dock-pane-tune" id="dockPaneTune" data-dock-pane="tune" role="tabpanel" aria-labelledby="dockTabTune" hidden>
+      <div class="dock-col">
+        <!-- 模块选择 + 位置大小 -->
+        <section class="dock-card" aria-label="模块位置与大小调校">
+          <div class="dock-section-head">
+            <select class="dock-select dock-tune-select" id="dockTuneModule" aria-label="选择要调校的模块"></select>
+            <div class="dock-tune-head-actions">
+              <button type="button" class="button dock-mini-btn" id="dockResetGeo" title="恢复默认位置、大小与透明度" disabled>复位</button>
+              <button type="button" class="button dock-mini-btn dock-active-toggle" id="dockTuneToggle" aria-pressed="false" disabled>显示</button>
+            </div>
+          </div>
+          <div class="dock-card-body">
+            <div class="dock-subhead">
+              <span>快捷定位</span>
+              <div class="dock-corner-bar" role="group" aria-label="快捷定位">
+                <button type="button" class="dock-chip-btn" data-dock-corner="tl" title="移到安全区左上角">左上</button>
+                <button type="button" class="dock-chip-btn" data-dock-corner="tr" title="移到安全区右上角">右上</button>
+                <button type="button" class="dock-chip-btn" data-dock-corner="center" title="移到画面居中">居中</button>
+                <button type="button" class="dock-chip-btn" data-dock-corner="bl" title="移到安全区左下角">左下</button>
+                <button type="button" class="dock-chip-btn" data-dock-corner="br" title="移到安全区右下角">右下</button>
+              </div>
+            </div>
+
+            <div class="dock-param-row">
+              <label class="dock-param-label" for="dockX">水平 X</label>
+              <input type="range" class="range-input" id="dockXRange" min="0" max="1920" step="1" aria-label="水平 X 滑条">
+              <div class="dock-num-wrap">
+                <input type="number" class="dock-num-input" id="dockX" min="0" max="1920" step="1">
+                <span class="dock-unit">px</span>
+              </div>
+            </div>
+            <div class="dock-nudge-row" aria-label="水平微调">
+              <button type="button" class="dock-nudge-btn" data-nudge-axis="x" data-nudge="-10">−10</button>
+              <button type="button" class="dock-nudge-btn" data-nudge-axis="x" data-nudge="-1">−1</button>
+              <button type="button" class="dock-nudge-btn" data-nudge-axis="x" data-nudge="1">+1</button>
+              <button type="button" class="dock-nudge-btn" data-nudge-axis="x" data-nudge="10">+10</button>
+            </div>
+
+            <div class="dock-param-row">
+              <label class="dock-param-label" for="dockY">垂直 Y</label>
+              <input type="range" class="range-input" id="dockYRange" min="0" max="1080" step="1" aria-label="垂直 Y 滑条">
+              <div class="dock-num-wrap">
+                <input type="number" class="dock-num-input" id="dockY" min="0" max="1080" step="1">
+                <span class="dock-unit">px</span>
+              </div>
+            </div>
+            <div class="dock-nudge-row" aria-label="垂直微调">
+              <button type="button" class="dock-nudge-btn" data-nudge-axis="y" data-nudge="-10">−10</button>
+              <button type="button" class="dock-nudge-btn" data-nudge-axis="y" data-nudge="-1">−1</button>
+              <button type="button" class="dock-nudge-btn" data-nudge-axis="y" data-nudge="1">+1</button>
+              <button type="button" class="dock-nudge-btn" data-nudge-axis="y" data-nudge="10">+10</button>
+            </div>
+
+            <div class="dock-param-row">
+              <label class="dock-param-label" for="dockScale">大小</label>
+              <input type="range" class="range-input" id="dockScaleRange" min="25" max="300" step="1" aria-label="大小滑条">
+              <div class="dock-num-wrap">
+                <input type="number" class="dock-num-input" id="dockScale" min="25" max="300" step="1">
+                <span class="dock-unit">%</span>
+              </div>
+            </div>
+
+            <div class="dock-param-row">
+              <label class="dock-param-label" for="dockOpacity">透明度</label>
+              <input type="range" class="range-input" id="dockOpacityRange" min="0" max="100" step="1" aria-label="透明度滑条">
+              <div class="dock-num-wrap">
+                <input type="number" class="dock-num-input" id="dockOpacity" min="0" max="100" step="1">
+                <span class="dock-unit">%</span>
+              </div>
+            </div>
+
+            <details class="dock-details" id="dockMoreDetails">
+              <summary>动画、样式与配色</summary>
+              <div class="dock-details-body">
+                <div class="dock-two-col">
+                  <label class="dock-field">
+                    <span>入场动画</span>
+                    <select class="dock-select" id="dockEnter"></select>
+                  </label>
+                  <label class="dock-field">
+                    <span>退场动画</span>
+                    <select class="dock-select" id="dockExit"></select>
+                  </label>
+                </div>
+                <div class="dock-param-row">
+                  <label class="dock-param-label" for="dockDuration">时长</label>
+                  <input type="range" class="range-input" id="dockDurationRange" min="200" max="2000" step="50" aria-label="动画时长滑条">
+                  <div class="dock-num-wrap">
+                    <input type="number" class="dock-num-input" id="dockDuration" min="100" max="3000" step="50">
+                    <span class="dock-unit">ms</span>
+                  </div>
+                </div>
+                <div class="dock-appearance-extra" id="dockAppearanceExtra"></div>
+              </div>
+            </details>
+          </div>
+        </section>
+      </div>
+
+      <div class="dock-col">
+        <!-- OBS 场景自动联动（直接展开展示，不再藏在折叠抽屉里） -->
+        <section class="dock-card" aria-label="OBS 场景自动联动">
+          <div class="dock-section-head">
+            <h2>OBS 场景联动</h2>
+            <span class="dock-head-hint" id="dockObsSummaryMeta">未检测到 OBS</span>
+          </div>
+          <div class="dock-card-body">
+            <p class="dock-muted" id="dockObsHint">在 OBS 菜单「停靠窗口 → 自定义浏览器停靠窗口」中添加本页地址，即可自动感知当前 OBS 场景与推流状态，并实现切场景自动切换包装图层。</p>
+            <div class="dock-obs-controls" id="dockObsControls" hidden>
+              <div class="dock-obs-rule-top">
+                <label class="dock-check-inline">
+                  <input type="checkbox" id="dockObsAutoApply">
+                  <span>切场景自动套用</span>
+                </label>
+                <button type="button" class="button primary dock-mini-btn" id="dockObsBindBtn">绑定当前场景</button>
+              </div>
+              <div class="dock-obs-rule-list" id="dockObsRuleList"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <div class="dock-toast" id="dockToast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="/js/dock.js"></script>
+</body>
+</html>
