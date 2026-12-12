@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { runBrowserTask, waitFor } = require('./browser-fixture.cjs');
 
-runBrowserTask('ui-smoke', async ({ page, state, patch, command, modules, output }) => {
+runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, output }) => {
   let checks = 0;
   const check = (name, value) => { assert.ok(value, name); checks += 1; console.log(`PASS ${name}`); };
   const saved = (predicate, label) => waitFor(async () => { const current = await state(); return predicate(current) && current; }, label);
@@ -133,6 +133,63 @@ runBrowserTask('ui-smoke', async ({ page, state, patch, command, modules, output
   await overlay.wait(`document.querySelector('.scoreboard-board .sb-awards').classList.contains('is-spotlight') && document.querySelector('.scoreboard-board .sb-spotlight-title')?.textContent === '一等奖'`, 'awards spotlight rendered');
   check('scoreboard independent awards mode hides empty tiers and renders spotlight', true);
 
+  // 评分卡宽屏双栏大看板 + 点击卡片一键快选归类检查
+  await control.click('[data-module-button="scoreboard"]');
+  await control.click('#scoreboardTabs [data-sb-tab="awards"]');
+  await command('scoreboard:manage', { action: 'awards-add-items', items: [{ name: '高一（3）班', meta: '' }], tierId: null });
+  await control.wait(`document.querySelectorAll('.aw-pool-zone .aw-chip').length > 0`, 'pool chip visible');
+  await control.click('#awardsExpandBtn');
+  await control.wait(`document.getElementById('awardsWorkbench')?.open && document.querySelectorAll('#awardsWorkbench .aw-tier-box').length >= 3`, 'awards workbench opened');
+  await control.screenshot(path.join(output, 'awards-workbench.png'));
+  await control.click('#awardsWorkbench .aw-pool-zone .aw-chip');
+  await control.wait(`!document.getElementById('awardsQuickMenu').hidden && document.querySelectorAll('#awardsQuickMenu .aw-qm-item').length >= 3`, 'awards quick menu opened');
+  await control.click('#awardsQuickMenu .aw-qm-item:nth-child(3)');
+  await saved((value) => value.settings.modules.scoreboard.awards.tiers[2].items.some((i) => i.name === '高一（3）班'), 'quick menu assigned class to third tier');
+  await control.click('#awardsWorkbenchClose');
+  await control.wait(`!document.getElementById('awardsWorkbench')?.open`, 'awards workbench closed');
+  check('awards widescreen workbench and click-to-assign quick menu work', true);
+
+  // 倒计时 PGM 与 OBS 输出端同步校验
+  const futureDate = new Date(Date.now() + 90_000);
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const futureStr = `${futureDate.getFullYear()}-${pad2(futureDate.getMonth() + 1)}-${pad2(futureDate.getDate())}T${pad2(futureDate.getHours())}:${pad2(futureDate.getMinutes())}:${pad2(futureDate.getSeconds())}`;
+  await patch('countdown', { visible: true, target: futureStr });
+  await overlay.wait(`document.querySelector('.countdown-board [data-part="minutes"]')?.textContent === '01'`, 'overlay countdown updated to 01:xx');
+  await control.wait(`document.querySelector('#previewCanvas .countdown-board [data-part="minutes"]')?.textContent === '01'`, 'PGM countdown updated to 01:xx');
+  const [pgmCd, obsCd] = await Promise.all([
+    control.evaluate(`document.querySelector('#previewCanvas .countdown-board [data-part="minutes"]')?.textContent + ':' + document.querySelector('#previewCanvas .countdown-board [data-part="seconds"]')?.textContent`),
+    overlay.evaluate(`document.querySelector('.countdown-board [data-part="minutes"]')?.textContent + ':' + document.querySelector('.countdown-board [data-part="seconds"]')?.textContent`),
+  ]);
+  const toSec = (t) => { const [m, s] = t.split(':').map(Number); return m * 60 + s; };
+  check(`countdown stays synchronized between PGM (${pgmCd}) and OBS (${obsCd})`, Math.abs(toSec(pgmCd) - toSec(obsCd)) <= 1);
+
+  // 左栏 2 自定义场景空位与三合一切换面板（节目流 / 状态 / 便签）检查
+  check('sidebar rack renders two custom empty scene slots', await control.evaluate(`document.querySelectorAll('#sceneGrid .scene-btn').length === 2 && document.querySelectorAll('#sceneGrid .scene-btn.is-empty').length === 2`));
+  await patch('program', { visible: true });
+  await patch('hosts', { visible: false });
+  await control.wait(`document.querySelector('[data-module-visibility="program"]')?.getAttribute('aria-pressed') === 'true' && document.querySelector('[data-module-visibility="hosts"]')?.getAttribute('aria-pressed') === 'false'`, 'control synced before slot save');
+  await control.click('#sceneGrid [data-scene-slot="slot-1"]');
+  await control.wait(`!document.querySelector('#sceneGrid [data-scene-slot="slot-1"]').classList.contains('is-empty')`, 'slot 1 saved current scene');
+  await patch('program', { visible: false });
+  await patch('hosts', { visible: true });
+  await control.wait(`document.querySelector('[data-module-visibility="program"]')?.getAttribute('aria-pressed') === 'false' && document.querySelector('[data-module-visibility="hosts"]')?.getAttribute('aria-pressed') === 'true'`, 'control synced before slot recall');
+  await control.click('#sceneGrid [data-scene-slot="slot-1"]');
+  await saved((value) => value.settings.modules.program.visible === true && value.settings.modules.hosts.visible === false, 'slot 1 recalled saved scene');
+  await control.click('#sceneManageToggle');
+  await control.wait(`!document.getElementById('sceneManagePanel').hidden`, 'scene manage panel opened');
+  await control.click('#sceneManagePanel .scene-clear-btn');
+  await control.wait(`document.querySelector('#sceneGrid [data-scene-slot="slot-1"]').classList.contains('is-empty')`, 'slot 1 cleared back to empty');
+  check('custom scene slots save, recall, and clear cleanly', true);
+
+  await control.click('#rackTabStatus');
+  await control.wait(`!document.getElementById('rackPaneStatus').hidden && document.getElementById('rackPaneRundown').hidden && Boolean(document.getElementById('telCountdown')?.textContent.trim())`, 'rack status tab active');
+  await control.click('#rackTabNotes');
+  await control.evaluate(`(() => { const el = document.getElementById('rackNotesInput'); el.value = '第3个节目后校领导致辞'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  check('sidebar rack tabs and director notes persist', await control.evaluate(`!document.getElementById('rackPaneNotes').hidden && localStorage.getItem('yanzhou:director-notes-v1') === '第3个节目后校领导致辞'`));
+  await control.click('#rackNotesClear');
+  await control.click('#rackTabRundown');
+  check('sidebar rack rundown lists programs', await control.evaluate(`!document.getElementById('rackPaneRundown').hidden && document.querySelectorAll('#rackRundownList .rundown-item').length > 0`));
+
   // 底部导播条点击激活热键防误触与双页切换过渡检查
   check('live deck has nine tally buttons', await control.evaluate(`document.querySelectorAll('#liveDeck .deck-tally').length === 9`));
   const cdBefore = (await state()).settings.modules.countdown.visible;
@@ -166,6 +223,70 @@ runBrowserTask('ui-smoke', async ({ page, state, patch, command, modules, output
   await saved((value) => ['hosts', 'program', 'lyrics', 'speech', 'ticker', 'scoreboard'].every((id) => !value.settings.modules[id].visible), 'emergency clear');
   const cleared = (await state()).settings.modules;
   check('emergency clear removes temporary modules and preserves corner marks', ['logo', 'eventMark', 'countdown'].every((id) => cleared[id].visible === beforeClear[id].visible));
-  check('browser pages have no runtime or resource errors', [control, overlay, lyrics].every((client) => !client.errors.length));
+
+  // OBS 停靠面板（/dock.html）双标签、3×3 大键、窄/宽停靠零溢出与截图校验
+  check('control header has copy OBS dock URL button', await control.evaluate(`Boolean(document.getElementById('copyDockUrl'))`));
+  const dock = await page('dock.html', { width: 340, height: 840 });
+  await dock.wait(`document.getElementById('dockConnection')?.classList.contains('connected') && document.querySelectorAll('#dockLayerGrid .dock-layer-key').length === 9`, 'dock connected with nine layer keys');
+  const tickerBeforeDock = (await state()).settings.modules.ticker.visible;
+  await dock.click('#dockLayerGrid [data-dock-layer="ticker"]');
+  await saved((value) => value.settings.modules.ticker.visible === !tickerBeforeDock, 'dock single-click toggles ticker');
+  await dock.click('#dockSubTabCountdown');
+  await dock.wait(`!document.getElementById('dockSubPaneCountdown').hidden`, 'dock countdown subtab active');
+  await dock.click('[data-cd-plus="5"]');
+  await dock.wait(`document.getElementById('dockCdClock')?.textContent?.startsWith('04:') || document.getElementById('dockCdClock')?.textContent?.startsWith('05:')`, 'dock +5m countdown synced');
+  await dock.click('#dockSubTabTicker');
+  await dock.evaluate(`(() => { localStorage.setItem('yzb-theme', 'dark'); document.documentElement.dataset.theme = 'dark'; document.documentElement.style.colorScheme = 'dark'; })()`);
+  await dock.settle();
+  await dock.screenshot(path.join(output, 'dock-dark-340.png'));
+  await dock.click('#dockThemeBtn');
+  await dock.wait(`document.documentElement.dataset.theme === 'light'`, 'dock theme button switches to light');
+  await dock.settle();
+  await dock.screenshot(path.join(output, 'dock-light-340.png'));
+  await dock.evaluate(`(() => { localStorage.setItem('yzb-theme', 'dark'); document.documentElement.dataset.theme = 'dark'; document.documentElement.style.colorScheme = 'dark'; })()`);
+  await dock.click('#dockTabTune');
+  await dock.wait(`!document.getElementById('dockPaneTune').hidden && document.getElementById('dockPaneLive').hidden`, 'dock tune tab active');
+  await dock.settle();
+  await dock.screenshot(path.join(output, 'dock-tune-340.png'));
+  await dock.click('#dockTabLive');
+  await dock.resize(280, 720);
+  const narrowOverflow = await dock.evaluate(`document.documentElement.scrollWidth - document.documentElement.clientWidth`);
+  await dock.resize(640, 720);
+  await dock.settle();
+  const wideOverflow = await dock.evaluate(`document.documentElement.scrollWidth - document.documentElement.clientWidth`);
+  await dock.screenshot(path.join(output, 'dock-dark-640.png'));
+  check(`OBS dock renders cleanly across narrow (${narrowOverflow}px) and wide (${wideOverflow}px) viewports`, narrowOverflow <= 2 && wideOverflow <= 2);
+
+  // 刷新控制页时（Logo 为节拍线样式）不得闪现“中山市烟洲中学”文字台标或“未连接/重连后同步”提示
+  await patch('logo', { visible: true, variant: 'rhythm', title: 'YZBTVS', subtitle: '' });
+  const staticControlHtml = await (await fetch(`${base}/control.html`)).text();
+  check('control.html static markup does not hardcode old school logo title', !staticControlHtml.includes('中山市烟洲中学'));
+  const reloadedControl = await page('control.html', {
+    initScript: `(() => {
+      window.__flashedSchoolLogo = false;
+      window.__flashedOffline = false;
+      const checkNode = () => {
+        const summary = document.getElementById('summaryTitle')?.textContent || '';
+        const visibleSchool = [...document.querySelectorAll('.logo-body')].some((el) => !el.hidden && !el.closest('.module-layer')?.hidden);
+        if (summary.includes('中山市烟洲中学') || visibleSchool) window.__flashedSchoolLogo = true;
+        const offlineBanner = document.getElementById('previewOffline');
+        const connText = document.getElementById('connectionText')?.textContent || '';
+        const stageOffline = [...document.querySelectorAll('.stage-source')].some((el) => el.classList.contains('is-offline') || el.textContent.includes('断线'));
+        if ((offlineBanner && !offlineBanner.hidden) || connText.includes('连接中') || connText.includes('断线') || stageOffline) {
+          window.__flashedOffline = true;
+        }
+      };
+      new MutationObserver(checkNode).observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+      document.addEventListener('DOMContentLoaded', checkNode);
+    })();`,
+  });
+  await reloadedControl.wait(`document.getElementById('summaryTitle')?.textContent === 'YZBTVS 节拍线' && !document.body.classList.contains('is-hydrating') && !document.body.classList.contains('is-connect-grace')`, 'reloaded control with rhythm logo');
+  const flashed = await reloadedControl.evaluate(`Boolean(window.__flashedSchoolLogo)`);
+  const flashedOffline = await reloadedControl.evaluate(`Boolean(window.__flashedOffline)`);
+  check('reloading control.html with rhythm logo never flashes school text logo', !flashed);
+  check('loading control.html within grace window never flashes offline or connecting banner', !flashedOffline);
+
+  const pageErrors = [control, reloadedControl, overlay, lyrics, dock].flatMap((client) => client.errors);
+  check(`browser pages have no runtime or resource errors${pageErrors.length ? `: ${pageErrors.join('; ')}` : ''}`, !pageErrors.length);
   console.log(`All ${checks} UI checks passed. Diagnostic screenshot: tools/.tmp/ui-final.png`);
 }).catch((error) => { console.error(error); process.exitCode = 1; });

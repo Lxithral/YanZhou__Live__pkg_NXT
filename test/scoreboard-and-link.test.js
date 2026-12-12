@@ -212,3 +212,30 @@ test('ticker and scoreboard validate, persist, and clear on emergency stage:clea
     await rm(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 });
+
+test('server supports time:sync clock calibration, state:sync resync, and serverNow in state', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'yz-sync-test-'));
+  const app = await createPackagingServer({ settingsPath: path.join(dir, 'settings.json'), saveDelayMs: 30 });
+  const { port } = await app.listen(0, '127.0.0.1');
+  const client = await connect(port);
+  try {
+    const initial = await client.waitFor((m) => m.type === 'state');
+    assert.equal(typeof initial.serverNow, 'number');
+    assert.ok(Math.abs(initial.serverNow - Date.now()) < 5000);
+
+    const sentAt = Date.now();
+    client.send({ type: 'time:sync', clientSentAt: sentAt });
+    const pong = await client.waitFor((m) => m.type === 'time:sync' && m.clientSentAt === sentAt);
+    assert.equal(typeof pong.serverNow, 'number');
+    assert.ok(Math.abs(pong.serverNow - Date.now()) < 5000);
+
+    client.send({ type: 'state:sync' });
+    const resynced = await client.waitFor((m) => m.type === 'state' && m !== initial);
+    assert.equal(typeof resynced.serverNow, 'number');
+    assert.ok(resynced.settings?.modules?.countdown);
+  } finally {
+    try { client.close(); } catch {}
+    try { await app.close(); } catch {}
+    await rm(dir, { recursive: true, force: true, maxRetries: 5 });
+  }
+});

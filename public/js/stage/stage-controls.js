@@ -385,6 +385,7 @@ export function bindStageControls({ send, edit, toast }) {
     const orderStatus = sortingEnabled ? '拖动手柄或按 ↑ / ↓ 排序' : '排序已锁定';
     if (sortStatus.textContent !== orderStatus) sortStatus.textContent = orderStatus;
     if (personPicker.open) pickerResults.querySelectorAll('button').forEach((input) => { input.disabled = !ready || Boolean(request); });
+    const silentBoot = !ready && connectGrace;
     for (const [kind, { area, status }] of Object.entries(areas)) {
       area.classList.toggle('is-pending', Boolean(request));
       area.setAttribute('aria-busy', String(Boolean(request)));
@@ -394,8 +395,9 @@ export function bindStageControls({ send, edit, toast }) {
         input.disabled = !ready || input.dataset.unavailable === 'true' ||
           (Boolean(request) && Boolean(input.closest('form') || input.matches('.stage-drag-handle')));
       });
-      status.textContent = !ready ? '已断线 · 草稿保留' : (request || settling) ? '保存中…' : '已连接';
-      status.classList.toggle('is-offline', !ready);
+      status.classList.toggle('is-pending', silentBoot);
+      status.textContent = silentBoot ? '' : !ready ? '已断线 · 草稿保留' : (request || settling) ? '保存中…' : '已连接';
+      status.classList.toggle('is-offline', !ready && !silentBoot);
     }
   }
   function navigation(kind, item, index, total, slotIndex) {
@@ -652,8 +654,9 @@ export function bindStageControls({ send, edit, toast }) {
     first.focus({ preventScroll:true });
     form.scrollIntoView({ block:'nearest', behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   }
-  function render(nextSettings, connected) {
-    settings = nextSettings; ready = connected;
+  let connectGrace = false;
+  function render(nextSettings, connected, options = {}) {
+    settings = nextSettings; ready = connected; connectGrace = Boolean(options?.connecting && !connected);
     const hosts = settings.modules.hosts;
     const program = settings.modules.program;
     if (undoMove && !sameOrder(undoMove.after, programOrder())) undoMove = undefined;
@@ -736,7 +739,7 @@ export function bindStageControls({ send, edit, toast }) {
       pendingMove = undefined; undoMove = undefined; sortingEnabled = false;
       cancelDrag();
       if (personPicker.open) personPicker.close();
-      request = undefined; ready = false; savingKind = null; refreshEnabled();
+      request = undefined; ready = false; connectGrace = false; savingKind = null; refreshEnabled();
       for (const { message } of editors.values()) message.textContent = '已断线，草稿保留。';
     },
     result(message) {

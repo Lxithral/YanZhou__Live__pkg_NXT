@@ -9,6 +9,7 @@ import { createEventMarkRenderer } from './render/event-mark-renderer.js';
 import { createCountdownRenderer } from './render/countdown-renderer.js';
 import { createTickerRenderer } from './render/ticker-renderer.js';
 import { createScoreboardRenderer } from './render/scoreboard-renderer.js';
+import { handleTimeSyncPong, sendTimeSync, startClockSync, syncFromServerTime } from './core/server-clock.js';
 
 const canvas = document.getElementById('overlay-canvas');
 const RENDERERS = {
@@ -29,8 +30,18 @@ const avoidance = createAvoidance(RENDERERS, () => stage);
 let disposed = false;
 let reconnectAttempt = 0;
 let socket;
+let stopClockSync = () => {};
 
-function applyState(settings, stageState, cleared = []) {
+function sendJson(payload) {
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify(payload));
+    return true;
+  }
+  return false;
+}
+
+function applyState(settings, stageState, cleared = [], serverTime) {
+  if (serverTime !== undefined) syncFromServerTime(serverTime);
   if (!settings?.canvas || !settings?.modules) return;
   stage = { settings, showOrder: stageState?.showOrder };
   canvas.style.width = `${settings.canvas.width}px`;
@@ -43,15 +54,32 @@ function applyState(settings, stageState, cleared = []) {
   avoidance.schedule();
 }
 
+function requestResync() {
+  if (disposed) return;
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    sendJson({ type: 'state:sync' });
+    sendTimeSync(sendJson);
+  } else if (!socket || socket.readyState === WebSocket.CLOSED) {
+    connect();
+  }
+}
+
 function connect() {
   if (disposed) return;
+  stopClockSync();
   socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  socket.addEventListener('open', () => {
+    reconnectAttempt = 0;
+    stopClockSync = startClockSync(sendJson);
+  });
   socket.addEventListener('message', (event) => {
     let message;
     try { message = JSON.parse(event.data); } catch { return; }
-    if (message.type === 'state') {
+    if (message.type === 'time:sync') {
+      handleTimeSyncPong(message);
+    } else if (message.type === 'state') {
       reconnectAttempt = 0;
-      applyState(message.settings, message.stage, message.cleared);
+      applyState(message.settings, message.stage, message.cleared, message.serverNow);
     } else if (message.type === 'program:ticket') {
       RENDERERS.program.updateTicket(message.ticket, { animate: true });
     } else if (message.type === 'speech:state') {
@@ -64,6 +92,7 @@ function connect() {
     }
   });
   socket.addEventListener('close', () => {
+    stopClockSync();
     if (disposed) return;
     RENDERERS.speech.updateSpeech({ text: '' });
     const delay = Math.min(500 * 2 ** reconnectAttempt, 5000);
@@ -73,8 +102,13 @@ function connect() {
   socket.addEventListener('error', () => socket.close());
 }
 
+// OBS 切回可见或浏览器源唤醒时主动拉取最新画面与服务端校时，避免旧帧残留
+document.addEventListener('visibilitychange', () => { if (!document.hidden) requestResync(); });
+window.addEventListener('pageshow', requestResync);
+window.addEventListener('focus', requestResync);
 window.addEventListener('pagehide', () => {
   disposed = true;
+  stopClockSync();
   if (socket) socket.close();
 });
 connect();

@@ -52,7 +52,7 @@ export function createLogoRenderer(container) {
   installStyles();
   const layer = createModuleLayer(container, {
     className: 'logo-lockup',
-    bodyHTML: '<img class="logo-rhythm" src="/assets/yanzhou-rhythm.png" alt="" width="1038" height="267" hidden><div class="logo-body"><span class="logo-emblem" aria-hidden="true"><img src="/assets/A12.png" alt="" width="88" height="88"><canvas hidden></canvas></span><div class="logo-copy"><div class="logo-title"></div><div class="logo-subtitle"></div></div></div>',
+    bodyHTML: '<img class="logo-rhythm" src="/assets/yanzhou-rhythm.png" alt="" width="1038" height="267" hidden><div class="logo-body" hidden><span class="logo-emblem" aria-hidden="true"><img src="/assets/A12.png" alt="" width="88" height="88"><canvas hidden></canvas></span><div class="logo-copy"><div class="logo-title"></div><div class="logo-subtitle"></div></div></div>',
   });
   const { element, body } = layer;
   const rhythm = body.querySelector('.logo-rhythm');

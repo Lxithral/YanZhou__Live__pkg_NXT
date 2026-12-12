@@ -16,6 +16,8 @@ import { bindScoreboardControls } from './stage/scoreboard-controls.js';
 
 import { initThemedSelects } from './core/themed-select.js';
 import { createLiveDeck } from './core/live-deck.js';
+import { createSidebarRack } from './core/sidebar-rack.js';
+import { handleTimeSyncPong, sendTimeSync, startClockSync, syncFromServerTime } from './core/server-clock.js';
 
 const $ = (id) => document.getElementById(id);
 initThemedSelects();
@@ -195,20 +197,27 @@ const FALLBACK_SETTINGS = {
   canvas: { width: 1920, height: 1080 },
   modules: {
     speech: { visible: false, textColor: '#F4F0E8', x: 240, y: 848, scale: 1, opacity: 100, animation: { enter: 'fade', exit: 'fade', duration: 200 } },
-    eventMark: { visible: true, showMark: true, label: '烟洲中学', title: '第四届歌手大赛', textColor: '#F5E2BC', x: 1544, y: 940, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
+    eventMark: { visible: false, showMark: true, label: '', title: '', textColor: '#F5E2BC', x: 1544, y: 940, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
     countdown: { visible: false, label: '距离开始', target: '', textColor: '#F4F0E8', x: 760, y: 96, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 } },
-    logo: { visible: true, showMark: true, title: '中山市烟洲中学', subtitle: 'YANZHOU · LIVE', textColor: '#F4F0E8', weight: 500, x: 112, y: 70, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
-    hosts: { visible: false, label: '主持人', names: '张三\n李四', slotCount: 2, activeSlot: 0, style: 'h', customColors: false, accentColor: '#71C4DE', textColor: '#2C2C2E', x: 96, y: 912, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
-    program: { visible: false, autoHideAfterTear: false, autoLoadLyrics: true, label: '正在演出', current: '节目名称', nextLabel: '接下来', next: '下一个节目', accentColor: '#A69AF5', textColor: '#F4F0E8', x: 1280, y: 770, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
-    lyrics: { visible: true, accentColor: '#F4F0E8', textColor: '#F4F0E8', x: 240, y: 678, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
-    ticker: { visible: false, scrollMode: 'scroll', label: '现场通知', text: '欢迎收看中山市烟洲中学直播', speed: 90, presets: [], accentColor: '#772B2C', textColor: '#F4F0E8', x: 96, y: 984, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 } },
+    logo: { visible: false, variant: 'rhythm', showMark: true, title: '', subtitle: '', textColor: '#F4F0E8', weight: 500, x: 112, y: 70, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
+    hosts: { visible: false, label: '主持人', names: '', slotCount: 2, activeSlot: 0, style: 'h', customColors: false, accentColor: '#71C4DE', textColor: '#2C2C2E', x: 96, y: 912, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
+    program: { visible: false, autoHideAfterTear: false, autoLoadLyrics: true, label: '正在演出', current: '', nextLabel: '接下来', next: '', accentColor: '#A69AF5', textColor: '#F4F0E8', x: 1280, y: 770, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
+    lyrics: { visible: false, accentColor: '#F4F0E8', textColor: '#F4F0E8', x: 240, y: 678, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
+    ticker: { visible: false, scrollMode: 'scroll', label: '现场通知', text: '', speed: 90, presets: [], accentColor: '#772B2C', textColor: '#F4F0E8', x: 96, y: 984, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 } },
     scoreboard: { visible: false, viewMode: 'single', label: '现场得分', boardTitle: '实时得分榜', topCount: 5, entries: [], selectedId: null, awards: { title: '获奖名单', activeTierId: '', tiers: [], pool: [] }, x: 1360, y: 520, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 500 } },
   },
 };
 
+const SNAPSHOT_KEY = 'yzb:control-snapshot-v1';
+const CONNECT_GRACE_MS = 600;
 let settings = structuredClone(FALLBACK_SETTINGS);
+let hasServerState = false;
 let socket;
+let stopClockSync = () => {};
 let ready = false;
+let connectGrace = true;
+let connectGraceTimer = 0;
+let connectionState = 'connecting';
 let revision = 0;
 let savedRevision = -1;
 let saveError = '';
@@ -293,6 +302,20 @@ const liveDeck = createLiveDeck({
   onEmergencyClear: () => emergencyClear.onclick(),
   onNotify: toast,
 });
+const sidebarRack = createSidebarRack({
+  onApplyScene({ visible, scoreboardMode, name }) {
+    for (const moduleId of MODULE_ORDER) {
+      if (visible[moduleId] !== undefined) edit(moduleId, { visible: Boolean(visible[moduleId]) });
+    }
+    if (visible.scoreboard && scoreboardMode) {
+      edit('scoreboard', { viewMode: scoreboardMode });
+    }
+    flush();
+    toast(`已切换场景：${name}`);
+  },
+  onSelectProgram: (id) => stageControls.selectProgram(id),
+  onNotify: toast,
+});
 
 function setInput(id, value) {
   const input = $(id);
@@ -347,8 +370,16 @@ function hasPendingChanges() {
   return false;
 }
 
+function sameValue(a, b) {
+  if (Object.is(a, b)) return true;
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    try { return JSON.stringify(a) === JSON.stringify(b); } catch { return false; }
+  }
+  return false;
+}
+
 function setOne(moduleId, key, value) {
-  if (readValue(moduleId, key) === value) return false;
+  if (sameValue(readValue(moduleId, key), value)) return false;
   writeValue(moduleId, key, value);
   localIntent.set(`${moduleId}.${key}`, { module: moduleId, key, value });
   addPending(moduleId, key, value);
@@ -392,6 +423,7 @@ function positionLimits(renderer) {
 }
 
 function edit(moduleId, patch) {
+  if (!hasServerState) return;
   patch = clampPosition(moduleId, { ...patch });
   let changed = false;
   for (const [key, value] of Object.entries(patch)) {
@@ -435,6 +467,55 @@ function flush() {
   }
 }
 
+function saveSnapshot() {
+  if (!hasServerState || !settings?.modules || !settings?.canvas) return;
+  try {
+    sessionStorage.setItem(SNAPSHOT_KEY, JSON.stringify({
+      origin: location.origin,
+      settings,
+      ticket: ticketState,
+      showOrder,
+      activeModule,
+    }));
+  } catch {}
+}
+
+function loadSnapshot() {
+  try {
+    const raw = sessionStorage.getItem(SNAPSHOT_KEY);
+    if (!raw) return false;
+    const data = JSON.parse(raw);
+    if (!data || data.origin !== location.origin || !data.settings?.modules || !data.settings?.canvas) return false;
+    settings = data.settings;
+    settings.modules.lyrics ??= structuredClone(FALLBACK_SETTINGS.modules.lyrics);
+    settings.modules.speech ??= structuredClone(FALLBACK_SETTINGS.modules.speech);
+    settings.modules.countdown ??= structuredClone(FALLBACK_SETTINGS.modules.countdown);
+    settings.modules.ticker ??= structuredClone(FALLBACK_SETTINGS.modules.ticker);
+    settings.modules.scoreboard ??= structuredClone(FALLBACK_SETTINGS.modules.scoreboard);
+    if (data.ticket) ticketState = data.ticket;
+    if (Array.isArray(data.showOrder)) showOrder = data.showOrder;
+    if (MODULES[data.activeModule]) activeModule = data.activeModule;
+    hasServerState = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function finishHydrating() {
+  document.body.classList.remove('is-hydrating');
+}
+
+function endConnectGrace() {
+  clearTimeout(connectGraceTimer);
+  connectGraceTimer = 0;
+  if (!connectGrace) return;
+  connectGrace = false;
+  document.body.classList.remove('is-connect-grace');
+  finishHydrating();
+  if (!ready) updateConnection(connectionState);
+}
+
 let saveStatusTimer;
 let saveStatusSince = 0;
 function updateSaveStatus(deferred = false) {
@@ -445,8 +526,13 @@ function updateSaveStatus(deferred = false) {
     return;
   }
   const status = $('saveStatus');
-  status.classList.remove('saving', 'offline', 'error');
-  if (saveError) {
+  const silentBoot = !ready && connectGrace && !saveError && !localIntent.size;
+  status.classList.remove('saving', 'offline', 'error', 'is-pending');
+  if (silentBoot) {
+    status.classList.add('is-pending');
+    $('saveText').textContent = '';
+    $('saveDetail').textContent = '';
+  } else if (saveError) {
     status.classList.add('error');
     $('saveText').textContent = '保存失败';
     $('saveDetail').textContent = saveError;
@@ -467,11 +553,25 @@ function updateSaveStatus(deferred = false) {
 }
 
 function updateConnection(state) {
-  $('connectionStatus').className = 'connection-status ' + state;
-  $('connectionText').textContent = state === 'connected' ? '已连接' : state === 'disconnected' ? '已断线' : '连接中…';
-  $('previewOffline').hidden = state === 'connected';
+  connectionState = state;
+  if (state === 'connected') {
+    clearTimeout(connectGraceTimer);
+    connectGraceTimer = 0;
+    connectGrace = false;
+    document.body.classList.remove('is-connect-grace');
+  } else if (state === 'disconnected') {
+    clearTimeout(connectGraceTimer);
+    connectGraceTimer = 0;
+    connectGrace = false;
+    document.body.classList.remove('is-connect-grace');
+    finishHydrating();
+  }
+  const silentConnecting = state === 'connecting' && connectGrace;
+  $('connectionStatus').className = silentConnecting ? 'connection-status is-pending' : ('connection-status ' + state);
+  $('connectionText').textContent = silentConnecting ? '' : state === 'connected' ? '已连接' : state === 'disconnected' ? '已断线' : '连接中…';
+  $('previewOffline').hidden = state === 'connected' || silentConnecting;
   emergencyClear.disabled = state !== 'connected' || Boolean(pendingClearId);
-  stageControls.render(settings, ready);
+  stageControls.render(settings, ready, { connecting: silentConnecting });
   updateSaveStatus();
 }
 
@@ -588,6 +688,15 @@ function renderControls() {
 }
 
 function updateSummary() {
+  if (!hasServerState) {
+    $('summaryTitle').textContent = '—';
+    $('summaryX').textContent = '—';
+    $('summaryY').textContent = '—';
+    $('summaryScale').textContent = '—';
+    $('visibilitySummary').textContent = '同步中';
+    $('visibilitySummary').classList.add('hidden-state');
+    return;
+  }
   const module = settings.modules[activeModule];
   $('summaryTitle').textContent = MODULES[activeModule].summary(module);
   $('summaryX').textContent = module.x;
@@ -606,7 +715,7 @@ function updateSelection() {
 }
 
 function fitFocus() {
-  if (!focusRenderer) return;
+  if (!hasServerState || !focusRenderer) return;
   const stage = $('focusStage');
   const canvas = $('focusCanvas');
   const module = settings.modules[activeModule];
@@ -638,7 +747,12 @@ function fitFocus() {
 
 function rebuildFocus() {
   focusRenderer?.dispose?.();
+  focusRenderer = null;
   $('focusCanvas').replaceChildren();
+  if (!hasServerState) {
+    $('focusScale').textContent = '同步中';
+    return;
+  }
   focusRenderer = MODULES[activeModule].create($('focusCanvas'), { sample: ['lyrics', 'speech', 'ticker', 'scoreboard'].includes(activeModule) });
   focusRenderer.updateTicket?.(ticketState);
   focusRenderer.updateLyrics?.(lyricsClock);
@@ -647,22 +761,31 @@ function rebuildFocus() {
 }
 
 function render() {
-  stageControls.render(settings, ready);
+  updateActiveUI();
+  updateSaveStatus();
+  if (!hasServerState) {
+    renderTicketControl();
+    updateSummary();
+    $('speech-clear').disabled = !ready;
+    liveDeck.update({ connected: ready, settings: null, stage: { ticket: ticketState }, lyricClock: lyricsClock, speechState });
+    sidebarRack.update({ connected: ready, settings: null, lyricClock: lyricsClock, speechState, sharedAsr });
+    return;
+  }
+  stageControls.render(settings, ready, { connecting: !ready && connectGrace });
   tickerControls.render(settings);
   scoreboardControls.render(settings, ready);
   renderTicketControl();
   speechAsr.update(sharedAsr, ready);
   $('speech-clear').disabled = !ready;
   for (const moduleId of MODULE_ORDER) previewRenderers[moduleId].update(settings.modules[moduleId]);
-  updateActiveUI();
   renderControls();
   updateSummary();
   updateSelection();
   fitFocus();
-  updateSaveStatus();
   $('autoAvoidToggle').checked = settings.layout?.autoAvoid !== false;
   avoidance.schedule();
   liveDeck.update({ connected: ready, settings, stage: { ticket: ticketState }, lyricClock: lyricsClock, speechState });
+  sidebarRack.update({ connected: ready, settings, lyricClock: lyricsClock, speechState, sharedAsr });
 }
 
 function selectModule(moduleId) {
@@ -672,6 +795,7 @@ function selectModule(moduleId) {
   closePicker();
   rebuildFocus();
   render();
+  saveSnapshot();
 }
 
 function applyTicket(next, animate = false) {
@@ -699,7 +823,10 @@ function renderTicketControl() {
 }
 
 function applyServerState(message) {
+  if (message.serverNow !== undefined) syncFromServerTime(message.serverNow);
   if (!message.settings?.modules || !message.settings?.canvas) return;
+  const firstState = !hasServerState;
+  hasServerState = true;
   settings = structuredClone(message.settings);
   for (const moduleId of message.cleared ?? []) {
     localIntent.delete(`${moduleId}.visible`);
@@ -718,9 +845,31 @@ function applyServerState(message) {
   settings.modules.countdown ??= structuredClone(FALLBACK_SETTINGS.modules.countdown);
   settings.modules.ticker ??= structuredClone(FALLBACK_SETTINGS.modules.ticker);
   settings.modules.scoreboard ??= structuredClone(FALLBACK_SETTINGS.modules.scoreboard);
-  if (message.id) sentPatches.delete(message.id);
+  // 服务端已确认本次 patch：立即释放对应 localIntent（即使服务端做了去空格、颜色大写、取整等归一化），避免 PGM 与 OBS 永久漂移
+  const ack = message.id ? sentPatches.get(message.id) : null;
+  if (ack) {
+    sentPatches.delete(message.id);
+    const pendingForModule = pendingPatches.get(ack.module);
+    for (const [key, value] of Object.entries(ack.values)) {
+      if (key === 'animation') {
+        for (const [subKey, subValue] of Object.entries(value)) {
+          const path = `${ack.module}.animation.${subKey}`;
+          if ((!pendingForModule?.animation || !Object.hasOwn(pendingForModule.animation, subKey)) &&
+              sameValue(localIntent.get(path)?.value, subValue)) {
+            localIntent.delete(path);
+          }
+        }
+      } else {
+        const path = `${ack.module}.${key}`;
+        if ((!pendingForModule || !Object.hasOwn(pendingForModule, key)) &&
+            sameValue(localIntent.get(path)?.value, value)) {
+          localIntent.delete(path);
+        }
+      }
+    }
+  }
   for (const [path, intent] of localIntent) {
-    if (readValue(intent.module, intent.key) === intent.value) localIntent.delete(path);
+    if (sameValue(readValue(intent.module, intent.key), intent.value)) localIntent.delete(path);
     else writeValue(intent.module, intent.key, intent.value);
   }
   revision = message.revision ?? revision;
@@ -729,9 +878,19 @@ function applyServerState(message) {
   reconnectDelay = 700;
   saveError = '';
   updateConnection('connected');
-  // 拖动中收到的回执只更新数据，松手后统一重绘；平时也合并到下一帧，一帧最多重绘一次。
+  liveDeck.update({ connected: ready, settings, stage: { ticket: ticketState }, lyricClock: lyricsClock, speechState });
+  sidebarRack.update({ connected: ready, settings, lyricClock: lyricsClock, speechState, sharedAsr });
+  // 拖动中收到的回执只更新数据，松手后统一重绘；首次同步立即首帧渲染，避免空白延迟与旧占位闪烁。
+  saveSnapshot();
   if (drag?.moved) return;
-  scheduleRender();
+  if (firstState || !focusRenderer) {
+    rebuildFocus();
+    render();
+    finishHydrating();
+  } else {
+    scheduleRender();
+    finishHydrating();
+  }
   edit('hosts', { x: settings.modules.hosts.x, y: settings.modules.hosts.y });
   queueFlush();
 }
@@ -806,12 +965,20 @@ function updateLyricsProgress() {
 
 function connect() {
   clearTimeout(reconnectTimer);
+  stopClockSync();
   updateConnection('connecting');
   socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  socket.addEventListener('open', () => {
+    stopClockSync = startClockSync((payload) => {
+      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(payload));
+    });
+  });
   socket.addEventListener('message', (event) => {
     let message;
     try { message = JSON.parse(event.data); } catch { return; }
-    if (message.type === 'state') {
+    if (message.type === 'time:sync') {
+      handleTimeSyncPong(message);
+    } else if (message.type === 'state') {
       applyServerState(message);
     } else if (message.type === 'program:ticket') {
       if (message.id === pendingTicketId) pendingTicketId = undefined;
@@ -828,6 +995,7 @@ function connect() {
       focusRenderer?.updateLyrics?.(lyricsClock);
       updateLyricsProgress();
       liveDeck.update({ lyricClock: lyricsClock });
+      sidebarRack.update({ lyricClock: lyricsClock });
       revision = message.revision ?? revision;
       updateSaveStatus();
     } else if (message.type === 'lyrics:songs') {
@@ -841,10 +1009,12 @@ function connect() {
       $('speech-caption-status').textContent = !message.text ? '字幕待推送' :
         message.partial ? '临时识别 · 随语音更新' : '已确认 · 保留到清屏';
       liveDeck.update({ speechState });
+      sidebarRack.update({ speechState });
       avoidance.schedule();
     } else if (message.type === 'lyrics:asr') {
       sharedAsr = message;
       speechAsr.update(message, ready);
+      sidebarRack.update({ sharedAsr });
     } else if (message.type === 'asr:config') {
       speechAsr.configResult(message);
     } else if (message.type === 'management:result') {
@@ -877,14 +1047,15 @@ function connect() {
           if (key === 'animation') {
             for (const [subKey, subValue] of Object.entries(value)) {
               const path = `${rejected.module}.animation.${subKey}`;
-              if (localIntent.get(path)?.value === subValue) localIntent.delete(path);
+              if (sameValue(localIntent.get(path)?.value, subValue)) localIntent.delete(path);
             }
           } else {
             const path = `${rejected.module}.${key}`;
-            if (localIntent.get(path)?.value === value) localIntent.delete(path);
+            if (sameValue(localIntent.get(path)?.value, value)) localIntent.delete(path);
           }
         }
         sentPatches.delete(message.id);
+        sendWs({ type: 'state:sync' });
       }
       saveError = message.message || '请检查本地设置文件是否可写';
       updateSaveStatus();
@@ -892,6 +1063,7 @@ function connect() {
     }
   });
   socket.addEventListener('close', () => {
+    stopClockSync();
     ready = false;
     pendingClearId = undefined;
     pendingTicketId = undefined;
@@ -902,6 +1074,7 @@ function connect() {
     focusRenderer?.updateSpeech?.({ text: '' });
     speechState = { text: '' };
     liveDeck.update({ connected: false, speechState });
+    sidebarRack.update({ connected: false, speechState, sharedAsr });
     clearTimeout(lyricsProgressTimer);
     for (const intent of localIntent.values()) addPending(intent.module, intent.key, intent.value);
     updateConnection('disconnected');
@@ -1187,12 +1360,14 @@ function bindFields() {
     const meta = MODULES[moduleId];
     for (const field of meta.fields) {
       if (field.kind === 'text' || field.kind === 'textarea') {
-        $(field.id).addEventListener('input', (event) => edit(moduleId, { [field.key]: event.target.value }));
-        $(field.id).addEventListener('blur', render);
+        const element = $(field.id);
+        element.addEventListener('input', (event) => edit(moduleId, { [field.key]: event.target.value }));
+        element.addEventListener('change', (event) => { edit(moduleId, { [field.key]: event.target.value }); flush(); });
+        element.addEventListener('blur', () => { flush(); render(); });
       } else if (field.kind === 'select') {
-        $(field.id).addEventListener('change', (event) => edit(moduleId, { [field.key]: event.target.value }));
+        $(field.id).addEventListener('change', (event) => { edit(moduleId, { [field.key]: event.target.value }); flush(); });
       } else if (field.kind === 'boolean') {
-        $(field.id).addEventListener('change', (event) => edit(moduleId, { [field.key]: event.target.checked }));
+        $(field.id).addEventListener('change', (event) => { edit(moduleId, { [field.key]: event.target.checked }); flush(); });
       } else if (field.kind === 'color') {
         bindColorField(moduleId, field);
       } else if (field.kind === 'choice') {
@@ -1414,9 +1589,18 @@ function bindGlobalControls() {
     const url = `${location.origin}/overlay.html`;
     try {
       await navigator.clipboard.writeText(url);
-      toast(`已复制 ${url}`);
+      toast(`已复制 OBS 输出地址：${url}`);
     } catch {
       toast(`OBS 浏览器来源地址：${url}`);
+    }
+  });
+  $('copyDockUrl')?.addEventListener('click', async () => {
+    const url = `${location.origin}/dock.html`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast(`已复制 OBS 停靠面板地址：${url}`);
+    } catch {
+      toast(`OBS 停靠面板地址：${url}`);
     }
   });
   $('safeAreaToggle').addEventListener('change', (event) => { $('safeArea').hidden = !event.target.checked; });
@@ -1431,8 +1615,21 @@ function bindGlobalControls() {
     if (!ready || !socket || socket.readyState !== WebSocket.OPEN) return;
     socket.send(JSON.stringify({ type: 'patch', id: crypto.randomUUID(), patch: { layout: { autoAvoid } } }));
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
-  window.addEventListener('pagehide', flush);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) flush();
+    else {
+      if (renderFrame) {
+        cancelAnimationFrame(renderFrame);
+        renderFrame = 0;
+        render();
+      }
+      if (ready && socket?.readyState === WebSocket.OPEN) {
+        sendTimeSync((payload) => socket.send(JSON.stringify(payload)));
+        if (!localIntent.size && !hasPendingChanges()) sendWs({ type: 'state:sync' });
+      }
+    }
+  });
+  window.addEventListener('pagehide', () => { saveSnapshot(); flush(); });
   window.addEventListener('resize', sizePreviewToViewport);
   new ResizeObserver(fitCanvas).observe($('previewStage'));
   new ResizeObserver(fitFocus).observe($('focusStage'));
@@ -1444,7 +1641,17 @@ bindPicker();
 bindFields();
 bindDrag();
 bindGlobalControls();
-rebuildFocus();
-render();
-sizePreviewToViewport();
+const hydrated = loadSnapshot();
+connectGraceTimer = setTimeout(endConnectGrace, CONNECT_GRACE_MS);
+if (hydrated) {
+  document.body.dataset.module = activeModule;
+  rebuildFocus();
+  render();
+  sizePreviewToViewport();
+  finishHydrating();
+} else {
+  rebuildFocus();
+  render();
+  sizePreviewToViewport();
+}
 connect();
