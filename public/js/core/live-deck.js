@@ -1,49 +1,24 @@
+import { enhanceGuardedButton } from './dawn-ui.js';
+
 const LAYER_ITEMS = [
   { id: 'logo', label: 'Logo', key: '1' },
-  { id: 'hosts', label: '人物', key: '2' },
-  { id: 'program', label: '节目', key: '3' },
-  { id: 'lyrics', label: '歌词', key: '4' },
-  { id: 'speech', label: '语音', key: '5' },
-  { id: 'eventMark', label: '角标', key: '6' },
+  { id: 'eventMark', label: '角标', key: '2' },
+  { id: 'hosts', label: '人物', key: '3' },
+  { id: 'program', label: '节目', key: '4' },
+  { id: 'lyrics', label: '歌词', key: '5' },
+  { id: 'speech', label: '语音', key: '6' },
   { id: 'countdown', label: '倒计时', key: '7' },
   { id: 'ticker', label: '公告', key: '8' },
   { id: 'scoreboard', label: '评分', key: '9' },
 ];
 
 const HELP_ROWS = [
-  { keys: ['点击'], desc: '激活导播热键（无按键定时自动回落，按键自动续期）' },
-  { keys: ['长按 0.5s'], desc: '进入常驻热键模式（不自动回落；再点热键区或按 Esc 退出）' },
-  { keys: ['1', '–', '9'], desc: '切换 9 个图层显隐（Logo/人物/节目/歌词/语音/角标/倒计时/公告/评分）' },
-  { keys: ['['], desc: '上一节目（自动预载关联歌词）' },
-  { keys: [']'], desc: '下一节目（自动预载关联歌词）' },
-  { keys: ['T'], desc: '撕开 / 恢复节目票根（带 500ms 防抖）' },
-  { keys: ['H'], desc: '切换下一位主持人' },
-  { keys: ['Space'], desc: '歌词播放 / 暂停（手动源时切下一句）' },
-  { keys: ['←', '→'], desc: '时间轴微调 ±0.5s / 手动模式切上、下一句' },
-  { keys: ['Shift', 'C'], desc: '清屏语音字幕（手动源时同时清手动句）' },
-  { keys: ['⌫ / Del', '×2'], desc: '2.5 秒内连按两次删除键（或连点两次按钮）确认应急清屏（防误触）' },
-  { keys: ['Esc'], desc: '立即退出热键激活 / 常驻状态' },
+  { keys: ['点击'], desc: '开启 / 关闭导播显隐热键（无倒计时，聚焦输入框或独立热键区时自动让路）' },
+  { keys: ['1', '–', '9'], desc: '切换 9 个图层显隐（Logo / 角标 / 人物 / 节目 / 歌词 / 语音 / 倒计时 / 公告 / 评分）' },
+  { keys: ['Esc'], desc: '关闭导播显隐热键' },
 ];
 
-const TEAR_COOLDOWN_MS = 500;
 const CLEAR_CONFIRM_MS = 2500;
-const LONG_PRESS_MS = 500;
-const FALLBACK_STORAGE_KEY = 'yanzhou-deck-hotkey-timeout';
-const FALLBACK_OPTIONS = [5, 10, 15, 30];
-const DEFAULT_FALLBACK_SECONDS = 10;
-
-function readFallbackSeconds() {
-  try {
-    const raw = Number(localStorage.getItem(FALLBACK_STORAGE_KEY));
-    return FALLBACK_OPTIONS.includes(raw) ? raw : DEFAULT_FALLBACK_SECONDS;
-  } catch {
-    return DEFAULT_FALLBACK_SECONDS;
-  }
-}
-
-function saveFallbackSeconds(seconds) {
-  try { localStorage.setItem(FALLBACK_STORAGE_KEY, String(seconds)); } catch {}
-}
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -80,16 +55,16 @@ function activeHostList(hosts) {
 }
 
 /**
- * 现场导播条 + 「点击定时激活（默认 10s 自动回落）/ 长按常驻」独立导播热键（主控台与歌词台共用）。
+ * 现场导播条 + 纯粹显隐导播热键（主控台与歌词台共用）。
  * - 未激活时绝不响应任何键盘按键，避免误触；
- * - 单击激活后默认 10 秒无操作自动回落（每次触发导播键自动续期），点别处/按 Esc/失焦同样退出；
- * - 长按 0.5 秒进入常驻模式，不自动回落且页内点按其他控件不退出（输入表单与独立热键区自动让路），
- *   再次点击热键区、按 Esc、隐藏导播条或切走窗口时退出；
+ * - 单击「导播热键」进入激活态，再次单击、按 Esc、收起导播条或切走窗口时关闭；
+ * - 激活后仅响应数字键 1–9 切换 9 个包装图层显隐（聚焦输入框、打开弹窗或独立热键区时自动让路）；
  * - 与页面原有独立热键区（.stage-hotkeys / #manual-hotkeys）完全独立、互不冲突。
  */
 export function createLiveDeck({
   mount,
   onToggleModule,
+  onExclusiveCaption,
   onNavigateProgram,
   onTearTicket,
   onCycleHost,
@@ -99,8 +74,6 @@ export function createLiveDeck({
   onClearSpeech,
   onEmergencyClear,
   onNotify = () => {},
-  autoFallbackMs,
-  longPressMs = LONG_PRESS_MS,
 }) {
   if (!mount) return { update() {}, destroy() {} };
 
@@ -109,29 +82,9 @@ export function createLiveDeck({
   let stage = null;
   let lyricClock = null;
   let speechState = null;
-  // idle | timed | pinned
-  let hotkeyMode = 'idle';
-  let fallbackSeconds = readFallbackSeconds();
-  let fallbackDeadline = 0;
-  let fallbackTimer = 0;
-  let fallbackTickTimer = 0;
-  let pressTimer = 0;
-  let pressActive = false;
-  let pressPointerId = null;
-  let pressTriggeredPin = false;
-  let pressOriginMode = 'idle';
-  let ignoreNextClick = false;
-  let ignoreClickTimer = 0;
-  let pinPopTimer = 0;
-  let lastTearAt = 0;
+  let hotkeysActive = false;
   let clearConfirmTimer = 0;
   let clearArmed = false;
-
-  const getFallbackMs = () => (
-    typeof autoFallbackMs === 'number' && autoFallbackMs > 0
-      ? autoFallbackMs
-      : fallbackSeconds * 1000
-  );
 
   mount.className = 'live-deck';
   mount.setAttribute('role', 'region');
@@ -157,7 +110,7 @@ export function createLiveDeck({
     return { btn, text };
   }
 
-  // 1. 九图层 Tally 开关
+  // 1. 九图层 Tally 开关（保留 1–9 显隐快捷键角标）
   const layerGroup = el('div', 'deck-group');
   layerGroup.append(el('span', 'deck-label', '图层'));
   const layerButtons = new Map();
@@ -166,265 +119,107 @@ export function createLiveDeck({
     btn.type = 'button';
     btn.dataset.deckModule = item.id;
     btn.setAttribute('aria-pressed', 'false');
-    btn.title = `${item.label}（激活导播热键后按 ${item.key}）`;
+    btn.title = `${item.label}（激活导播热键后按 ${item.key} 切换显隐）`;
     btn.append(el('span', 'deck-dot'), el('span', 'deck-btn-text', item.label), el('kbd', 'deck-key', item.key));
     btn.addEventListener('click', () => triggerToggle(item.id));
     layerGroup.append(btn);
     layerButtons.set(item.id, btn);
   }
 
-  // 2. 节目与票根
+  // 2. 节目与票根（鼠标点击操作）
   const programGroup = el('div', 'deck-group');
-  const progPrev = makeBtn({ label: '◀', key: '[', title: '上一节目（激活热键后按 [）', onClick: () => triggerProgram(-1) });
+  const progPrev = makeBtn({ label: '◀', title: '上一节目', onClick: () => triggerProgram(-1) });
   const progReadout = el('div', 'deck-readout');
   const progSub = el('small', '', '当前节目');
   const progTitle = el('strong', '', '—');
   progReadout.append(progSub, progTitle);
-  const progNext = makeBtn({ label: '▶', key: ']', title: '下一节目（激活热键后按 ]）', onClick: () => triggerProgram(1) });
-  const tearBtn = makeBtn({ label: '撕票', key: 'T', title: '撕开 / 恢复票根（激活热键后按 T）', onClick: () => triggerTear(false) });
+  const progNext = makeBtn({ label: '▶', title: '下一节目', onClick: () => triggerProgram(1) });
+  const tearBtn = makeBtn({ label: '撕票', title: '撕开 / 恢复票根', onClick: () => triggerTear() });
   programGroup.append(progPrev.btn, progReadout, progNext.btn, tearBtn.btn);
 
   // 3. 主持人切换
   const hostGroup = el('div', 'deck-group');
-  const hostBtn = makeBtn({ label: '换主持', key: 'H', title: '循环切换当前主持人（激活热键后按 H）', onClick: () => triggerHost() });
+  const hostBtn = makeBtn({ label: '换主持', title: '循环切换当前主持人', onClick: () => triggerHost() });
   hostGroup.append(hostBtn.btn);
 
-  // 4. 歌词播控 + 语音清屏
+  // 4. 字幕互斥切换（关 | 歌词 | 主持）+ 歌词播控 + 语音清屏
+  const CAP_MODES = [
+    { id: 'off', label: '关', title: '同时隐藏歌词字幕与主持语音字幕' },
+    { id: 'lyrics', label: '歌词', title: '仅显示 05 歌词字幕，自动隐藏 06 语音字幕', hasDot: true },
+    { id: 'speech', label: '主持', title: '仅显示 06 语音字幕（主持字幕），自动隐藏 05 歌词字幕', hasDot: true },
+  ];
+  const captionSwitch = el('div', 'deck-caption-switch');
+  captionSwitch.setAttribute('role', 'group');
+  captionSwitch.setAttribute('aria-label', '字幕互斥切换（歌词与主持字幕不同时出现）');
+  captionSwitch.title = '互斥切换：歌词字幕与主持语音字幕不同时出现';
+  const captionPill = el('span', 'deck-cap-pill');
+  captionPill.setAttribute('aria-hidden', 'true');
+  captionSwitch.append(captionPill);
+  const captionButtons = new Map();
+  for (const item of CAP_MODES) {
+    const btn = el('button', 'deck-cap-btn');
+    btn.type = 'button';
+    btn.dataset.capMode = item.id;
+    btn.title = item.title;
+    btn.setAttribute('aria-pressed', 'false');
+    if (item.hasDot) btn.append(el('span', 'deck-cap-dot'));
+    btn.append(el('span', '', item.label));
+    btn.addEventListener('click', () => triggerExclusiveCaption(item.id));
+    captionSwitch.append(btn);
+    captionButtons.set(item.id, btn);
+  }
+
   const lyricGroup = el('div', 'deck-group');
-  const lyricPlay = makeBtn({ label: '播放', key: 'Space', className: 'is-primary', title: '歌词播放/暂停，手动源时切下一句（激活热键后按 Space）', onClick: () => triggerLyricPrimary() });
-  const lyricBack = makeBtn({ label: '−0.5s', key: '←', title: '时间轴 −0.5s / 手动上一句（激活热键后按 ←）', onClick: () => triggerLyricStep(-1) });
-  const lyricFwd = makeBtn({ label: '+0.5s', key: '→', title: '时间轴 +0.5s / 手动下一句（激活热键后按 →）', onClick: () => triggerLyricStep(1) });
+  const lyricPlay = makeBtn({ label: '播放', className: 'is-primary', title: '歌词播放/暂停（手动源时切下一句）', onClick: () => triggerLyricPrimary() });
+  const lyricBack = makeBtn({ label: '−0.5s', title: '时间轴 −0.5s / 手动上一句', onClick: () => triggerLyricStep(-1) });
+  const lyricFwd = makeBtn({ label: '+0.5s', title: '时间轴 +0.5s / 手动下一句', onClick: () => triggerLyricStep(1) });
   const lyricSrcBtn = makeBtn({ label: '待推送', title: '切换歌词输出源（时间轴 / 手动 / 停推）', onClick: () => triggerLyricSourceCycle() });
-  const speechClearBtn = makeBtn({ label: '清字幕', key: 'Shift+C', title: '清空语音字幕（激活热键后按 Shift+C）', onClick: () => triggerClearCaption() });
-  lyricGroup.append(lyricPlay.btn, lyricBack.btn, lyricFwd.btn, lyricSrcBtn.btn, speechClearBtn.btn);
+  const speechClearBtn = makeBtn({ label: '清字幕', title: '清空语音字幕（手动源时同时清手动句）', onClick: () => triggerClearCaption() });
+  lyricGroup.append(captionSwitch, lyricPlay.btn, lyricBack.btn, lyricFwd.btn, lyricSrcBtn.btn, speechClearBtn.btn);
 
-  // 5. 右侧：导播热键激活框（点击定时自动回落 / 长按常驻） + 速查 + 应急清屏
+  // 5. 右侧：导播显隐热键开关（点击激活 / 再次点击或 Esc 关闭，仅控制 1–9 显隐） + 速查 + 应急清屏
   const utilityGroup = el('div', 'deck-group');
-  const hotkeyPad = el('div', 'deck-hotkey-pad');
-  const hotkeyCharge = el('span', 'deck-hotkey-charge');
-  hotkeyCharge.setAttribute('aria-hidden', 'true');
+  const hotkeyPad = el('button', 'deck-hotkey-pad');
+  hotkeyPad.type = 'button';
   const hotkeyLabel = el('span', 'deck-hotkey-label', '导播热键 · 点击激活');
-  const hotkeyBadge = el('span', 'deck-hotkey-badge', '');
-  hotkeyBadge.hidden = true;
-  const hotkeyBar = el('span', 'deck-hotkey-bar');
-  hotkeyBar.setAttribute('aria-hidden', 'true');
-  hotkeyPad.append(hotkeyCharge, hotkeyLabel, hotkeyBadge, hotkeyBar);
-  hotkeyPad.style.setProperty('--deck-hold-ms', `${longPressMs}ms`);
-  hotkeyPad.tabIndex = 0;
-  hotkeyPad.setAttribute('role', 'button');
+  hotkeyPad.append(hotkeyLabel);
   hotkeyPad.setAttribute('aria-pressed', 'false');
-  hotkeyPad.setAttribute('aria-label', '导播热键激活区：单击激活并定时自动回落，长按常驻，按 Esc 退出');
+  hotkeyPad.setAttribute('aria-label', '导播显隐热键：点击开启或关闭，按 1–9 切换图层显隐，按 Esc 退出');
   hotkeyPad.dataset.hotkeyMode = 'idle';
+  hotkeyPad.title = '点击激活 1–9 图层显隐热键；再次点击、按 Esc 或切走窗口关闭';
 
-  function updatePadTitle() {
-    if (hotkeyMode === 'pinned') {
-      hotkeyPad.title = '导播热键已常驻（不自动回落）；点击此处、按 Esc 或切走窗口退出';
-    } else if (hotkeyMode === 'timed') {
-      hotkeyPad.title = `导播热键已激活（${fallbackSeconds} 秒无按键自动回落，长按 0.5 秒常驻，点击或按 Esc 退出）`;
-    } else {
-      hotkeyPad.title = `单击激活导播热键（${fallbackSeconds} 秒无按键自动回落）；长按 0.5 秒常驻`;
-    }
-  }
-  updatePadTitle();
-
-  function clearFallbackTimers() {
-    clearTimeout(fallbackTimer);
-    fallbackTimer = 0;
-    clearInterval(fallbackTickTimer);
-    fallbackTickTimer = 0;
-    fallbackDeadline = 0;
-    hotkeyPad.classList.remove('is-expiring');
-    hotkeyBar.style.animation = 'none';
-  }
-
-  function updateCountdownReadout() {
-    if (hotkeyMode !== 'timed') return;
-    const remainMs = Math.max(0, fallbackDeadline - performance.now());
-    const remainSec = Math.max(1, Math.ceil(remainMs / 1000));
-    const text = `${remainSec}s`;
-    if (hotkeyBadge.textContent !== text) hotkeyBadge.textContent = text;
-    hotkeyPad.classList.toggle('is-expiring', remainMs <= 3000);
-  }
-
-  function armFallbackTimer() {
-    clearFallbackTimers();
-    if (hotkeyMode !== 'timed') return;
-    const durationMs = getFallbackMs();
-    fallbackDeadline = performance.now() + durationMs;
-    updateCountdownReadout();
-
-    // 底部倒计时细条平滑收缩，与定时回落精准同步
-    hotkeyBar.style.animation = 'none';
-    void hotkeyBar.offsetWidth;
-    hotkeyBar.style.animation = `deck-hotkey-drain ${durationMs}ms linear forwards`;
-
-    fallbackTickTimer = setInterval(updateCountdownReadout, 200);
-    fallbackTimer = setTimeout(() => {
-      if (hotkeyMode === 'timed') deactivate();
-    }, durationMs);
-  }
-
-  function clearLongPress() {
-    clearTimeout(pressTimer);
-    pressTimer = 0;
-    pressActive = false;
-    pressPointerId = null;
-    hotkeyPad.classList.remove('is-pressing');
-  }
-
-  function triggerPinFeedback() {
-    clearTimeout(pinPopTimer);
-    hotkeyPad.classList.remove('is-pin-pop');
-    void hotkeyPad.offsetWidth;
-    hotkeyPad.classList.add('is-pin-pop');
-    pinPopTimer = setTimeout(() => hotkeyPad.classList.remove('is-pin-pop'), 320);
-  }
-
-  function setHotkeyMode(nextMode) {
+  function setHotkeysActive(next) {
     const canActivate = document.hasFocus() && !document.hidden && !mount.hidden;
-    const resolved = nextMode !== 'idle' && canActivate ? nextMode : 'idle';
-    const prevMode = hotkeyMode;
-    hotkeyMode = resolved;
+    const active = Boolean(next && canActivate);
+    hotkeysActive = active;
 
-    const active = resolved !== 'idle';
-    const pinned = resolved === 'pinned';
-
-    if (!active) {
-      disarmClearConfirm();
-      clearFallbackTimers();
-    } else if (pinned) {
-      clearFallbackTimers();
-    } else {
-      armFallbackTimer();
-    }
-
-    hotkeyPad.dataset.hotkeyMode = resolved;
+    hotkeyPad.dataset.hotkeyMode = active ? 'active' : 'idle';
     mount.classList.toggle('is-hotkeys-active', active);
-    mount.classList.toggle('is-hotkeys-pinned', pinned);
     hotkeyPad.classList.toggle('is-active', active);
-    hotkeyPad.classList.toggle('is-pinned', pinned);
     hotkeyPad.setAttribute('aria-pressed', String(active));
-
-    if (pinned) {
-      hotkeyLabel.textContent = '导播热键';
-      hotkeyBadge.textContent = '常驻';
-      hotkeyBadge.hidden = false;
-    } else if (active) {
-      hotkeyLabel.textContent = '导播热键';
-      hotkeyBadge.hidden = false;
-      updateCountdownReadout();
-    } else {
-      hotkeyLabel.textContent = '导播热键 · 点击激活';
-      hotkeyBadge.textContent = '';
-      hotkeyBadge.hidden = true;
-    }
-    updatePadTitle();
-
-    if (pinned && prevMode !== 'pinned') {
-      triggerPinFeedback();
-      onNotify('导播热键已常驻（点击热键区或按 Esc 退出）');
-    }
+    hotkeyLabel.textContent = active ? '导播热键 · 1–9 显隐' : '导播热键 · 点击激活';
+    hotkeyPad.title = active
+      ? '显隐热键已激活（按 1–9 切换图层显隐）；再次点击、按 Esc 或切走窗口关闭'
+      : '点击激活 1–9 图层显隐热键；再次点击、按 Esc 或切走窗口关闭';
   }
 
   function deactivate() {
-    clearLongPress();
-    if (hotkeyMode !== 'idle') setHotkeyMode('idle');
+    if (hotkeysActive) setHotkeysActive(false);
     if (document.activeElement === hotkeyPad) hotkeyPad.blur();
   }
 
-  hotkeyPad.addEventListener('focus', () => {
-    // 键盘 Tab 或脚本聚焦时进入定时激活态；若已常驻则保持常驻
-    if (hotkeyMode === 'idle') setHotkeyMode('timed');
-  });
-
-  hotkeyPad.addEventListener('blur', () => {
-    // 常驻模式下点按页内其他控件不退出常驻（输入控件在 keydown 中自动让路）
-    if (hotkeyMode === 'timed') {
-      clearLongPress();
-      setHotkeyMode('idle');
-    }
-  });
-
-  hotkeyPad.addEventListener('mousedown', (event) => {
-    if (event.button !== 0) return;
-    // 已激活状态下阻止浏览器默认 blur/re-focus 抖动，交由 pointer 周期统一处理短按退出 / 长按常驻
-    if (hotkeyMode !== 'idle') event.preventDefault();
-  });
-
-  hotkeyPad.addEventListener('pointerdown', (event) => {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    clearTimeout(ignoreClickTimer);
-    ignoreNextClick = false;
-    clearLongPress();
-    pressActive = true;
-    pressPointerId = event.pointerId;
-    pressOriginMode = hotkeyMode;
-    pressTriggeredPin = false;
-
-    if (pressOriginMode !== 'pinned') {
-      hotkeyPad.classList.remove('is-pressing');
-      void hotkeyPad.offsetWidth;
-      hotkeyPad.classList.add('is-pressing');
-      pressTimer = setTimeout(() => {
-        pressTimer = 0;
-        if (!pressActive) return;
-        pressTriggeredPin = true;
-        hotkeyPad.classList.remove('is-pressing');
-        if (document.activeElement !== hotkeyPad) hotkeyPad.focus({ preventScroll: true });
-        setHotkeyMode('pinned');
-      }, longPressMs);
-    }
-  });
-
-  function finishPointerPress(event, cancelled = false) {
-    if (!pressActive) return;
-    if (event && pressPointerId !== null && event.pointerId !== pressPointerId) return;
-    const origin = pressOriginMode;
-    const didPin = pressTriggeredPin;
-    clearLongPress();
-    ignoreNextClick = true;
-    clearTimeout(ignoreClickTimer);
-    ignoreClickTimer = setTimeout(() => { ignoreNextClick = false; }, 120);
-    if (cancelled || didPin) return;
-
-    if (origin === 'idle') {
-      // 未激活时短按：进入定时激活态并确保聚焦
-      if (document.activeElement !== hotkeyPad) hotkeyPad.focus({ preventScroll: true });
-      if (hotkeyMode !== 'timed') setHotkeyMode('timed');
-    } else {
-      // 定时激活或常驻态下短按：立即退出
-      deactivate();
-    }
-  }
-
-  hotkeyPad.addEventListener('pointerup', (event) => finishPointerPress(event, false));
-  hotkeyPad.addEventListener('pointercancel', (event) => finishPointerPress(event, true));
-  hotkeyPad.addEventListener('pointerleave', (event) => {
-    if (pressActive && event.pointerType === 'mouse') finishPointerPress(event, true);
-  });
   hotkeyPad.addEventListener('click', () => {
-    // 兼容无 pointer 事件的脚本/辅助技术点击；真实指针操作已在 pointerup 处理
-    if (ignoreNextClick) {
-      ignoreNextClick = false;
-      clearTimeout(ignoreClickTimer);
-      return;
-    }
-    if (hotkeyMode === 'idle') {
-      if (document.activeElement !== hotkeyPad) hotkeyPad.focus({ preventScroll: true });
-      if (hotkeyMode !== 'timed') setHotkeyMode('timed');
-    } else {
-      deactivate();
-    }
+    setHotkeysActive(!hotkeysActive);
   });
 
-  const helpBtn = makeBtn({ label: '?', title: '查看导播快捷键速查表与自动回落设置', onClick: () => toggleHelp() });
+  const helpBtn = makeBtn({ label: '?', title: '查看导播显隐热键说明', onClick: () => toggleHelp() });
   const clearBtn = makeBtn({
     label: '应急清屏',
-    key: '⌫×2',
     className: 'is-danger',
-    title: '一键撤下人物、节目、歌词、语音、公告和评分卡，保留角标与倒计时；2.5 秒内连点两次按钮或连按两次 Backspace / Delete 才执行',
+    title: '一键撤下人物、节目、歌词、语音、公告和评分卡，保留角标与倒计时；首次点击掀开保险盖，2.5 秒内再点确认执行',
     onClick: () => triggerEmergencyClear(),
   });
+  enhanceGuardedButton(clearBtn.btn, { confirmMs: CLEAR_CONFIRM_MS });
   utilityGroup.append(hotkeyPad, helpBtn.btn, clearBtn.btn);
 
   mount.replaceChildren(
@@ -439,46 +234,16 @@ export function createLiveDeck({
     utilityGroup,
   );
 
-  // 快捷键速查弹窗（含自动回落时长选项，默认 10s）
+  // 快捷键速查弹窗（精简为显隐热键说明）
   const helpDialog = el('dialog', 'deck-help-dialog');
-  helpDialog.setAttribute('aria-label', '导播快捷键速查');
+  helpDialog.setAttribute('aria-label', '导播显隐热键');
   const helpHead = el('div', 'deck-help-head');
-  helpHead.append(el('h2', '', '导播快捷键'));
+  helpHead.append(el('h2', '', '导播显隐热键'));
   const helpClose = el('button', 'button', '关闭');
   helpClose.type = 'button';
   helpClose.addEventListener('click', () => helpDialog.close());
   helpHead.append(helpClose);
-  const helpNote = el('p', 'deck-help-note', '单击底栏「导播热键」激活，无操作默认 10 秒后自动回落（每次按键自动续期）；长按 0.5 秒进入常驻模式，切页内按钮不退出（聚焦输入框或独立热键区时自动让路）。再次点击热键区、按 Esc 或切走窗口均可随时退出。');
-
-  const timeoutBar = el('div', 'deck-timeout-bar');
-  timeoutBar.append(el('span', 'deck-timeout-label', '定时自动回落'));
-  const timeoutChoices = el('div', 'deck-timeout-choices');
-  timeoutChoices.setAttribute('role', 'group');
-  timeoutChoices.setAttribute('aria-label', '导播热键自动回落时长');
-  const timeoutButtons = new Map();
-  function syncTimeoutButtons() {
-    for (const [sec, btn] of timeoutButtons) {
-      const selected = sec === fallbackSeconds;
-      btn.classList.toggle('is-selected', selected);
-      btn.setAttribute('aria-pressed', String(selected));
-    }
-    updatePadTitle();
-  }
-  for (const sec of FALLBACK_OPTIONS) {
-    const btn = el('button', 'deck-timeout-opt', `${sec} 秒`);
-    btn.type = 'button';
-    btn.dataset.fallbackSeconds = String(sec);
-    btn.addEventListener('click', () => {
-      fallbackSeconds = sec;
-      saveFallbackSeconds(sec);
-      syncTimeoutButtons();
-      if (hotkeyMode === 'timed') armFallbackTimer();
-    });
-    timeoutChoices.append(btn);
-    timeoutButtons.set(sec, btn);
-  }
-  syncTimeoutButtons();
-  timeoutBar.append(timeoutChoices);
+  const helpNote = el('p', 'deck-help-note', '单击底栏「导播热键」开启后，数字键 1–9 直接控制 9 个包装图层显隐（无倒计时，聚焦输入框、弹窗或独立热键区时自动让路）。再次点击热键按钮、按 Esc、收起导播条或切走窗口时关闭。');
 
   const helpGrid = el('dl', 'deck-help-grid');
   for (const row of HELP_ROWS) {
@@ -491,7 +256,7 @@ export function createLiveDeck({
     item.append(dt, el('dd', '', row.desc));
     helpGrid.append(item);
   }
-  helpDialog.append(helpHead, helpNote, timeoutBar, helpGrid);
+  helpDialog.append(helpHead, helpNote, helpGrid);
   helpDialog.addEventListener('click', (event) => {
     if (event.target === helpDialog) helpDialog.close();
   });
@@ -527,59 +292,65 @@ export function createLiveDeck({
     onToggleModule?.(moduleId, next);
   }
 
-  function triggerProgram(direction, fromKey = false) {
+  function triggerExclusiveCaption(mode) {
+    if (!connected || !settings?.modules?.lyrics || !settings?.modules?.speech) return;
+    const showLyrics = mode === 'lyrics';
+    const showSpeech = mode === 'speech';
+    if (onExclusiveCaption) {
+      onExclusiveCaption(mode);
+    } else {
+      if (Boolean(settings.modules.lyrics.visible) !== showLyrics) onToggleModule?.('lyrics', showLyrics);
+      if (Boolean(settings.modules.speech.visible) !== showSpeech) onToggleModule?.('speech', showSpeech);
+    }
+    const labels = {
+      off: '字幕已关闭（歌词与主持均隐藏）',
+      lyrics: '已切换：仅显示歌词字幕',
+      speech: '已切换：仅显示主持语音字幕',
+    };
+    onNotify(labels[mode] || '');
+  }
+
+  function triggerProgram(direction) {
     if (!connected || !settings?.modules?.program) return;
     const items = settings.modules.program.items ?? [];
     const index = items.findIndex(({ id }) => id === settings.modules.program.selectedId);
     if ((direction < 0 && index <= 0) || (direction > 0 && index >= items.length - 1)) return;
-    if (fromKey) flashButton(direction < 0 ? progPrev.btn : progNext.btn);
     onNavigateProgram?.(direction);
   }
 
-  function triggerTear(fromKey = false) {
+  function triggerTear() {
     if (!connected || !settings?.modules?.program || !stage?.ticket) return;
     const program = settings.modules.program;
     if (!program.visible || !(program.current || program.next)) return;
-    const now = performance.now();
-    if (fromKey && now - lastTearAt < TEAR_COOLDOWN_MS) return;
-    lastTearAt = now;
-    if (fromKey) flashButton(tearBtn.btn);
     onTearTicket?.(stage.ticket.cycle, stage.ticket.tornAt === null);
   }
 
-  function triggerHost(fromKey = false) {
+  function triggerHost() {
     if (!connected || !settings?.modules?.hosts) return;
     const hosts = settings.modules.hosts;
     const list = activeHostList(hosts);
     if (list.length < 2) return;
     const currentPos = list.findIndex((entry) => entry.index === (hosts.activeSlot ?? 0));
     const nextEntry = list[(currentPos + 1) % list.length];
-    if (fromKey) flashButton(hostBtn.btn);
     onCycleHost?.(nextEntry.index, nextEntry.person);
   }
 
-  function triggerLyricPrimary(fromKey = false) {
+  function triggerLyricPrimary() {
     if (!connected || !lyricClock?.state) return;
     if (isManualMode()) {
-      if (lyricClock.state.manual?.next) {
-        if (fromKey) flashButton(lyricPlay.btn);
-        onLyricManual?.('step', 1);
-      }
+      if (lyricClock.state.manual?.next) onLyricManual?.('step', 1);
       return;
     }
     if (!lyricClock.doc?.length) return;
     const playing = lyricClock.state.transport.playing && lyricClock.position() < lyricClock.state.transport.end;
-    if (fromKey) flashButton(lyricPlay.btn);
     onLyricTransport?.(playing ? 'pause' : 'play', null);
   }
 
-  function triggerLyricStep(direction, fromKey = false) {
+  function triggerLyricStep(direction) {
     if (!connected || !lyricClock?.state) return;
     if (isManualMode()) {
-      if (fromKey) flashButton(direction < 0 ? lyricBack.btn : lyricFwd.btn);
       onLyricManual?.('step', direction);
     } else if (lyricClock.doc?.length) {
-      if (fromKey) flashButton(direction < 0 ? lyricBack.btn : lyricFwd.btn);
       onLyricTransport?.('nudge', direction > 0 ? 500 : -500);
     }
   }
@@ -592,9 +363,8 @@ export function createLiveDeck({
     onLyricSource?.(next);
   }
 
-  function triggerClearCaption(fromKey = false) {
+  function triggerClearCaption() {
     if (!connected) return;
-    if (fromKey) flashButton(speechClearBtn.btn);
     if (isManualMode() && lyricClock?.state?.manual?.current) {
       onLyricManual?.('clear', null);
     }
@@ -603,12 +373,13 @@ export function createLiveDeck({
 
   function triggerEmergencyClear() {
     if (!connected) return;
-    // 鼠标与键盘都走 2.5 秒内二次确认：清屏会撤下整场包装，单次点击太容易手滑
     if (!clearArmed) {
       clearArmed = true;
-      clearBtn.text.textContent = '再确认';
+      clearBtn.text.textContent = '确认清屏';
+      clearBtn.btn.classList.remove('is-confirming');
+      void clearBtn.btn.offsetWidth;
       clearBtn.btn.classList.add('is-confirming');
-      onNotify('2.5 秒内再点一次「再确认」（或再按一次删除键）执行应急清屏');
+      onNotify('保险盖已掀开，2.5 秒内再点一次执行应急清屏');
       clearTimeout(clearConfirmTimer);
       clearConfirmTimer = setTimeout(disarmClearConfirm, CLEAR_CONFIRM_MS);
       return;
@@ -628,6 +399,28 @@ export function createLiveDeck({
       btn.classList.toggle('is-live', showing);
       btn.classList.toggle('is-armed', Boolean(mod?.visible) && !showing);
       btn.setAttribute('aria-pressed', String(Boolean(mod?.visible)));
+    }
+
+    // 字幕互斥三态胶囊（关 | 歌词 | 主持）
+    const lyricsVis = Boolean(modules?.lyrics?.visible);
+    const speechVis = Boolean(modules?.speech?.visible);
+    const capMode = lyricsVis && speechVis ? 'both' : lyricsVis ? 'lyrics' : speechVis ? 'speech' : 'off';
+    const capIdx = capMode === 'off' ? 0 : capMode === 'lyrics' ? 1 : capMode === 'speech' ? 2 : -1;
+    captionSwitch.dataset.capState = capMode;
+    if (capIdx >= 0) {
+      captionPill.style.opacity = '1';
+      captionPill.style.transform = `translate3d(${capIdx * 100}%, 0, 0)`;
+    } else {
+      captionPill.style.opacity = '0';
+    }
+    for (const item of CAP_MODES) {
+      const btn = captionButtons.get(item.id);
+      const isSelected = capMode === item.id;
+      const isOnAir = (item.id === 'lyrics' && lyricsVis) || (item.id === 'speech' && speechVis);
+      btn.disabled = !connected || !modules?.lyrics || !modules?.speech;
+      btn.classList.toggle('is-active', isSelected);
+      btn.classList.toggle('is-live', isOnAir);
+      btn.setAttribute('aria-pressed', String(isSelected));
     }
 
     // 节目单状态
@@ -690,32 +483,15 @@ export function createLiveDeck({
   }
 
   function handleDeckKey(event) {
-    if (hotkeyMode === 'idle' || !document.hasFocus() || mount.hidden) return;
+    if (!hotkeysActive || !document.hasFocus() || mount.hidden) return;
     if (event.isComposing || event.keyCode === 229 || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (document.querySelector('dialog[open]')) return;
 
-    // 定时模式仅在焦点位于热键框时响应；常驻模式全页有效，但主动让路给输入框、弹窗、独立热键区与画布方向键
-    if (hotkeyMode === 'timed') {
-      if (event.target !== hotkeyPad) return;
-      if (document.querySelector('dialog[open]')) {
-        deactivate();
-        return;
-      }
-    } else {
-      if (document.querySelector('dialog[open]')) return;
-      const target = event.target;
-      if (isEditableElement(target)) return;
-      if (target instanceof HTMLElement && target.closest('.stage-hotkeys, .hotkey-area')) return;
-      if (target instanceof HTMLElement && target.id === 'previewStage' &&
-          (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) return;
-    }
+    const target = event.target;
+    if (isEditableElement(target)) return;
+    if (target instanceof HTMLElement && target.closest('.stage-hotkeys, .hotkey-area')) return;
 
     const key = event.key;
-    const consume = () => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (hotkeyMode === 'timed') armFallbackTimer();
-    };
-
     if (key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -730,59 +506,13 @@ export function createLiveDeck({
     }
     if (!event.shiftKey && /^[1-9]$/u.test(key)) {
       if (event.repeat) return;
-      consume();
+      event.preventDefault();
+      event.stopPropagation();
       triggerToggle(LAYER_ITEMS[Number(key) - 1].id, true);
-      return;
-    }
-    if (!event.shiftKey && (key === '[' || key === '【')) {
-      if (event.repeat) return;
-      consume();
-      triggerProgram(-1, true);
-      return;
-    }
-    if (!event.shiftKey && (key === ']' || key === '】')) {
-      if (event.repeat) return;
-      consume();
-      triggerProgram(1, true);
-      return;
-    }
-    if (!event.shiftKey && (key === 't' || key === 'T')) {
-      if (event.repeat) return;
-      consume();
-      triggerTear(true);
-      return;
-    }
-    if (!event.shiftKey && (key === 'h' || key === 'H')) {
-      if (event.repeat) return;
-      consume();
-      triggerHost(true);
-      return;
-    }
-    if (!event.shiftKey && key === ' ') {
-      if (event.repeat) return;
-      consume();
-      triggerLyricPrimary(true);
-      return;
-    }
-    if (!event.shiftKey && (key === 'ArrowLeft' || key === 'ArrowRight')) {
-      consume();
-      triggerLyricStep(key === 'ArrowRight' ? 1 : -1, true);
-      return;
-    }
-    if (event.shiftKey && (key === 'C' || key === 'c')) {
-      if (event.repeat) return;
-      consume();
-      triggerClearCaption(true);
-      return;
-    }
-    if (!event.shiftKey && (key === 'Backspace' || key === 'Delete')) {
-      if (event.repeat) return;
-      consume();
-      triggerEmergencyClear();
     }
   }
 
-  // 窗口失去焦点或切到其他标签页时，自动退出所有热键激活态（含底栏与原有独立热键区），杜绝切回窗口后误触
+  // 窗口失去焦点或切到其他标签页时，自动退出所有热键激活态，杜绝切回窗口后误触
   function onWindowDeactivate() {
     deactivate();
     const focused = document.activeElement;
@@ -795,21 +525,13 @@ export function createLiveDeck({
     if (document.hidden) onWindowDeactivate();
   }
 
-  function onStorageChange({ key }) {
-    if (key !== FALLBACK_STORAGE_KEY) return;
-    fallbackSeconds = readFallbackSeconds();
-    syncTimeoutButtons();
-    if (hotkeyMode === 'timed') armFallbackTimer();
-  }
-
   const mountObserver = new MutationObserver(() => {
-    if (mount.hidden && hotkeyMode !== 'idle') deactivate();
+    if (mount.hidden && hotkeysActive) deactivate();
   });
   mountObserver.observe(mount, { attributes: true, attributeFilter: ['hidden'] });
 
   window.addEventListener('keydown', handleDeckKey, true);
   window.addEventListener('blur', onWindowDeactivate);
-  window.addEventListener('storage', onStorageChange);
   document.addEventListener('visibilitychange', onVisibilityChange);
   render();
 
@@ -825,12 +547,9 @@ export function createLiveDeck({
     destroy() {
       deactivate();
       disarmClearConfirm();
-      clearTimeout(ignoreClickTimer);
-      clearTimeout(pinPopTimer);
       mountObserver.disconnect();
       window.removeEventListener('keydown', handleDeckKey, true);
       window.removeEventListener('blur', onWindowDeactivate);
-      window.removeEventListener('storage', onStorageChange);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       helpDialog.remove();
     },

@@ -19,10 +19,21 @@ import { createLiveDeck } from './core/live-deck.js';
 import { createSidebarRack } from './core/sidebar-rack.js';
 import { handleTimeSyncPong, sendTimeSync, startClockSync, syncFromServerTime } from './core/server-clock.js';
 import { bindDeckVisibility } from './core/deck-visibility.js';
+import { createLayerTimers } from './core/layer-timer.js';
+import {
+  attachNumberScrubs,
+  attachSlidingSegmented,
+  attachVernierSliders,
+  createResetDotManager,
+  flashCopyDone,
+  rollValue,
+  updateSegmentMeter,
+} from './core/dawn-ui.js';
 
 const $ = (id) => document.getElementById(id);
 initThemedSelects();
-const MODULE_ORDER = ['logo', 'hosts', 'program', 'lyrics', 'speech', 'eventMark', 'countdown', 'ticker', 'scoreboard'];
+const MODULE_ORDER = ['logo', 'eventMark', 'hosts', 'program', 'lyrics', 'speech', 'countdown', 'ticker', 'scoreboard'];
+const resetDots = createResetDotManager();
 const lyricsClock = createLyricsClock();
 const ANIMATION_OPTIONS = [
   ['none', '无动画'],
@@ -285,7 +296,26 @@ const sendWs = (message) => {
 const liveDeck = createLiveDeck({
   mount: $('liveDeck'),
   onToggleModule(moduleId, visible) {
+    if (!visible) layerTimers.cancel(moduleId);
     edit(moduleId, { visible });
+    flush();
+  },
+  onExclusiveCaption(mode) {
+    const showLyrics = mode === 'lyrics';
+    const showSpeech = mode === 'speech';
+    if (!showLyrics) layerTimers.cancel('lyrics');
+    if (!showSpeech) layerTimers.cancel('speech');
+    // 先藏后显，保证观众画面绝不出现两行字幕同帧重叠
+    if (showSpeech) {
+      edit('lyrics', { visible: false });
+      edit('speech', { visible: true });
+    } else if (showLyrics) {
+      edit('speech', { visible: false });
+      edit('lyrics', { visible: true });
+    } else {
+      edit('lyrics', { visible: false });
+      edit('speech', { visible: false });
+    }
     flush();
   },
   onNavigateProgram: (direction) => stageControls.navigateProgram(direction),
@@ -305,7 +335,10 @@ const liveDeck = createLiveDeck({
 const sidebarRack = createSidebarRack({
   onApplyScene({ visible, scoreboardMode, name }) {
     for (const moduleId of MODULE_ORDER) {
-      if (visible[moduleId] !== undefined) edit(moduleId, { visible: Boolean(visible[moduleId]) });
+      if (visible[moduleId] !== undefined) {
+        if (!visible[moduleId]) layerTimers.cancel(moduleId);
+        edit(moduleId, { visible: Boolean(visible[moduleId]) });
+      }
     }
     if (visible.scoreboard && scoreboardMode) {
       edit('scoreboard', { viewMode: scoreboardMode });
@@ -314,6 +347,19 @@ const sidebarRack = createSidebarRack({
     toast(`已切换场景：${name}`);
   },
   onSelectProgram: (id) => stageControls.selectProgram(id),
+  onNotify: toast,
+});
+const TIMED_MODULES = MODULE_ORDER.filter((id) => id !== 'logo' && id !== 'eventMark');
+const layerTimers = createLayerTimers({
+  moduleIds: TIMED_MODULES,
+  allModuleIds: MODULE_ORDER,
+  getModuleName: (moduleId) => MODULES[moduleId]?.name || moduleId,
+  isReady: () => ready && socket?.readyState === WebSocket.OPEN,
+  isVisible: (moduleId) => Boolean(settings?.modules?.[moduleId]?.visible),
+  onSetVisible(moduleId, visible) {
+    edit(moduleId, { visible });
+    flush();
+  },
   onNotify: toast,
 });
 bindDeckVisibility($('deckToggle'), $('liveDeck'));
@@ -674,16 +720,21 @@ function renderControls() {
     updatePositionControls(moduleId);
     const toggle = document.querySelector(`[data-module-visibility="${moduleId}"]`);
     const showing = moduleIsShowing(moduleId);
-    toggle.textContent = module.visible ? '隐藏' : '显示';
-    toggle.setAttribute('aria-label', `${module.visible ? '隐藏' : '显示'}${MODULES[moduleId].name}`);
+    const toggleLabel = `${module.visible ? '隐藏' : '显示'}${MODULES[moduleId].name}`;
+    toggle.setAttribute('aria-label', toggleLabel);
+    toggle.title = toggleLabel;
     toggle.setAttribute('aria-pressed', String(module.visible));
     document.querySelector(`[data-module-button="${moduleId}"]`)?.classList.toggle('is-off', !showing);
     toggle.closest('.module-card')?.classList.toggle('is-live', showing);
-    const state = document.querySelector(`[data-module-state="${moduleId}"]`);
-    if (state) state.textContent = showing ? '画面中' : '未显示';
   }
+  layerTimers.sync(settings.modules, ready);
   const liveCount = MODULE_ORDER.filter(moduleIsShowing).length;
-  $('liveCount').textContent = `画面中 ${liveCount} / ${MODULE_ORDER.length}`;
+  rollValue($('liveCount'), `画面中 ${liveCount} / ${MODULE_ORDER.length}`);
+  updateSegmentMeter($('sidebarSegMeter'), MODULE_ORDER.map((id, idx) => ({
+    live: moduleIsShowing(id),
+    selected: id === activeModule,
+    title: `${String(idx + 1).padStart(2, '0')} ${MODULES[id].name} · ${moduleIsShowing(id) ? '画面中' : '未显示'}`,
+  })));
   const active = settings.modules[activeModule];
   const moduleName = MODULES[activeModule].name;
   const showing = moduleIsShowing(activeModule);
@@ -694,6 +745,7 @@ function renderControls() {
     active.visible ? '暂无上屏内容' : '按出场动画显示';
   $('visibilityAction').textContent = active.visible ? '隐藏' : '显示';
   document.querySelector('.visibility-row').classList.toggle('is-live', showing);
+  resetDots.refresh();
 }
 
 function updateSummary() {
@@ -838,6 +890,7 @@ function applyServerState(message) {
   hasServerState = true;
   settings = structuredClone(message.settings);
   for (const moduleId of message.cleared ?? []) {
+    layerTimers.cancel(moduleId);
     localIntent.delete(`${moduleId}.visible`);
     const queued = pendingPatches.get(moduleId);
     if (queued) delete queued.visible;
@@ -1105,7 +1158,7 @@ function fitCanvas() {
   $('previewCanvas').style.transform = 'scale(' + previewZoom + ')';
   $('previewCanvas').style.left = (stage.clientWidth - settings.canvas.width * previewZoom) / 2 + 'px';
   $('previewCanvas').style.top = (stage.clientHeight - settings.canvas.height * previewZoom) / 2 + 'px';
-  $('previewScale').textContent = Math.round(previewZoom * 100) + '%';
+  rollValue($('previewScale'), Math.round(previewZoom * 100) + '%');
 }
 
 function sizePreviewToViewport() {
@@ -1556,7 +1609,9 @@ function bindGlobalControls() {
   for (const toggle of document.querySelectorAll('[data-module-visibility]')) {
     toggle.addEventListener('click', () => {
       const moduleId = toggle.dataset.moduleVisibility;
-      edit(moduleId, { visible: !settings.modules[moduleId].visible });
+      const next = !settings.modules[moduleId].visible;
+      if (!next) layerTimers.cancel(moduleId);
+      edit(moduleId, { visible: next });
     });
   }
   const tabs = [...document.querySelectorAll('[data-module-button]')];
@@ -1578,7 +1633,11 @@ function bindGlobalControls() {
       target.focus();
     });
   }
-  $('moduleVisible').addEventListener('click', () => edit(activeModule, { visible: !settings.modules[activeModule].visible }));
+  $('moduleVisible').addEventListener('click', () => {
+    const next = !settings.modules[activeModule].visible;
+    if (!next) layerTimers.cancel(activeModule);
+    edit(activeModule, { visible: next });
+  });
   const focusToggle = $('focusToggle');
   focusToggle.addEventListener('click', () => {
     const collapsed = $('monitorColumn').classList.toggle('is-focus-collapsed');
@@ -1630,6 +1689,7 @@ function bindGlobalControls() {
     const url = `${location.origin}/overlay.html`;
     try {
       await navigator.clipboard.writeText(url);
+      flashCopyDone($('copyOutputUrl'), '已复制地址');
       toast(`已复制 OBS 输出地址：${url}`);
     } catch {
       toast(`OBS 浏览器来源地址：${url}`);
@@ -1639,6 +1699,7 @@ function bindGlobalControls() {
     const url = `${location.origin}/dock.html`;
     try {
       await navigator.clipboard.writeText(url);
+      flashCopyDone($('copyDockUrl'), '已复制面板');
       toast(`已复制 OBS 停靠面板地址：${url}`);
     } catch {
       toast(`OBS 停靠面板地址：${url}`);
@@ -1677,9 +1738,97 @@ function bindGlobalControls() {
   document.fonts.ready.then(() => { render(); sizePreviewToViewport(); });
 }
 
+function initDawnEnhancements() {
+  attachVernierSliders(document);
+  attachNumberScrubs(document);
+  attachSlidingSegmented(document.querySelector('.background-switch'));
+  attachSlidingSegmented($('scoreboardTabs'));
+  for (const moduleId of MODULE_ORDER) {
+    const mod = MODULES[moduleId];
+    const def = FALLBACK_SETTINGS.modules[moduleId];
+    if (!mod || !def) continue;
+    for (const field of mod.fields) {
+      if (field.kind === 'percent') {
+        const el = $(field.id);
+        const labelEl = el?.closest('.field')?.querySelector('.field-label');
+        resetDots.register({
+          labelEl,
+          controlEl: el,
+          kind: 'number',
+          defaultValue: Math.round((def[field.key] ?? 1) * 100),
+          getValue: () => Math.round((settings.modules[moduleId]?.[field.key] ?? def[field.key] ?? 1) * 100),
+        });
+      } else if (field.kind === 'opacity' || field.kind === 'weight' || field.kind === 'raw') {
+        const el = $(field.id);
+        const labelEl = el?.closest('.field')?.querySelector('.field-label');
+        resetDots.register({
+          labelEl,
+          controlEl: el,
+          kind: 'number',
+          defaultValue: def[field.key],
+          getValue: () => settings.modules[moduleId]?.[field.key] ?? def[field.key],
+        });
+      } else if (field.kind === 'color' && def[field.key]) {
+        const el = $(field.hexId);
+        const labelEl = el?.closest('.field')?.querySelector('.field-label');
+        resetDots.register({
+          labelEl,
+          controlEl: el,
+          kind: 'color',
+          defaultValue: def[field.key],
+          getValue: () => settings.modules[moduleId]?.[field.key] ?? def[field.key],
+          onReset: (val) => { edit(moduleId, { [field.key]: val }); flush(); },
+        });
+      }
+    }
+    const pos = mod.position;
+    if (pos) {
+      resetDots.register({
+        labelEl: $(pos.x)?.closest('.field')?.querySelector('.field-label'),
+        controlEl: $(pos.x),
+        kind: 'number',
+        defaultValue: def.x,
+        getValue: () => settings.modules[moduleId]?.x ?? def.x,
+      });
+      resetDots.register({
+        labelEl: $(pos.y)?.closest('.field')?.querySelector('.field-label'),
+        controlEl: $(pos.y),
+        kind: 'number',
+        defaultValue: def.y,
+        getValue: () => settings.modules[moduleId]?.y ?? def.y,
+      });
+    }
+    const anim = mod.animation;
+    if (anim && def.animation) {
+      resetDots.register({
+        labelEl: $(anim.enter)?.closest('.field')?.querySelector('.field-label'),
+        controlEl: $(anim.enter),
+        kind: 'text',
+        defaultValue: def.animation.enter,
+        getValue: () => settings.modules[moduleId]?.animation?.enter ?? def.animation.enter,
+      });
+      resetDots.register({
+        labelEl: $(anim.exit)?.closest('.field')?.querySelector('.field-label'),
+        controlEl: $(anim.exit),
+        kind: 'text',
+        defaultValue: def.animation.exit,
+        getValue: () => settings.modules[moduleId]?.animation?.exit ?? def.animation.exit,
+      });
+      resetDots.register({
+        labelEl: $(anim.duration)?.closest('.field')?.querySelector('.field-label'),
+        controlEl: $(anim.duration),
+        kind: 'number',
+        defaultValue: def.animation.duration,
+        getValue: () => settings.modules[moduleId]?.animation?.duration ?? def.animation.duration,
+      });
+    }
+  }
+}
+
 populateAnimationSelects();
 bindPicker();
 bindFields();
+initDawnEnhancements();
 bindDrag();
 bindGlobalControls();
 const hydrated = loadSnapshot();
