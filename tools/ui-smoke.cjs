@@ -11,6 +11,11 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   // 直接打开/刷新不做进场等待：首次打开本来就从空白开始，内容随加载出现即可。
   // 只有从另一个页面切过来（带 sessionStorage 里的方向）才隐藏内容等首帧数据。
   check('first load shows content immediately without the arrival hold', await control.evaluate(`!document.documentElement.dataset.pageEnter && !document.documentElement.dataset.pageEnterActive && getComputedStyle(document.querySelector('.app-shell')).opacity === '1'`));
+  check('header restores left-aligned emblem + page-nav pill layout without command trigger', await control.evaluate(`(() => {
+    const brand = document.querySelector('.brand-mark')?.getBoundingClientRect();
+    const nav = document.querySelector('.app-header .page-nav')?.getBoundingClientRect();
+    return !document.querySelector('.brand-name') && !document.getElementById('cmdTrigger') && Boolean(brand && nav) && nav.left > brand.right && nav.left < 160;
+  })()`));
   check('nine module tabs', await control.evaluate(`document.querySelectorAll('[data-module-button]').length === 9`));
   for (const id of modules) {
     await control.click(`[data-module-button="${id}"]`);
@@ -80,15 +85,23 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   check('activity mark title never exceeds the base size', fittedTitle > 0 && fittedTitle <= 46);
 
   const lyrics = await page('lyrics.html');
-  check('lyrics desk loads the fixture library', await lyrics.evaluate(`document.getElementById('current-song').textContent === '青春的回响' && document.querySelectorAll('#timeline-list > li').length === 8`));
-  // 手动源不再有列表：来源在顶栏切换，切句用底部导播条
+  check('lyrics desk loads three-column workspace with timeline, manual list, and queue', await lyrics.evaluate(`document.getElementById('current-song').textContent === '青春的回响' && document.querySelectorAll('#timeline-list > li').length === 8 && document.querySelectorAll('#manual-list > li').length === 8 && document.querySelectorAll('#queue-list > li').length > 0`));
+  // B 列手动切句按钮 + 底部导播条切句双链路校验
   const before = (await state()).settings.modules.lyrics.manual.current;
   await lyrics.fill('#output-source', 'manual', 'change');
   await lyrics.wait(`document.querySelector('#live-deck .deck-btn.is-primary')?.textContent.includes('下一句')`, 'deck switches to manual stepping');
-  await lyrics.click('#live-deck .deck-btn.is-primary');
-  await saved((value) => value.settings.modules.lyrics.manual.current !== before, 'manual next line');
+  await lyrics.click('#next');
+  await saved((value) => value.settings.modules.lyrics.manual.current !== before, 'manual column next button');
   await overlay.wait(`document.querySelector('.lyrics-main')?.textContent.includes('在烟洲遇见每一束光')`, 'manual lyric output');
-  check('manual source steps from the live deck', true);
+  check('restored manual cueing column steps lyrics and reaches output', true);
+  // A 列节拍救场速率胶囊与 C 列全部曲库切换校验
+  await lyrics.click('[data-quick-rate="1.04"]');
+  await saved((value) => Math.abs(value.settings.modules.lyrics.transport.rate - 1.04) < 0.005, 'quick rate 1.04x saved');
+  await lyrics.click('[data-quick-rate="1"]');
+  await saved((value) => Math.abs(value.settings.modules.lyrics.transport.rate - 1) < 0.005, 'quick rate restored to 1.00x');
+  await lyrics.click('#queue-tab-songs');
+  check('tempo rescue rate pills and song catalog queue tab work', await lyrics.evaluate(`document.querySelector('#queue-tab-songs').classList.contains('active') && document.querySelectorAll('#queue-list .queue-item').length >= 1`));
+  await lyrics.click('#queue-tab-program');
 
   await lyrics.click('#open-import');
   await lyrics.fill('#lrc-input', '[00:00.00]新的舞台\n[00:06.00]新的回响');
@@ -101,6 +114,9 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   await lyrics.click('[data-push="timeline"]');
   await overlay.wait(`document.querySelector('.lyrics-main')?.textContent.includes('新的舞台')`, 'imported lyric output');
   check('imported lyrics can be pushed', true);
+  // DawnUI 黑曜石 Hero 提词舞台检查（且已移除快捷指令按钮）
+  await lyrics.wait(`document.getElementById('hero-live-line')?.textContent?.includes('新的舞台')`, 'lyric hero live line synced');
+  check('lyrics obsidian stage hero syncs live line and removes command trigger', await lyrics.evaluate(`!document.getElementById('cmdTrigger') && Boolean(document.querySelector('.queue-tabs.dawn-seg-ready .dawn-seg-pill'))`));
 
   await control.click('[data-module-button="logo"]');
   const position = (await state()).settings.modules.logo;
@@ -109,6 +125,23 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   await control.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
   await saved((value) => value.settings.modules.logo.x === position.x + 1, 'preview keyboard nudge');
   check('preview arrow key moves the selected module by one pixel', true);
+  // DawnUI Reset Dot：位置偏离默认值时自动显现，点击后平滑回弹回默认 X (112)
+  await control.wait(`(() => { const dot = document.getElementById('logoX')?.closest('.field')?.querySelector('.dawn-reset-dot'); return dot && !dot.hidden; })()`, 'reset dot appears on modified logo X');
+  await control.click(`[data-module-panel="logo"] .field:has(#logoX) .dawn-reset-dot`);
+  await saved((value) => value.settings.modules.logo.x === 112, 'reset dot rewinds logo X to default');
+  check('DawnUI reset dot rewinds modified field back to default', true);
+  // DawnUI 日夜变形开关与滚轮数字检查
+  await control.theme('light');
+  check('DawnUI day/night switch reflects light mode and liveCount uses rolling digits', await control.evaluate(`!document.querySelector('.dawn-theme-ctl .dn')?.classList.contains('night') && document.getElementById('liveCount')?.classList.contains('d9-roll')`));
+  await control.theme('dark');
+  check('DawnUI day/night switch transitions cleanly into night mode', await control.evaluate(`document.querySelector('.dawn-theme-ctl .dn')?.classList.contains('night')`));
+  // DawnUI 9 段通道计量条与浮层提示条位置（位于导播条上方不遮挡按钮）检查
+  check('control sidebar renders 9-segment live channel meter and toast clears live deck', await control.evaluate(`(() => {
+    const segs = document.querySelectorAll('#sidebarSegMeter > i').length === 9 && document.querySelectorAll('#sidebarSegMeter > i.is-selected').length === 1;
+    const toastBottom = parseFloat(getComputedStyle(document.getElementById('toast')).bottom);
+    const deckHeight = document.getElementById('liveDeck').getBoundingClientRect().height;
+    return segs && toastBottom > deckHeight;
+  })()`));
   const visible = (await state()).settings.modules.logo.visible;
   await control.click('#moduleVisible');
   await saved((value) => value.settings.modules.logo.visible !== visible, 'module hidden');
@@ -195,26 +228,101 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   await control.click('#rackTabRundown');
   check('sidebar rack rundown lists programs', await control.evaluate(`!document.getElementById('rackPaneRundown').hidden && document.querySelectorAll('#rackRundownList .rundown-item').length > 0`));
 
-  // 底部导播条点击激活热键防误触与双页切换过渡检查
+  // 底部导播条显隐热键开关（无倒计时、仅控制 1–9 显隐、点击激活/再点或 Esc 退出）与全站 01–09 顺序校验
+  const expectedOrder = 'logo,eventMark,hosts,program,lyrics,speech,countdown,ticker,scoreboard';
+  check('sidebar and live deck share sequential 01–09 layer order', await control.evaluate(`(() => {
+    const sideIds = [...document.querySelectorAll('[data-module-button]')].map(b => b.dataset.moduleButton).join(',');
+    const sideCh = [...document.querySelectorAll('.module-ch')].map(el => el.textContent.trim()).join(',');
+    const deckIds = [...document.querySelectorAll('#liveDeck .deck-tally')].map(b => b.dataset.deckModule).join(',');
+    const deckKeys = [...document.querySelectorAll('#liveDeck .deck-tally .deck-key')].map(k => k.textContent.trim()).join(',');
+    return sideIds === ${JSON.stringify(expectedOrder)} && sideCh === '01,02,03,04,05,06,07,08,09' && deckIds === ${JSON.stringify(expectedOrder)} && deckKeys === '1,2,3,4,5,6,7,8,9';
+  })()`));
   check('live deck has nine tally buttons', await control.evaluate(`document.querySelectorAll('#liveDeck .deck-tally').length === 9`));
+  // 底部导播条「关 | 歌词 | 主持」三态互斥字幕胶囊校验（确保歌词与主持语音字幕不同时出现）
+  await control.click('#liveDeck [data-cap-mode="lyrics"]');
+  await saved((value) => value.settings.modules.lyrics.visible === true && value.settings.modules.speech.visible === false, 'deck exclusive caption -> lyrics only');
+  await control.click('#liveDeck [data-cap-mode="speech"]');
+  await saved((value) => value.settings.modules.lyrics.visible === false && value.settings.modules.speech.visible === true, 'deck exclusive caption -> speech only');
+  await control.click('#liveDeck [data-cap-mode="off"]');
+  await saved((value) => value.settings.modules.lyrics.visible === false && value.settings.modules.speech.visible === false, 'deck exclusive caption -> both off');
+  await control.click('#liveDeck [data-cap-mode="lyrics"]');
+  await saved((value) => value.settings.modules.lyrics.visible === true && value.settings.modules.speech.visible === false, 'deck exclusive caption restored to lyrics');
+  check('live deck exclusive caption switch toggles lyrics/speech/off without overlap', await control.evaluate(`document.querySelector('#liveDeck .deck-caption-switch')?.dataset.capState === 'lyrics' && Boolean(document.querySelector('.background-switch.dawn-seg-ready .dawn-seg-pill'))`));
+  check('live deck hotkey pad has no timer or non-visibility keycaps', await control.evaluate(`!document.querySelector('#liveDeck .deck-hotkey-bar, #liveDeck .deck-hotkey-badge, #liveDeck .deck-hotkey-charge') && document.querySelectorAll('#liveDeck .deck-key').length === 9`));
   const cdBefore = (await state()).settings.modules.countdown.visible;
   await control.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '7', code: 'Digit7', text: '7' });
   await control.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '7', code: 'Digit7' });
   await new Promise((r) => setTimeout(r, 200));
   check('unarmed deck hotkey 7 is ignored', (await state()).settings.modules.countdown.visible === cdBefore);
   await control.send('Page.bringToFront');
-  await control.evaluate(`document.querySelector('.deck-hotkey-pad').focus()`);
+  await control.click('.deck-hotkey-pad');
   await control.wait(`document.querySelector('.live-deck').classList.contains('is-hotkeys-active')`, 'deck hotkeys armed');
+  const emBefore = (await state()).settings.modules.eventMark.visible;
+  await control.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '2', code: 'Digit2', text: '2' });
+  await control.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '2', code: 'Digit2' });
+  await saved((value) => value.settings.modules.eventMark.visible === !emBefore, 'armed deck hotkey 2 toggles eventMark');
+  await control.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '2', code: 'Digit2', text: '2' });
+  await control.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '2', code: 'Digit2' });
+  await saved((value) => value.settings.modules.eventMark.visible === emBefore, 'eventMark restored via hotkey 2');
+  check('renumbered hotkey 2 controls 02 eventMark cleanly', true);
   await control.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '7', code: 'Digit7', text: '7' });
   await control.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '7', code: 'Digit7' });
   await saved((value) => value.settings.modules.countdown.visible === !cdBefore, 'armed deck hotkey toggles countdown');
+  const hostBefore = (await state()).settings.modules.hosts.activeSlot;
+  await control.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'h', code: 'KeyH', text: 'h' });
+  await control.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'h', code: 'KeyH' });
+  await new Promise((r) => setTimeout(r, 150));
+  check('non-visibility key H is ignored while deck hotkeys are active', (await state()).settings.modules.hosts.activeSlot === hostBefore);
   await control.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '7', code: 'Digit7', text: '7' });
   await control.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '7', code: 'Digit7' });
   await saved((value) => value.settings.modules.countdown.visible === cdBefore, 'countdown restored via hotkey');
   await control.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
   await control.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
   await control.wait(`!document.querySelector('.live-deck').classList.contains('is-hotkeys-active')`, 'escape disarms deck hotkeys');
-  check('deck click-to-activate hotkey lifecycle works', true);
+  check('deck click-to-toggle visibility hotkey lifecycle works', true);
+
+  // 左栏图层卡片「定时上屏」小按钮：仅 7 图层（排除 Logo 与活动角标）、单击默认 10s / 续期、长按向右拖选时长或常驻
+  check('sidebar excludes logo & eventMark timers and removes top duration button', await control.evaluate(`!document.getElementById('timedDurationBtn') && !document.querySelector('[data-module-timer="logo"]') && !document.querySelector('[data-module-timer="eventMark"]') && document.querySelectorAll('.module-timer').length === 7`));
+  await patch('ticker', { visible: false });
+  await control.wait(`!document.querySelector('[data-module-visibility="ticker"]').closest('.module-card').classList.contains('is-live')`, 'ticker initially hidden');
+  await control.click('[data-module-timer="ticker"]');
+  await saved((value) => value.settings.modules.ticker.visible === true, 'timed button shows ticker');
+  await control.wait(`document.querySelector('[data-module-timer="ticker"]').closest('.module-card').classList.contains('is-timed') && /^(9|10)s$/.test(document.querySelector('[data-module-timer="ticker"] .module-timer-label').textContent)`, 'ticker defaults to 10s');
+  // 长按并向右拖动至 30s 档位松手
+  await control.evaluate(`(() => {
+    const btn = document.querySelector('[data-module-timer="ticker"]');
+    const rect = btn.getBoundingClientRect();
+    btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 91, pointerType: 'mouse', button: 0, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }));
+  })()`);
+  await control.wait(`!document.querySelector('.timer-scrub-rail').hidden`, 'scrub rail opens on hold');
+  await control.evaluate(`(() => {
+    const stop = document.querySelector('[data-scrub-stop="30"]');
+    const r = stop.getBoundingClientRect();
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 91, pointerType: 'mouse', clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 91, pointerType: 'mouse', clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+  })()`);
+  await control.wait(`document.querySelector('[data-module-timer="ticker"]').closest('.module-card').classList.contains('is-timed') && /^(29|30)s$/.test(document.querySelector('[data-module-timer="ticker"] .module-timer-label').textContent)`, 'drag scrub selects 30s');
+  check('press-and-drag magnetic scrub rail selects 30s duration', true);
+  // 定时中单击续期（保持 30s）
+  await control.click('[data-module-timer="ticker"]');
+  check('clicking timed button renews active 30s duration', await control.evaluate(`/^(29|30)s$/.test(document.querySelector('[data-module-timer="ticker"] .module-timer-label').textContent)`));
+  // 长按拖动到「常驻」松手
+  await control.evaluate(`(() => {
+    const btn = document.querySelector('[data-module-timer="ticker"]');
+    const rect = btn.getBoundingClientRect();
+    btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 92, pointerType: 'mouse', button: 0, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }));
+  })()`);
+  await control.wait(`!document.querySelector('.timer-scrub-rail').hidden`, 'scrub rail reopens for pin');
+  await control.evaluate(`(() => {
+    const stop = document.querySelector('[data-scrub-stop="pin"]');
+    const r = stop.getBoundingClientRect();
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 92, pointerType: 'mouse', clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 92, pointerType: 'mouse', clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+  })()`);
+  await control.wait(`!document.querySelector('[data-module-timer="ticker"]').closest('.module-card').classList.contains('is-timed')`, 'drag to pin clears countdown');
+  check('dragging scrub rail to pin keeps layer on-air without countdown', (await state()).settings.modules.ticker.visible === true);
+  await control.click('[data-module-visibility="ticker"]');
+  await saved((value) => value.settings.modules.ticker.visible === false, 'ticker hidden after pinned test');
 
   // 右上角开关收起 / 展开底部导播条
   await control.click('#deckToggle');
@@ -267,30 +375,47 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   })()`));
 
   const beforeClear = (await state()).settings.modules;
+  check('emergency clear button uses DawnUI guarded switch cover', await control.evaluate(`Boolean(document.querySelector('#liveDeck .deck-btn.is-danger.dawn-guard-btn .dawn-guard-lid'))`));
   await control.click('#liveDeck .deck-btn.is-danger');
-  check('emergency clear arms first instead of firing on a single click', (await state()).settings.modules.hosts.visible === beforeClear.hosts.visible);
+  check('emergency clear lifts guard cover first instead of firing on a single click', await control.evaluate(`document.querySelector('#liveDeck .deck-btn.is-danger').classList.contains('is-confirming')`) && (await state()).settings.modules.hosts.visible === beforeClear.hosts.visible);
   await control.click('#liveDeck .deck-btn.is-danger');
   await saved((value) => ['hosts', 'program', 'lyrics', 'speech', 'ticker', 'scoreboard'].every((id) => !value.settings.modules[id].visible), 'emergency clear');
   const cleared = (await state()).settings.modules;
-  check('emergency clear removes temporary modules and preserves corner marks', ['logo', 'eventMark', 'countdown'].every((id) => cleared[id].visible === beforeClear[id].visible));
+  check('emergency clear removes temporary modules, closes guard, and preserves corner marks', await control.evaluate(`!document.querySelector('#liveDeck .deck-btn.is-danger').classList.contains('is-confirming')`) && ['logo', 'eventMark', 'countdown'].every((id) => cleared[id].visible === beforeClear[id].visible));
 
   // OBS 停靠面板（/dock.html）双标签、3×3 大键、窄/宽停靠零溢出与截图校验
   check('control header has copy OBS dock URL button', await control.evaluate(`Boolean(document.getElementById('copyDockUrl'))`));
   const dock = await page('dock.html', { width: 340, height: 840 });
   await dock.wait(`document.getElementById('dockConnection')?.classList.contains('connected') && document.querySelectorAll('#dockLayerGrid .dock-layer-key').length === 9`, 'dock connected with nine layer keys');
+  check('OBS dock 3x3 layer grid uses sequential 01–09 order, 9-seg meter, and DawnUI guarded clear', await dock.evaluate(`(() => {
+    const ids = [...document.querySelectorAll('#dockLayerGrid .dock-layer-key')].map(b => b.dataset.dockLayer).join(',');
+    const chs = [...document.querySelectorAll('#dockLayerGrid .dock-key-ch')].map(el => el.textContent.trim()).join(',');
+    const segs = document.querySelectorAll('#dockSegMeter > i').length;
+    const hasGuard = Boolean(document.querySelector('#dockEmergencyClear.dawn-guard-btn .dawn-guard-lid'));
+    return ids === ${JSON.stringify(expectedOrder)} && chs === '01,02,03,04,05,06,07,08,09' && segs === 9 && hasGuard;
+  })()`));
   const tickerBeforeDock = (await state()).settings.modules.ticker.visible;
   await dock.click('#dockLayerGrid [data-dock-layer="ticker"]');
   await saved((value) => value.settings.modules.ticker.visible === !tickerBeforeDock, 'dock single-click toggles ticker');
+  // OBS 停靠面板「字幕关 | 仅歌词 | 仅主持」三态互斥字幕胶囊校验
+  await dock.click('#dockCaptionSwitch [data-dock-cap="speech"]');
+  await saved((value) => value.settings.modules.lyrics.visible === false && value.settings.modules.speech.visible === true, 'dock exclusive caption -> speech only');
+  await dock.click('#dockCaptionSwitch [data-dock-cap="lyrics"]');
+  await saved((value) => value.settings.modules.lyrics.visible === true && value.settings.modules.speech.visible === false, 'dock exclusive caption -> lyrics only');
+  await dock.click('#dockCaptionSwitch [data-dock-cap="off"]');
+  await saved((value) => value.settings.modules.lyrics.visible === false && value.settings.modules.speech.visible === false, 'dock exclusive caption -> off');
+  check('OBS dock exclusive caption switch toggles lyrics/speech/off cleanly', await dock.evaluate(`document.getElementById('dockCaptionSwitch')?.dataset.capState === 'off' && Boolean(document.querySelector('#dockLyricSrc.dawn-seg-ready .dawn-seg-pill'))`));
   await dock.click('#dockSubTabCountdown');
   await dock.wait(`!document.getElementById('dockSubPaneCountdown').hidden`, 'dock countdown subtab active');
   await dock.click('[data-cd-plus="5"]');
   await dock.wait(`document.getElementById('dockCdClock')?.textContent?.startsWith('04:') || document.getElementById('dockCdClock')?.textContent?.startsWith('05:')`, 'dock +5m countdown synced');
   await dock.click('#dockSubTabTicker');
-  await dock.evaluate(`(() => { localStorage.setItem('yzb-theme', 'dark'); document.documentElement.dataset.theme = 'dark'; document.documentElement.style.colorScheme = 'dark'; })()`);
+  await dock.evaluate(`(() => { localStorage.setItem('yzb-theme', 'dark'); document.documentElement.dataset.theme = 'dark'; document.documentElement.style.colorScheme = 'dark'; const m = document.querySelector('.dock-main'); if (m) m.scrollTop = 0; const t = document.getElementById('dockToast'); if (t) t.hidden = true; })()`);
   await dock.settle();
   await dock.screenshot(path.join(output, 'dock-dark-340.png'));
   await dock.click('#dockThemeBtn');
   await dock.wait(`document.documentElement.dataset.theme === 'light'`, 'dock theme button switches to light');
+  await dock.evaluate(`(() => { const m = document.querySelector('.dock-main'); if (m) m.scrollTop = 0; const t = document.getElementById('dockToast'); if (t) t.hidden = true; })()`);
   await dock.settle();
   await dock.screenshot(path.join(output, 'dock-light-340.png'));
   await dock.evaluate(`(() => { localStorage.setItem('yzb-theme', 'dark'); document.documentElement.dataset.theme = 'dark'; document.documentElement.style.colorScheme = 'dark'; })()`);

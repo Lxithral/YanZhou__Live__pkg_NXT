@@ -1,8 +1,9 @@
 import { parseCountdownTarget } from '../render/countdown-renderer.js';
 import { hasVisibleHosts } from '../stage/stage-controls.js';
 import { onClockSync, serverNow } from './server-clock.js';
+import { rollValue } from './dawn-ui.js';
 
-const MODULE_IDS = ['logo', 'hosts', 'program', 'lyrics', 'speech', 'eventMark', 'countdown', 'ticker', 'scoreboard'];
+const MODULE_IDS = ['logo', 'eventMark', 'hosts', 'program', 'lyrics', 'speech', 'countdown', 'ticker', 'scoreboard'];
 const SCENE_STORAGE_KEY = 'yanzhou:custom-scenes-v2';
 const TAB_STORAGE_KEY = 'yanzhou:rack-tab-v1';
 const NOTES_STORAGE_KEY = 'yanzhou:director-notes-v1';
@@ -465,13 +466,20 @@ export function createSidebarRack({
     rundownList.replaceChildren(frag);
   }
 
-  function setTelemetry(el, text, tone = 'muted', title = '', animate = true) {
+  function setTelemetry(el, text, tone = 'muted', title = '', animate = true, { roll = false } = {}) {
     if (!el) return;
     const span = el.querySelector('span');
-    const prevText = span?.textContent ?? '';
+    const prevText = span?.dataset.dawnRollVal ?? span?.textContent ?? '';
     const prevTone = el.dataset.tone ?? '';
     const changed = prevText !== text || prevTone !== tone;
-    if (span && prevText !== text) span.textContent = text;
+    if (span && prevText !== text) {
+      if (roll) rollValue(span, text);
+      else {
+        delete span.dataset.dawnRollVal;
+        span.classList.remove('d9-roll');
+        span.textContent = text;
+      }
+    }
     if (prevTone !== tone) el.dataset.tone = tone;
     if (title !== undefined && el.title !== title) el.title = title;
     if (animate && changed && prevText) {
@@ -515,6 +523,7 @@ export function createSidebarRack({
           cd?.visible ? 'live' : 'warn',
           `${cd?.label || '倒计时'} · 目标 ${cd?.target || ''}`,
           false,
+          { roll: true },
         );
       }
     }

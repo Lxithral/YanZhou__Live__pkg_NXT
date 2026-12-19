@@ -5,16 +5,22 @@ import { createLyricsRenderer } from './render/lyrics-renderer.js';
 import { initThemedSelects } from './core/themed-select.js';
 import { createLiveDeck } from './core/live-deck.js';
 import { bindDeckVisibility } from './core/deck-visibility.js';
+import { attachSlidingSegmented } from './core/dawn-ui.js';
 
 const $ = (id) => document.getElementById(id);
 initThemedSelects();
 const clock = createLyricsClock();
 const preview = createLyricsRenderer($('mini-canvas'));
 const liveControls = [...document.querySelectorAll('[data-live]')];
+const nudgeButtons = [...document.querySelectorAll('[data-nudge]')];
+const quickRateButtons = [...document.querySelectorAll('[data-quick-rate]')];
+const queueTabButtons = [...document.querySelectorAll('[data-queue-tab]')];
 const pending = new Map();
 const instance = crypto.randomUUID();
 const dialog = $('import-dialog');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const QUEUE_TAB_KEY = 'yzb:lyrics-queue-tab-v1';
+
 let socket;
 let ready = false;
 let reconnectDelay = 500;
@@ -34,12 +40,23 @@ let suggestedTitle = '';
 let suggestedArtist = '';
 let songCatalog = [];
 let selectedSong = null;
+let nextCueSong = null;
 let clearRequest;
 let renderFrame;
 let timelineRow = -2;
+let manualRow;
 let timelineFollowTimer;
 let seekPreview = null;
 let seekRequest;
+let queueTab = (() => {
+  try {
+    const saved = localStorage.getItem(QUEUE_TAB_KEY);
+    return saved === 'songs' ? 'songs' : 'program';
+  } catch {
+    return 'program';
+  }
+})();
+let queueFilter = '';
 
 for (const rate of RATES) $('rate').add(new Option(`${rate.toFixed(2)}×`, rate));
 
@@ -48,12 +65,23 @@ function message(text = '') {
 }
 
 function updateControls() {
+  const hasDoc = Boolean(clock.doc.length);
+  const hasManual = Boolean(clock.lines.length);
   for (const control of liveControls) control.disabled = !ready;
-  for (const id of ['play', 'back', 'forward', 'rate', 'playback-progress']) $(id).disabled = !ready || !clock.doc.length;
+  for (const id of ['play', 'restart', 'rate', 'playback-progress']) {
+    if ($(id)) $(id).disabled = !ready || !hasDoc;
+  }
+  for (const btn of nudgeButtons) btn.disabled = !ready || !hasDoc;
+  for (const btn of quickRateButtons) btn.disabled = !ready || !hasDoc;
+  for (const id of ['previous', 'next', 'auto', 'manual-play']) {
+    if ($(id)) $(id).disabled = !ready || !hasManual;
+  }
+  if ($('clear')) $('clear').disabled = !ready || (!hasManual && !clock.state?.manual?.current);
   $('load').disabled = !ready || !importDoc.length || !importFits || Boolean(importEndError) || !$('song-title').value.trim() || Boolean(importRequest);
   $('song-select').disabled = !ready || !songCatalog.length;
   $('song-load').disabled = !ready || !$('song-select').value;
-  for (const button of document.querySelectorAll('.lyric-list button')) button.disabled = !ready;
+  if ($('load-next')) $('load-next').disabled = !ready || !nextCueSong;
+  for (const button of document.querySelectorAll('.lyric-list button, .queue-item-btn')) button.disabled = !ready;
 }
 
 function send(type, payload, onAccepted) {
@@ -71,11 +99,24 @@ const sendRaw = (packet) => {
   if (!ready || socket?.readyState !== WebSocket.OPEN) return;
   socket.send(JSON.stringify(packet));
 };
+
+function applyExclusiveCaption(mode) {
+  const showLyrics = mode === 'lyrics';
+  const showSpeech = mode === 'speech';
+  const order = showSpeech ? [['lyrics', false], ['speech', true]]
+    : showLyrics ? [['speech', false], ['lyrics', true]]
+    : [['lyrics', false], ['speech', false]];
+  for (const [modId, visible] of order) {
+    sendRaw({ type: 'patch', id: `${instance}-${++requestNumber}`, patch: { modules: { [modId]: { visible } } } });
+  }
+}
+
 const liveDeck = createLiveDeck({
   mount: $('live-deck'),
   onToggleModule: (moduleId, visible) => sendRaw({
     type: 'patch', id: `${instance}-${++requestNumber}`, patch: { modules: { [moduleId]: { visible } } },
   }),
+  onExclusiveCaption: (mode) => applyExclusiveCaption(mode),
   onNavigateProgram: (direction) => send('program:manage', { action: 'navigate', direction }),
   onTearTicket: (cycle, torn) => sendRaw({
     type: 'program:ticket-set', id: `${instance}-${++requestNumber}`, cycle, torn,
@@ -95,9 +136,11 @@ bindDeckVisibility($('deckToggle'), $('live-deck'));
 
 function renderList(id, lines, display, select) {
   const list = $(id);
+  if (!list) return;
   list.replaceChildren(...lines.map((line, index) => {
     const item = document.createElement('li');
     const row = document.createElement(select ? 'button' : 'div');
+    if (select) row.type = 'button';
     row.className = 'lyric-row';
     const count = document.createElement('time');
     count.textContent = typeof line === 'string' ? String(index + 1) : timecode(line.start);
@@ -125,6 +168,7 @@ function renderList(id, lines, display, select) {
 
 function markRow(id, oldIndex, newIndex, follow = false) {
   const list = $(id);
+  if (!list) return;
   const children = list.children;
   if (Number.isInteger(oldIndex) && oldIndex >= 0) {
     for (let index = oldIndex - 2; index <= oldIndex + 2; index += 1) {
@@ -133,7 +177,7 @@ function markRow(id, oldIndex, newIndex, follow = false) {
       row?.removeAttribute('data-distance');
     }
   }
-  const active = children[newIndex]?.querySelector('.lyric-row');
+  const active = Number.isInteger(newIndex) && newIndex >= 0 ? children[newIndex]?.querySelector('.lyric-row') : null;
   list.classList.toggle('has-active', Boolean(active));
   if (!active) return;
   active.setAttribute('aria-current', 'true');
@@ -147,6 +191,7 @@ function markRow(id, oldIndex, newIndex, follow = false) {
 }
 
 function centerRow(list, index) {
+  if (!list || !Number.isInteger(index) || index < 0) return;
   const target = list.children[index];
   if (!target) return;
   const top = target.offsetTop - (list.clientHeight - target.offsetHeight) / 2;
@@ -180,6 +225,42 @@ function drawTimeline(position, state) {
     timelineRow = index;
     if (!timelineFollowTimer) centerRow(timelineList, index);
   }
+  const manualIndex = state.manual.index;
+  if (manualRow !== manualIndex) {
+    markRow('manual-list', manualRow, manualIndex, true);
+    manualRow = manualIndex;
+  }
+  const metaEl = $('current-line-meta');
+  if (metaEl) {
+    const total = clock.doc.length;
+    const active = state.armed && state.source === 'manual'
+      ? (Number.isInteger(manualIndex) && manualIndex >= 0 ? `手动第 ${manualIndex + 1} / ${clock.lines.length} 句` : `手动待命 · 共 ${clock.lines.length} 句`)
+      : (total ? `时间轴第 ${Math.max(0, index + 1)} / ${total} 句` : '');
+    if (metaEl.textContent !== active) metaEl.textContent = active;
+  }
+  const heroLine = $('hero-live-line');
+  if (heroLine) {
+    const text = state.armed && state.source === 'manual'
+      ? (state.manual.current || '手动待命 · 等待推送下一句')
+      : (clock.doc[index]?.text || '等待载入歌词…');
+    if (heroLine.textContent !== text) {
+      const hadText = Boolean(heroLine.dataset.dawnInit);
+      heroLine.dataset.dawnInit = '1';
+      heroLine.textContent = text;
+      if (hadText && !reducedMotion.matches) {
+        heroLine.classList.remove('is-swapping');
+        void heroLine.offsetWidth;
+        heroLine.classList.add('is-swapping');
+        clearTimeout(heroLine._swapTimer);
+        heroLine._swapTimer = setTimeout(() => heroLine.classList.remove('is-swapping'), 210);
+      }
+    }
+  }
+  const heroBox = $('lyricHero');
+  if (heroBox) {
+    const isPlaying = Boolean(state.transport.playing && position < state.transport.end);
+    heroBox.classList.toggle('is-playing', isPlaying);
+  }
 }
 
 function drawClock() {
@@ -203,7 +284,15 @@ function drawClock() {
   drawTimeline(position, state);
   const playLabel = playing ? '暂停' : '播放';
   if ($('play').textContent !== playLabel) $('play').textContent = playLabel;
-  if (playing) renderFrame = requestAnimationFrame(drawClock);
+  const remaining = ready ? clock.remaining() : null;
+  if ($('countdown')) {
+    $('countdown').hidden = remaining === null;
+    if (remaining !== null) {
+      $('countdown').firstElementChild.textContent = Math.ceil(remaining / 1000);
+      $('countdown').style.setProperty('--remaining', `${remaining / (state.manual.autoSeconds * 10)}%`);
+    }
+  }
+  if (playing || remaining > 0) renderFrame = requestAnimationFrame(drawClock);
 }
 
 function cancelSeekPreview() {
@@ -218,10 +307,20 @@ function updateOutput() {
   const outputSource = $('output-source');
   outputSource.value = selected;
   outputSource.options[0].textContent = selected ? '停止推送' : '待推送';
-  // 时间轴列有 ON AIR 标记；手动源没有列表，只剩顶栏的红色来源提示。
-  const timelineAir = $('timeline-air');
-  if (timelineAir) timelineAir.hidden = selected !== 'timeline' || !lyricsVisible || !ready;
+  for (const source of ['timeline', 'manual']) {
+    const badge = $(`${source}-air`);
+    if (badge) badge.hidden = selected !== source || !lyricsVisible || !ready;
+  }
   $('output-source-group').classList.toggle('is-live', Boolean(selected) && lyricsVisible && ready);
+}
+
+function syncQuickRatePills(rate) {
+  const numeric = Number(rate) || 1;
+  for (const btn of quickRateButtons) {
+    const match = Math.abs(Number(btn.dataset.quickRate) - numeric) < 0.005;
+    btn.classList.toggle('active', match);
+    btn.setAttribute('aria-pressed', String(match));
+  }
 }
 
 function renderState(state) {
@@ -233,7 +332,16 @@ function renderState(state) {
     renderList('timeline-list', clock.doc, (line) => line.text + (line.credit ? ' · 署名' : ''), (line) => transport('seek', line.start));
     timelineRow = -2;
   }
+  if (Object.hasOwn(state.manual, 'lines')) {
+    renderList('manual-list', clock.lines, (line) => line, (_line, index) => manual('select', index));
+    manualRow = undefined;
+  }
+  if ($('manual-current')) $('manual-current').textContent = state.manual.current || '—';
+  if ($('manual-next')) $('manual-next').textContent = state.manual.next || '—';
   $('rate').value = state.transport.rate;
+  syncQuickRatePills(state.transport.rate);
+  if (state.manual.autoSeconds && $('auto')) $('auto').value = state.manual.autoSeconds;
+  if ($('manual-play')) $('manual-play').textContent = state.manual.autoSeconds ? '停止切句' : '自动切句';
   updateOutput();
   updateControls();
   cancelAnimationFrame(renderFrame);
@@ -270,6 +378,193 @@ function endConnectGrace() {
   }
 }
 
+/* ═══════════════ C 列：演出节目曲目 / 全部曲库速切队列 ═══════════════ */
+const songNameKey = (name) => String(name || '').normalize('NFKC').trim().toLowerCase();
+const songVersionLabel = (song) => `${new Date(song.updatedAt).toLocaleString()} · ${song.id.slice(0, 6)}`;
+
+function matchProgramSong(item) {
+  if (!item || !songCatalog.length) return null;
+  if (item.lyricsSongId) {
+    const direct = songCatalog.find((s) => s.id === item.lyricsSongId);
+    if (direct) return direct;
+  }
+  const key = songNameKey(item.title);
+  if (!key) return null;
+  return songCatalog.find((s) => songNameKey(s.title) === key) || null;
+}
+
+function updateNextCueBanner() {
+  const program = fullSettings?.modules?.program;
+  const items = program?.items ?? [];
+  const curProgIdx = items.findIndex((i) => i.id === program?.selectedId);
+  let candidate = null;
+  let kicker = '下一首预告';
+  let sub = '';
+
+  // 优先推荐节目单中当前节目之后的下一首已关联歌词曲目
+  if (items.length && curProgIdx >= 0) {
+    for (let i = curProgIdx + 1; i < items.length; i += 1) {
+      const matched = matchProgramSong(items[i]);
+      if (matched && matched.id !== selectedSong) {
+        candidate = matched;
+        kicker = `下一节目 · ${items[i].number || String(i + 1).padStart(2, '0')}`;
+        sub = [items[i].title, items[i].performer].filter(Boolean).join(' · ');
+        break;
+      }
+    }
+  }
+  // 兜底：按曲库顺序推荐下一首
+  if (!candidate && songCatalog.length) {
+    const activeIdx = songCatalog.findIndex((s) => s.id === selectedSong);
+    const nextInLib = activeIdx >= 0 ? songCatalog[activeIdx + 1] : songCatalog[0];
+    if (nextInLib && nextInLib.id !== selectedSong) {
+      candidate = nextInLib;
+      kicker = '曲库下一首';
+      sub = nextInLib.artist || '';
+    }
+  }
+
+  nextCueSong = candidate;
+  if ($('next-cue-kicker')) $('next-cue-kicker').textContent = kicker;
+  if ($('next-cue-title')) $('next-cue-title').textContent = candidate ? candidate.title : '暂无下一首';
+  if ($('next-cue-sub')) $('next-cue-sub').textContent = sub;
+  if ($('load-next')) $('load-next').disabled = !ready || !candidate;
+}
+
+function setQueueTab(nextTab) {
+  queueTab = nextTab === 'songs' ? 'songs' : 'program';
+  try { localStorage.setItem(QUEUE_TAB_KEY, queueTab); } catch {}
+  for (const btn of queueTabButtons) {
+    const active = btn.dataset.queueTab === queueTab;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  }
+  renderQueueList();
+}
+
+function renderQueueList() {
+  const list = $('queue-list');
+  if (!list) return;
+  const q = songNameKey(queueFilter);
+  const program = fullSettings?.modules?.program;
+  const items = program?.items ?? [];
+
+  for (const btn of queueTabButtons) {
+    const active = btn.dataset.queueTab === queueTab;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  }
+
+  const frag = document.createDocumentFragment();
+  if (queueTab === 'program') {
+    const filtered = items.filter((item) => {
+      if (!q) return true;
+      const matched = matchProgramSong(item);
+      return [item.title, item.performer, item.type, matched?.title, matched?.artist].some((v) => songNameKey(v).includes(q));
+    });
+    if (!filtered.length) {
+      const empty = document.createElement('li');
+      empty.className = 'lyrics-empty';
+      empty.textContent = items.length ? '未找到匹配节目' : '暂无节目单，可切换到「全部曲库」直接载入歌曲';
+      frag.append(empty);
+    } else {
+      filtered.forEach((item, idx) => {
+        const matched = matchProgramSong(item);
+        const isCurrentProg = item.id === program?.selectedId;
+        const isLoaded = Boolean(matched && matched.id === selectedSong);
+        const li = document.createElement('li');
+        li.className = `queue-item${isLoaded ? ' is-loaded' : ''}${isCurrentProg ? ' is-live-program' : ''}`;
+
+        const num = document.createElement('span');
+        num.className = 'queue-num';
+        num.textContent = item.number || String(idx + 1).padStart(2, '0');
+
+        const info = document.createElement('div');
+        info.className = 'queue-info';
+        const title = document.createElement('span');
+        title.className = 'queue-title';
+        title.textContent = item.title || '未命名节目';
+        const sub = document.createElement('span');
+        sub.className = 'queue-sub';
+        sub.textContent = [item.performer, matched ? `词：${matched.title}` : ''].filter(Boolean).join(' · ') || item.type || '节目';
+        info.append(title, sub);
+        li.append(num, info);
+
+        if (isLoaded) {
+          const badge = document.createElement('span');
+          badge.className = 'queue-badge is-loaded';
+          badge.textContent = '已载入';
+          li.append(badge);
+        } else if (matched) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'queue-item-btn';
+          btn.textContent = '载入';
+          btn.disabled = !ready;
+          btn.title = `载入歌词《${matched.title}》`;
+          btn.onclick = () => loadSong(matched.id);
+          li.append(btn);
+        } else {
+          const badge = document.createElement('span');
+          badge.className = 'queue-badge';
+          badge.textContent = '无歌词';
+          li.append(badge);
+        }
+        frag.append(li);
+      });
+    }
+  } else {
+    const filtered = songCatalog.filter((song) => {
+      if (!q) return true;
+      return songNameKey(song.title).includes(q) || songNameKey(song.artist).includes(q);
+    });
+    if (!filtered.length) {
+      const empty = document.createElement('li');
+      empty.className = 'lyrics-empty';
+      empty.textContent = songCatalog.length ? '未找到匹配歌曲' : '曲库为空，点右上角「导入 LRC」添加';
+      frag.append(empty);
+    } else {
+      filtered.forEach((song, idx) => {
+        const isLoaded = song.id === selectedSong;
+        const li = document.createElement('li');
+        li.className = `queue-item${isLoaded ? ' is-loaded' : ''}`;
+
+        const num = document.createElement('span');
+        num.className = 'queue-num';
+        num.textContent = String(idx + 1).padStart(2, '0');
+
+        const info = document.createElement('div');
+        info.className = 'queue-info';
+        const title = document.createElement('span');
+        title.className = 'queue-title';
+        title.textContent = song.title;
+        const sub = document.createElement('span');
+        sub.className = 'queue-sub';
+        sub.textContent = song.artist || '未填歌手';
+        info.append(title, sub);
+        li.append(num, info);
+
+        if (isLoaded) {
+          const badge = document.createElement('span');
+          badge.className = 'queue-badge is-loaded';
+          badge.textContent = '当前';
+          li.append(badge);
+        } else {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'queue-item-btn';
+          btn.textContent = '载入';
+          btn.disabled = !ready;
+          btn.onclick = () => loadSong(song.id);
+          li.append(btn);
+        }
+        frag.append(li);
+      });
+    }
+  }
+  list.replaceChildren(frag);
+}
+
 function connect() {
   socket = new WebSocket(new URL('/ws', location.href.replace(/^http/, 'ws')));
   socket.addEventListener('message', ({ data }) => {
@@ -286,6 +581,8 @@ function connect() {
         message('已撤下节目卡、人名条和字幕');
       }
       updateOutput();
+      updateNextCueBanner();
+      renderQueueList();
       updateControls();
       liveDeck.update({ connected: ready, settings: fullSettings, stage: stageState, lyricClock: clock, speechState });
     } else if (state.type === 'program:ticket') {
@@ -364,9 +661,6 @@ function connect() {
   socket.addEventListener('error', () => socket.close());
 }
 
-const songNameKey = (name) => name.normalize('NFKC').trim().toLowerCase();
-const songVersionLabel = (song) => `${new Date(song.updatedAt).toLocaleString()} · ${song.id.slice(0, 6)}`;
-
 function renderReplaceChoices() {
   const select = $('replace-song');
   const previous = select.value;
@@ -393,6 +687,8 @@ function renderSongs() {
   const current = songCatalog.find((song) => song.id === selectedSong);
   $('current-song').textContent = current?.title ?? '未载入歌曲';
   $('current-artist').textContent = current ? current.artist || '未填歌手' : '';
+  updateNextCueBanner();
+  renderQueueList();
   renderReplaceChoices();
   updateControls();
 }
@@ -468,6 +764,7 @@ function prepareImport(filename = '') {
       syncImport();
     });
     const skip = document.createElement('button');
+    skip.type = 'button';
     skip.textContent = '跳过';
     skip.onclick = () => {
       entry.skip = !entry.skip;
@@ -475,6 +772,7 @@ function prepareImport(filename = '') {
       syncImport();
     };
     const remove = document.createElement('button');
+    remove.type = 'button';
     remove.textContent = '删除';
     remove.onclick = () => {
       entries = entries.filter((other) => other !== entry);
@@ -499,20 +797,60 @@ function invalidateImport() {
 document.querySelectorAll('[data-push]').forEach((button) => {
   button.onclick = () => push(button.dataset.push);
 });
+
 function requestEmergencyClear() {
   if (clearRequest) return;
   clearRequest = send('stage:clear');
   updateControls();
 }
+
 $('output-source').onchange = (event) => {
   const source = event.target.value || null;
   updateOutput();
   push(source);
 };
+
 $('play').onclick = () => transport(clock.state.transport.playing && clock.position() < clock.state.transport.end ? 'pause' : 'play');
-$('back').onclick = () => transport('nudge', -500);
-$('forward').onclick = () => transport('nudge', 500);
+if ($('restart')) $('restart').onclick = () => transport('seek', 0);
+for (const btn of nudgeButtons) {
+  btn.onclick = () => transport('nudge', Number(btn.dataset.nudge));
+}
+for (const btn of quickRateButtons) {
+  btn.onclick = () => transport('rate', Number(btn.dataset.quickRate));
+}
 $('rate').onchange = ({ target }) => transport('rate', Number(target.value));
+
+// B 列：原版手动切句控制与独立热键区
+$('previous').onclick = () => manual('step', -1);
+$('next').onclick = () => manual('step', 1);
+$('clear').onclick = () => manual('clear');
+$('manual-play').onclick = () => manual('auto', clock.state.manual.autoSeconds ? 0 : Number($('auto').value));
+$('auto').onchange = ({ target }) => {
+  if (clock.state?.manual.autoSeconds) manual('auto', Number(target.value));
+};
+$('manual-column').addEventListener('keydown', (event) => {
+  if (!ready || event.isComposing || event.keyCode === 229 || event.repeat ||
+      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (event.target !== $('manual-hotkeys') && !event.target.closest('#manual-list button')) return;
+  const action = { Enter: 1, ArrowRight: 1, ' ': 1, ArrowLeft: -1, Escape: 0 }[event.key];
+  if (action === undefined) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (action) manual('step', action);
+  else manual('clear');
+});
+
+// C 列：节目曲目 / 全部曲库切换与搜索
+for (const btn of queueTabButtons) {
+  btn.onclick = () => setQueueTab(btn.dataset.queueTab);
+}
+if ($('song-filter')) {
+  $('song-filter').addEventListener('input', (event) => {
+    queueFilter = event.target.value;
+    renderQueueList();
+  });
+}
+
 $('playback-progress').oninput = ({ target }) => {
   if (!ready || !clock.doc.length) return;
   const end = clock.state.transport.end;
@@ -536,6 +874,7 @@ $('playback-progress').addEventListener('pointercancel', cancelSeekPreview);
 $('playback-progress').addEventListener('blur', () => {
   if (seekPreview !== null && !seekRequest) cancelSeekPreview();
 });
+
 $('open-import').onclick = () => dialog.showModal();
 $('close-import').onclick = () => dialog.close();
 $('lrc-input').oninput = invalidateImport;
@@ -548,12 +887,16 @@ $('song-artist').oninput = () => { importKey = undefined; };
 $('song-end').oninput = syncImport;
 $('replace-song').onchange = () => { importKey = undefined; };
 $('song-select').onchange = updateControls;
+
 function loadSong(id) {
+  if (!id) return;
   send('lyrics:select-song', { id }, () => {
     message(`已载入《${songCatalog.find((song) => song.id === id)?.title ?? '歌曲'}》`);
   });
 }
 $('song-load').onclick = () => loadSong($('song-select').value);
+if ($('load-next')) $('load-next').onclick = () => { if (nextCueSong) loadSong(nextCueSong.id); };
+
 $('parse').onclick = () => prepareImport();
 $('lrc-file').onchange = async ({ target }) => {
   const file = target.files[0];
@@ -593,5 +936,8 @@ $('load').onclick = () => {
   });
   updateControls();
 };
+attachSlidingSegmented(document.querySelector('.tempo-rate-pills'));
+attachSlidingSegmented(document.querySelector('.queue-tabs'));
+
 connectGraceTimer = setTimeout(endConnectGrace, CONNECT_GRACE_MS);
 connect();

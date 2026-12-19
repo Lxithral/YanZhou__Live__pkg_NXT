@@ -8,6 +8,7 @@
   <script src="/js/core/secure-shim.js"></script>
   <script src="/js/core/theme.js"></script>
   <link rel="icon" type="image/x-icon" href="/assets/favicon.ico" sizes="16x16 32x32 48x48 64x64">
+  <link rel="stylesheet" href="/css/dawn-ui.css">
   <link rel="stylesheet" href="/css/control.css">
   <link rel="stylesheet" href="/css/dock.css">
 </head>
@@ -22,11 +23,18 @@
         <span class="dock-live-pill" id="dockLiveCount" title="当前画面中显示的包装数量">0 / 9</span>
       </div>
       <div class="dock-header-actions">
-        <button type="button" class="button dock-clear-btn" id="dockEmergencyClear" title="撤下人物、节目、歌词、语音、公告与评分卡，保留角标与倒计时（3 秒内点两次确认）" disabled>清屏</button>
+        <button type="button" class="button dock-clear-btn" id="dockEmergencyClear" title="撤下人物、节目、歌词、语音、公告与评分卡，保留角标与倒计时（首击掀开保险盖，3 秒内再点确认）" disabled><span id="dockClearLabel">清屏</span></button>
         <a class="button dock-icon-link" href="/control.html" target="_blank" rel="noopener" title="在浏览器打开完整主控台">主控</a>
         <a class="button dock-icon-link" href="/lyrics.html" target="_blank" rel="noopener" title="在浏览器打开歌词台">歌词</a>
         <button type="button" class="button dock-theme-btn" id="dockThemeBtn" title="切换深浅主题（自动 / 深色 / 浅色）" aria-label="切换界面主题">
-          <span id="dockThemeLabel">自动</span>
+          <span class="dn dock-dn" aria-hidden="true">
+            <span class="dn-k">
+              <svg class="dn-rays" viewBox="0 0 52 52"><path d="M26 3v5"/><path d="M26 3v5" transform="rotate(45 26 26)"/><path d="M26 3v5" transform="rotate(90 26 26)"/><path d="M26 3v5" transform="rotate(135 26 26)"/><path d="M26 3v5" transform="rotate(180 26 26)"/><path d="M26 3v5" transform="rotate(225 26 26)"/><path d="M26 3v5" transform="rotate(270 26 26)"/><path d="M26 3v5" transform="rotate(315 26 26)"/></svg>
+              <span class="dn-mask"></span>
+            </span>
+            <i class="st"></i><i class="st"></i><i class="st"></i>
+          </span>
+          <span class="dock-theme-label" id="dockThemeLabel">自动</span>
         </button>
       </div>
     </div>
@@ -62,6 +70,7 @@
               <span>自动避让</span>
             </label>
           </div>
+          <div class="dawn-seg-meter dock-seg-meter" id="dockSegMeter" aria-hidden="true"></div>
           <div class="dock-layer-grid" id="dockLayerGrid"></div>
           <!-- 2 个自定义场景空位（与主控台共用存储） -->
           <div class="dock-scene-strip">
@@ -117,6 +126,12 @@
             </div>
           </div>
           <div class="dock-card-body dock-compact-body">
+            <div class="dock-caption-switch" id="dockCaptionSwitch" role="group" aria-label="字幕互斥切换（歌词与主持字幕不同时显示）">
+              <span class="dock-cap-pill" id="dockCapPill" aria-hidden="true"></span>
+              <button type="button" data-dock-cap="off" aria-pressed="false" disabled>字幕关</button>
+              <button type="button" data-dock-cap="lyrics" aria-pressed="false" disabled><i class="dock-cap-dot" aria-hidden="true"></i>仅歌词</button>
+              <button type="button" data-dock-cap="speech" aria-pressed="false" disabled><i class="dock-cap-dot" aria-hidden="true"></i>仅主持</button>
+            </div>
             <div class="dock-lyric-readout" id="dockLyricReadout">待推送 · 未载入歌曲</div>
             <div class="dock-lyric-controls">
               <button type="button" class="button primary" id="dockLyricPlay" disabled>播放</button>

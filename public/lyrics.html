@@ -10,6 +10,7 @@
   <title>歌词台</title>
   <link rel="icon" type="image/x-icon" href="/assets/favicon.ico" sizes="16x16 32x32 48x48 64x64">
   <link rel="preload" href="/assets/fonts/MiSansVF.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="/css/dawn-ui.css">
   <link rel="stylesheet" href="/css/control.css">
   <link rel="stylesheet" href="/css/lyrics.css">
   <link rel="stylesheet" href="/css/live-deck.css">
@@ -32,79 +33,167 @@
       </select>
     </div>
     <div class="header-actions">
-      <button type="button" class="button deck-toggle" id="deckToggle" aria-pressed="true" title="隐藏底部导播条">导播条</button>
-      <div class="theme-switch" role="group" aria-label="界面主题">
-        <button type="button" data-theme-option="auto" title="跟随系统" aria-label="跟随系统主题" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button>
-        <button type="button" data-theme-option="light" title="浅色" aria-label="浅色主题" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
-        <button type="button" data-theme-option="dark" title="深色" aria-label="深色主题" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+      <button type="button" class="button deck-toggle" id="deckToggle" aria-pressed="true" title="隐藏底部导播条"><svg class="deck-toggle-icon" viewBox="0 0 16 16" aria-hidden="true"><rect class="deck-icon-frame" x="1.75" y="2.25" width="12.5" height="11.5" rx="2.25"/><rect class="deck-icon-bar" x="3.5" y="9.6" width="9" height="2.4" rx="1"/></svg><span>导播条</span></button>
+      <div class="theme-switch dawn-theme-ctl" role="group" aria-label="界面主题">
+        <button type="button" class="dawn-auto-btn" data-theme-option="auto" title="跟随系统主题" aria-label="跟随系统主题" aria-pressed="false">自动</button>
+        <span class="dn-wrap">
+          <span class="dn" aria-hidden="true">
+            <span class="dn-k">
+              <svg class="dn-rays" viewBox="0 0 52 52"><path d="M26 3v5"/><path d="M26 3v5" transform="rotate(45 26 26)"/><path d="M26 3v5" transform="rotate(90 26 26)"/><path d="M26 3v5" transform="rotate(135 26 26)"/><path d="M26 3v5" transform="rotate(180 26 26)"/><path d="M26 3v5" transform="rotate(225 26 26)"/><path d="M26 3v5" transform="rotate(270 26 26)"/><path d="M26 3v5" transform="rotate(315 26 26)"/></svg>
+              <span class="dn-mask"></span>
+            </span>
+            <i class="st"></i><i class="st"></i><i class="st"></i>
+          </span>
+          <button type="button" class="dn-hit dn-hit-light" data-theme-option="light" title="浅色主题" aria-label="浅色主题" aria-pressed="false"></button>
+          <button type="button" class="dn-hit dn-hit-dark" data-theme-option="dark" title="深色主题" aria-label="深色主题" aria-pressed="false"></button>
+        </span>
       </div>
       <span id="connection" class="connection-status is-pending" role="status"></span>
       <a class="button github-link" href="https://github.com/Lxithral/YanZhou__Live__pkg_NXT" target="_blank" rel="noopener noreferrer" aria-label="打开 GitHub 仓库（新标签页）" title="GitHub 仓库（新标签页）">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
-        <span>GitHub</span>
       </a>
     </div>
   </header>
+
   <div class="lyric-workspace">
-  <div class="now-playing">
-    <span>当前歌曲</span>
-    <strong id="current-song">未载入歌曲</strong>
-    <span id="current-artist"></span>
-  </div>
-  <div class="skip-notice" id="skip-notice" role="status" hidden>
-    <svg class="skip-notice-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v4M8 11.1v.15"/></svg>
-    <span class="skip-notice-text" id="skip-notice-text"></span>
-    <button type="button" class="skip-notice-close" id="skip-notice-close" aria-label="关闭提示" title="关闭提示"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button>
-  </div>
-  <main class="lyric-columns">
-    <section class="lyric-column" aria-labelledby="timeline-title">
-      <header class="column-head">
-        <h2 id="timeline-title">时间轴</h2>
-        <span class="on-air" id="timeline-air" hidden>ON AIR</span>
-        <button data-push="timeline" data-live disabled>推送时间轴</button>
-      </header>
-      <div class="column-controls">
-        <div class="tool-row">
-          <button id="play" class="primary" data-live disabled>播放</button>
-          <button id="back" data-live disabled>−0.5 秒</button>
-          <button id="forward" data-live disabled>+0.5 秒</button>
-          <label for="rate">速率</label><select id="rate" data-live disabled></select>
-          <output id="position">00:00.000</output>
-        </div>
-        <div class="tool-row">
-          <label for="song-select">曲库</label>
-          <select id="song-select" data-live disabled>
-            <button type="button"><selectedcontent></selectedcontent></button>
-            <option value="">曲库为空</option>
-          </select>
-          <button id="song-load" data-live disabled>载入歌曲</button>
-          <button id="open-import">导入 LRC</button>
-        </div>
+    <div class="now-playing dawn-stage-hero" id="lyricHero">
+      <div class="hero-song-meta">
+        <span class="hero-tag">当前歌曲</span>
+        <strong id="current-song">未载入歌曲</strong>
+        <span id="current-artist"></span>
       </div>
-      <ol id="timeline-list" class="lyric-list lyric-follow" aria-label="时间轴歌词列表"></ol>
-    </section>
-    <!-- 其余列留空：现场不使用，不放置任何内容 -->
-  </main>
-  <footer class="lyric-footer">
-    <div class="mini-preview" aria-label="OBS 歌词小预览"><div id="mini-canvas"></div></div>
-    <div class="playback-progress">
-      <div class="playback-progress-label">
-        <span id="playback-state">未载入歌词</span>
-        <output id="playback-time" aria-label="当前播放时间与总时长">00:00 / 00:00</output>
+      <div class="hero-live-cue">
+        <span class="hero-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="hero-live-line" id="hero-live-line">等待推送歌词…</span>
       </div>
-      <input id="playback-progress" type="range" min="0" max="100" step="any" value="0" aria-label="调整当前歌曲播放进度" aria-valuetext="00:00 / 00:00" data-live disabled>
+      <span class="now-playing-meta" id="current-line-meta"></span>
     </div>
-    <span id="message" role="status"></span>
-  </footer>
+    <div class="skip-notice" id="skip-notice" role="status" hidden>
+      <svg class="skip-notice-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v4M8 11.1v.15"/></svg>
+      <span class="skip-notice-text" id="skip-notice-text"></span>
+      <button type="button" class="skip-notice-close" id="skip-notice-close" aria-label="关闭提示" title="关闭提示"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button>
+    </div>
+
+    <main class="lyric-columns">
+      <!-- ═══════════════ A 列：时间轴播控 + 现场节拍救场垫 ═══════════════ -->
+      <section class="lyric-column" id="timeline-column" aria-labelledby="timeline-title">
+        <header class="column-head">
+          <h2 id="timeline-title"><span>A</span> 时间轴</h2>
+          <span class="on-air" id="timeline-air" hidden>ON AIR</span>
+          <button type="button" data-push="timeline" data-live disabled>推送时间轴</button>
+        </header>
+        <div class="column-controls">
+          <div class="tool-row">
+            <button type="button" id="play" class="primary" data-live disabled>播放</button>
+            <button type="button" id="restart" data-live disabled title="回到开头 00:00">重头</button>
+            <label for="rate">速率</label><select id="rate" data-live disabled></select>
+            <output id="position">00:00.000</output>
+          </div>
+          <!-- 现场节拍救场垫：一键快调时间轴 + 常用速率胶囊 -->
+          <div class="tempo-rescue-pad" aria-label="现场节拍救场微调">
+            <div class="tempo-nudge-group" role="group" aria-label="时间轴步进微调">
+              <button type="button" class="tempo-btn" data-nudge="-2000" data-live disabled title="回退 2 秒">−2s</button>
+              <button type="button" class="tempo-btn" id="back" data-nudge="-500" data-live disabled title="回退 0.5 秒">−0.5s</button>
+              <button type="button" class="tempo-btn" data-nudge="-200" data-live disabled title="微调回退 0.2 秒">−0.2s</button>
+              <button type="button" class="tempo-btn" data-nudge="200" data-live disabled title="微调前移 0.2 秒">+0.2s</button>
+              <button type="button" class="tempo-btn" id="forward" data-nudge="500" data-live disabled title="前移 0.5 秒">+0.5s</button>
+              <button type="button" class="tempo-btn" data-nudge="2000" data-live disabled title="前移 2 秒">+2s</button>
+            </div>
+            <div class="tempo-rate-pills" role="group" aria-label="快捷速率">
+              <button type="button" class="tempo-rate-btn" data-quick-rate="0.96" data-live disabled title="偏慢 0.96×">0.96×</button>
+              <button type="button" class="tempo-rate-btn active" data-quick-rate="1" data-live disabled title="原速 1.00×">1.00×</button>
+              <button type="button" class="tempo-rate-btn" data-quick-rate="1.04" data-live disabled title="偏快 1.04×">1.04×</button>
+            </div>
+          </div>
+        </div>
+        <ol id="timeline-list" class="lyric-list lyric-follow" aria-label="时间轴歌词列表"></ol>
+      </section>
+
+      <!-- ═══════════════ B 列：手动切句（还原 f60cd2a 之前完整版） ═══════════════ -->
+      <section class="lyric-column" id="manual-column" aria-labelledby="manual-title">
+        <header class="column-head">
+          <h2 id="manual-title"><span>B</span> 手动切句</h2>
+          <span class="on-air" id="manual-air" hidden>ON AIR</span>
+          <span id="countdown" class="countdown" hidden aria-label="自动切句倒计时"><span></span></span>
+          <button type="button" data-push="manual" data-live disabled>推送手动</button>
+        </header>
+        <div class="column-controls">
+          <div class="manual-cue-box">
+            <p class="line-preview is-current"><small>当前句</small><span id="manual-current">—</span></p>
+            <p class="line-preview is-next"><small>下一句</small><span id="manual-next">—</span></p>
+          </div>
+          <div class="tool-row">
+            <button type="button" id="previous" data-live disabled>上一句</button>
+            <button type="button" id="next" class="primary" data-live disabled>下一句</button>
+            <button type="button" id="clear" class="caution" data-live disabled>清屏</button>
+            <label for="auto">间隔</label>
+            <select id="auto" data-live disabled><option value="5">5 秒</option><option value="10">10 秒</option></select>
+            <button type="button" id="manual-play" data-live disabled>自动切句</button>
+          </div>
+          <div id="manual-hotkeys" class="hotkey-area" tabindex="0" title="Enter / → / 空格 下一句，← 上一句，Esc 清屏">
+            <span class="hotkey-title">切句热键</span>
+            <span class="hotkey-keys"><kbd>Enter</kbd><kbd>→</kbd><kbd>空格</kbd> 下一句 · <kbd>←</kbd> 上一句 · <kbd>Esc</kbd> 清屏</span>
+          </div>
+        </div>
+        <ol id="manual-list" class="lyric-list lyric-follow" aria-label="手动歌词列表"></ol>
+      </section>
+
+      <!-- ═══════════════ C 列：演出节目曲目 / 全部曲库速切栏 ═══════════════ -->
+      <section class="lyric-column" id="queue-column" aria-labelledby="queue-title">
+        <header class="column-head">
+          <h2 id="queue-title"><span>C</span> 曲目队列</h2>
+          <div class="queue-tabs" role="tablist" aria-label="曲目视图切换">
+            <button type="button" role="tab" id="queue-tab-program" data-queue-tab="program" class="active" aria-selected="true">演出节目</button>
+            <button type="button" role="tab" id="queue-tab-songs" data-queue-tab="songs" aria-selected="false">全部曲库</button>
+          </div>
+          <button type="button" id="open-import">导入 LRC</button>
+        </header>
+        <div class="column-controls queue-controls">
+          <div class="next-cue-card" id="next-cue-card">
+            <div class="next-cue-copy">
+              <small id="next-cue-kicker">下一首预告</small>
+              <strong id="next-cue-title">暂无下一首</strong>
+              <span id="next-cue-sub"></span>
+            </div>
+            <button type="button" id="load-next" class="primary" data-live disabled>载入下一首</button>
+          </div>
+          <div class="tool-row queue-search-row">
+            <input id="song-filter" type="search" placeholder="搜索歌名、歌手或节目…" aria-label="筛选曲目">
+          </div>
+          <div class="tool-row queue-select-row">
+            <label for="song-select">曲库</label>
+            <select id="song-select" data-live disabled>
+              <button type="button"><selectedcontent></selectedcontent></button>
+              <option value="">曲库为空</option>
+            </select>
+            <button type="button" id="song-load" data-live disabled>载入歌曲</button>
+          </div>
+        </div>
+        <ol id="queue-list" class="queue-list" aria-label="曲目与节目快速载入列表"></ol>
+      </section>
+    </main>
+
+    <footer class="lyric-footer">
+      <div class="mini-preview" aria-label="OBS 歌词小预览"><div id="mini-canvas"></div></div>
+      <div class="playback-progress">
+        <div class="playback-progress-label">
+          <span id="playback-state">未载入歌词</span>
+          <output id="playback-time" aria-label="当前播放时间与总时长">00:00 / 00:00</output>
+        </div>
+        <input id="playback-progress" type="range" min="0" max="100" step="any" value="0" aria-label="调整当前歌曲播放进度" aria-valuetext="00:00 / 00:00" data-live disabled>
+      </div>
+      <span id="message" role="status"></span>
+    </footer>
   </div>
+
   <div id="live-deck" class="live-deck"></div>
   <dialog id="import-dialog" aria-labelledby="import-title">
-    <div class="dialog-head"><h2 id="import-title">导入 LRC</h2><button id="close-import" aria-label="关闭导入窗口">关闭</button></div>
+    <div class="dialog-head"><h2 id="import-title">导入 LRC</h2><button type="button" id="close-import" aria-label="关闭导入窗口">关闭</button></div>
     <label for="lrc-input">粘贴 LRC 文本</label>
     <textarea id="lrc-input" rows="4" placeholder="[00:01.00]第一句歌词"></textarea>
     <div class="tool-row">
       <label for="lrc-file">或选择文件</label><input id="lrc-file" type="file" accept=".lrc,.txt,text/plain">
-      <button id="parse">解析预览</button>
+      <button type="button" id="parse">解析预览</button>
     </div>
     <div class="tool-row">
       <label for="song-end">歌曲结束时间</label>
@@ -113,12 +202,14 @@
     <p id="import-result" role="status">解析后可编辑、删除或跳过。</p>
     <ol id="import-list" class="import-list" aria-label="导入逐行预览"></ol>
     <div class="tool-row">
-      <label for="song-title">歌名</label><input id="song-title" maxlength="100" placeholder="输入歌名">
+      <label for="song-title">歌名</label><input id="song-title" maxlength="100" placeholder="必填，用于曲库保存">
       <label for="song-artist">歌手</label><input id="song-artist" maxlength="100" placeholder="选填">
-      <label id="replace-song-field" hidden>同名歌曲
-        <select id="replace-song"><option value="">另存新版本</option></select>
-      </label>
-      <button id="load" data-live disabled>保存并载入</button>
+    </div>
+    <div class="tool-row" id="replace-song-field" hidden>
+      <label for="replace-song">同名歌曲</label><select id="replace-song"></select>
+    </div>
+    <div class="tool-row">
+      <button type="button" id="load" class="primary" disabled>保存并载入</button>
     </div>
   </dialog>
 </body>
