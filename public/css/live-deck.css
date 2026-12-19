@@ -1,31 +1,37 @@
 /*
- * 现场导播快控条 v3（ATEM / 专业切换台硬件按键风格）
- * 主控台与歌词台底部共用：红 = Tally 正在播出；蓝 = 热键激活/选中；琥珀 = 待命。
+ * 现场导播快控条 v4 (DawnUI Edition)
+ * 主控台与歌词台底部共用：红 = Tally 正在播出；拂晓橙 = 导播热键激活；高对比黑白 = 主控按钮。
  */
 .live-deck {
   position: relative;
+  z-index: 20;
   flex: none;
   display: flex;
   align-items: center;
-  gap: 7px;
-  min-height: 46px;
-  margin: 0 6px 6px;
-  padding: 6px 8px;
-  border-radius: var(--r-panel);
+  gap: 8px;
+  min-height: 50px;
+  margin: 0 10px 10px;
+  padding: 7px 12px;
+  border-radius: 18px;
   background: var(--deck-bg);
-  box-shadow: inset 0 1px 0 #ffffff08, inset 0 0 0 1px var(--line-2);
-  overflow-x: auto;
+  box-shadow: var(--shadow-card);
+  overflow: visible;
   scrollbar-width: thin;
-  transition: box-shadow 140ms;
+  transition: box-shadow 180ms var(--ease);
+}
+.live-deck.is-deck-animating {
+  overflow: hidden !important;
+  pointer-events: none;
+  will-change: height, transform, opacity;
 }
 .live-deck.is-hotkeys-active {
-  box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 2.5px var(--accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--dawn), 0 0 0 3px var(--dawn-soft);
 }
 html[data-theme=light] .live-deck {
-  box-shadow: 0 0 0 1px var(--line-2), 0 1px 2px #0f172a0d;
+  box-shadow: 0 0 0 1px var(--line-2), 0 2px 8px rgba(0, 0, 0, .05);
 }
 html[data-theme=light] .live-deck.is-hotkeys-active {
-  box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 2.5px var(--accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--dawn), 0 0 0 3px var(--dawn-soft);
 }
 
 .live-deck .deck-group {
@@ -62,9 +68,9 @@ html[data-theme=light] .live-deck.is-hotkeys-active {
   justify-content: center;
   gap: 5px;
   height: 32px;
-  padding: 0 9px;
+  padding: 0 10px;
   border: 0;
-  border-radius: var(--r-ctl);
+  border-radius: var(--r-pill);
   background: var(--raised);
   box-shadow: var(--bevel);
   color: var(--text);
@@ -74,15 +80,15 @@ html[data-theme=light] .live-deck.is-hotkeys-active {
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 100ms, box-shadow 100ms, color 100ms, transform 70ms;
+  transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease), color 140ms var(--ease), transform 140ms var(--pop);
 }
 .live-deck .deck-btn:hover:not(:disabled) {
   background: var(--hover);
-  box-shadow: inset 0 1px 0 #ffffff12, inset 0 0 0 1px var(--line-3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), inset 0 0 0 1px var(--line-3);
 }
 .live-deck .deck-btn:active:not(:disabled) {
   background: var(--active);
-  transform: translateY(.5px);
+  transform: scale(.95);
 }
 .live-deck .deck-btn:disabled {
   opacity: .36;
@@ -196,6 +202,82 @@ html[data-theme=light] .live-deck .deck-tally.is-live {
   text-overflow: ellipsis;
 }
 
+/* 字幕互斥三态胶囊（关 | 歌词 | 主持 · DawnUI 04·05 / 07·27 弹性滑块） */
+.live-deck .deck-caption-switch {
+  position: relative;
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  height: 32px;
+  padding: 2px;
+  border-radius: var(--r-pill);
+  background: var(--field);
+  border: 1px solid var(--line-2);
+  isolation: isolate;
+}
+.live-deck .deck-cap-pill {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / 3);
+  border-radius: var(--r-pill);
+  background: var(--raised);
+  box-shadow: var(--bevel), 0 1px 4px rgba(0, 0, 0, .18);
+  pointer-events: none;
+  z-index: 0;
+  transition: transform 280ms var(--pop), opacity 180ms var(--ease), background-color 180ms var(--ease);
+  will-change: transform;
+}
+.live-deck .deck-caption-switch[data-cap-state="lyrics"] .deck-cap-pill,
+.live-deck .deck-caption-switch[data-cap-state="speech"] .deck-cap-pill {
+  background: var(--accent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .22);
+}
+.live-deck .deck-cap-btn {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 100%;
+  min-width: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 150ms var(--ease), transform 140ms var(--pop);
+}
+.live-deck .deck-cap-btn:hover:not(:disabled) { color: var(--text); }
+.live-deck .deck-cap-btn:active:not(:disabled) { transform: scale(.93); }
+.live-deck .deck-cap-btn:disabled { opacity: .4; cursor: not-allowed; }
+.live-deck .deck-cap-btn.is-active { color: var(--text); font-weight: 650; }
+.live-deck .deck-caption-switch[data-cap-state="lyrics"] .deck-cap-btn.is-active,
+.live-deck .deck-caption-switch[data-cap-state="speech"] .deck-cap-btn.is-active {
+  color: var(--accent-text);
+}
+.live-deck .deck-cap-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--line-3);
+  transition: background-color 160ms var(--ease), box-shadow 160ms var(--ease), transform 240ms var(--pop);
+}
+.live-deck .deck-cap-btn.is-live .deck-cap-dot {
+  background: var(--on);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--on) 70%, transparent);
+  transform: scale(1.18);
+}
+
 /* 播控主按钮与功能激活态（冷静钢蓝，与红 Tally 清晰区隔） */
 .live-deck .deck-btn.is-primary:not(:disabled) {
   background: var(--accent);
@@ -252,54 +334,63 @@ html[data-theme=light] .live-deck .deck-tally.is-live {
   color: var(--faint);
 }
 
-/* 导播热键激活框（点击激活、点别处 / 切窗口 / Esc 退出） */
+/* 导播显隐热键开关（点击激活 / 再次点击或 Esc 关闭，仅控制 1–9 显隐） */
 .live-deck .deck-hotkey-pad {
+  position: relative;
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 32px;
-  padding: 0 10px;
-  border-radius: var(--r-ctl);
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
   background: var(--field);
   box-shadow: var(--inset-well);
   color: var(--muted);
+  font: inherit;
   font-size: 12px;
   font-weight: 550;
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
-  transition: background-color 120ms, box-shadow 120ms, color 120ms;
+  transition: background-color 160ms var(--ease), box-shadow 160ms var(--ease), color 160ms var(--ease), transform 140ms var(--pop);
 }
 .live-deck .deck-hotkey-pad::before {
   content: '';
+  flex: none;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--faint);
-  transition: background-color 120ms, box-shadow 120ms;
+  transition: background-color 160ms var(--ease), box-shadow 160ms var(--ease), transform 220ms var(--pop);
 }
 .live-deck .deck-hotkey-pad:hover {
   color: var(--text);
   box-shadow: inset 0 0 0 1px var(--line-3);
 }
-.live-deck .deck-hotkey-pad:focus,
-.live-deck .deck-hotkey-pad.is-active {
-  outline: none;
-  background: var(--accent-soft);
-  color: var(--text);
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+.live-deck .deck-hotkey-pad:active {
+  transform: scale(.96);
 }
-.live-deck .deck-hotkey-pad:focus::before,
+.live-deck .deck-hotkey-pad:focus-visible {
+  outline: 2px solid var(--dawn);
+  outline-offset: 2px;
+}
+.live-deck .deck-hotkey-pad.is-active {
+  background: var(--dawn-soft);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1.5px var(--dawn);
+}
 .live-deck .deck-hotkey-pad.is-active::before {
-  background: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+  background: var(--dawn);
+  box-shadow: 0 0 0 3px var(--dawn-soft);
+  transform: scale(1.15);
 }
 
 /* 键盘触发瞬间的按键反馈 */
 .live-deck .deck-btn.is-flash {
-  box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 2.5px var(--accent-soft) !important;
-  transform: translateY(1px);
+  box-shadow: inset 0 0 0 1.5px var(--dawn), 0 0 0 3px var(--dawn-soft) !important;
+  transform: scale(.95);
 }
 .live-deck .deck-btn.is-confirming:not(:disabled) {
   background: var(--live) !important;
@@ -314,7 +405,7 @@ html[data-theme=light] .live-deck .deck-tally.is-live {
 
 /* 热键速查弹窗 */
 .deck-help-dialog {
-  width: min(640px, 92vw);
+  width: min(520px, 92vw);
   margin: auto;
   padding: 18px 20px;
   border: 0;
@@ -323,8 +414,12 @@ html[data-theme=light] .live-deck .deck-tally.is-live {
   color: var(--text);
   box-shadow: var(--shadow-pop);
 }
+.deck-help-dialog[open] {
+  animation: dawn-cmd-in 200ms var(--pop) both;
+}
 .deck-help-dialog::backdrop {
-  background: #00000099;
+  background: rgba(0, 0, 0, .52);
+  backdrop-filter: blur(5px);
 }
 .deck-help-head {
   display: flex;
@@ -347,8 +442,8 @@ html[data-theme=light] .live-deck .deck-tally.is-live {
 }
 .deck-help-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 18px;
+  grid-template-columns: 1fr;
+  gap: 4px;
   margin: 0;
 }
 .deck-help-row {
@@ -385,7 +480,71 @@ html[data-theme=light] .live-deck .deck-tally.is-live {
   text-align: right;
 }
 
-@media (max-width: 2060px) {
+@media (max-width: 1560px), (max-height: 760px) {
+  .live-deck {
+    min-height: 36px;
+    margin: 0 6px 6px;
+    padding: 4px 6px;
+    border-radius: 13px;
+    gap: 4px 4px;
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  .live-deck .deck-group {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    gap: 2.5px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .live-deck .deck-spacer { min-width: 0; }
+  .live-deck .deck-sep,
+  .live-deck .deck-label {
+    display: none;
+  }
+  /* 14 寸笔记本等紧凑视口下，未激活热键时隐藏 1–9 键帽以收敛为清爽单行，激活热键后立刻显示 */
+  .live-deck:not(.is-hotkeys-active) .deck-key {
+    display: none;
+  }
+  .live-deck .deck-btn {
+    height: 26px;
+    padding: 0 5.5px;
+    font-size: 11px;
+    gap: 3px;
+  }
+  .live-deck .deck-tally {
+    padding: 0 5px 0 4.5px;
+  }
+  .live-deck .deck-btn-text {
+    max-width: 78px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .live-deck .deck-readout {
+    height: 26px;
+    min-width: 58px;
+    max-width: 92px;
+    padding: 0 6px;
+  }
+  .live-deck .deck-readout small { font-size: 9px; line-height: 1.1; }
+  .live-deck .deck-readout strong { font-size: 11px; line-height: 1.2; }
+  .live-deck .deck-caption-switch {
+    height: 26px;
+  }
+  .live-deck .deck-cap-btn {
+    min-width: 31px;
+    padding: 0 5px;
+    font-size: 11px;
+    gap: 3px;
+  }
+  .live-deck .deck-hotkey-pad {
+    height: 26px;
+    padding: 0 7px;
+    font-size: 10.5px;
+    gap: 4px;
+  }
+}
+@media (max-width: 2060px) and (min-width: 1561px) and (min-height: 761px) {
   .live-deck {
     flex-wrap: wrap;
     overflow-x: visible;
@@ -415,6 +574,13 @@ html[data-theme=light] .live-deck .deck-tally.is-live {
   .live-deck .deck-hotkey-pad {
     height: 30px;
   }
+  .live-deck .deck-caption-switch {
+    height: 30px;
+  }
+  .live-deck .deck-cap-btn {
+    min-width: 40px;
+    padding: 0 7px;
+  }
 }
 @media (max-width: 760px) {
   .live-deck {
@@ -442,6 +608,9 @@ html[data-theme=light] .live-deck .deck-tally.is-live {
     height: 29px;
     min-width: 0;
     justify-content: center;
+  }
+  .live-deck .deck-caption-switch {
+    height: 29px;
   }
 }
 @media (max-width: 520px) {

@@ -49,11 +49,14 @@ async function findBrowser() {
 async function connect(url) {
   const socket = new WebSocket(url, { handshakeTimeout: 8000 });
   const pending = new Map();
+  const eventWaiters = new Set();
   const errors = [];
   let nextId = 0;
   const rejectPending = (error) => {
     for (const request of pending.values()) { clearTimeout(request.timer); request.reject(error); }
     pending.clear();
+    for (const waiter of eventWaiters) { clearTimeout(waiter.timer); waiter.reject(error); }
+    eventWaiters.clear();
   };
   socket.on('error', (error) => rejectPending(error));
   socket.on('close', () => rejectPending(new Error('DevTools connection closed')));
@@ -69,6 +72,13 @@ async function connect(url) {
       return;
     }
     const data = message.params;
+    for (const waiter of eventWaiters) {
+      if (waiter.method === message.method) {
+        eventWaiters.delete(waiter);
+        clearTimeout(waiter.timer);
+        waiter.resolve(data);
+      }
+    }
     if (message.method === 'Runtime.exceptionThrown') errors.push(data.exceptionDetails.exception?.description || data.exceptionDetails.text);
     if (message.method === 'Log.entryAdded' && data.entry.level === 'error') errors.push(data.entry.text);
     if (message.method === 'Runtime.consoleAPICalled' && data.type === 'error') errors.push(data.args.map((arg) => arg.value ?? arg.description).join(' '));
@@ -86,6 +96,13 @@ async function connect(url) {
           if (!error) return;
           clearTimeout(timer); pending.delete(id); reject(error);
         });
+      });
+    },
+    onceEvent(method, timeoutMs = 10000) {
+      return new Promise((resolve, reject) => {
+        const waiter = { method, resolve, reject, timer: null };
+        waiter.timer = setTimeout(() => { eventWaiters.delete(waiter); reject(new Error(`${method} timed out`)); }, timeoutMs);
+        eventWaiters.add(waiter);
       });
     },
     close() { rejectPending(new Error('DevTools client closed')); socket.terminate(); },
@@ -130,7 +147,9 @@ async function openPage(devtools, url, { width = 1920, height = 1080, transparen
       },
       async theme(value) { await page.click(`[data-theme-option="${value}"]`); await page.settle(); },
     };
+    const loaded = client.onceEvent('Page.loadEventFired', 10000);
     await client.send('Page.navigate', { url });
+    await loaded;
     await page.wait(`document.readyState === 'complete'`, 'page load');
     if (url.endsWith('/control.html')) await page.wait(`document.getElementById('connectionText')?.textContent.includes('已连接')`, 'control connection');
     if (url.endsWith('/lyrics.html')) await page.wait(`document.getElementById('connection')?.textContent.includes('已连接')`, 'lyrics connection');

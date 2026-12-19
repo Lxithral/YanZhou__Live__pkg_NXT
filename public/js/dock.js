@@ -20,9 +20,19 @@ import {
   saveSceneRules,
 } from './core/obs-bridge.js';
 
+import {
+  attachNumberScrubs,
+  attachSlidingSegmented,
+  attachVernierSliders,
+  createResetDotManager,
+  enhanceGuardedButton,
+  rollValue,
+  updateSegmentMeter,
+} from './core/dawn-ui.js';
+
 const $ = (id) => document.getElementById(id);
 
-const MODULE_ORDER = ['logo', 'hosts', 'program', 'lyrics', 'speech', 'eventMark', 'countdown', 'ticker', 'scoreboard'];
+const MODULE_ORDER = ['logo', 'eventMark', 'hosts', 'program', 'lyrics', 'speech', 'countdown', 'ticker', 'scoreboard'];
 
 const MODULE_META = {
   logo: {
@@ -32,20 +42,26 @@ const MODULE_META = {
     colors: [{ key: 'textColor', label: '文字颜色', schoolOnly: true }],
     hasWeight: true,
   },
+  eventMark: {
+    name: '活动角标', short: '角标', ch: '02',
+    defaults: { x: 1544, y: 940, scale: 1, opacity: 100 },
+    refSize: { w: 360, h: 84 },
+    colors: [{ key: 'textColor', label: '文字颜色' }],
+  },
   hosts: {
-    name: '人物信息条', short: '人物', ch: '02',
+    name: '人物信息条', short: '人物', ch: '03',
     defaults: { x: 96, y: 912, scale: 1, opacity: 100 },
     refSize: { w: 480, h: 106 },
     colors: [],
   },
   program: {
-    name: '节目单', short: '节目', ch: '03',
+    name: '节目单', short: '节目', ch: '04',
     defaults: { x: 1280, y: 770, scale: 1, opacity: 100 },
     refSize: { w: 510, h: 240 },
     colors: [],
   },
   lyrics: {
-    name: '歌词字幕', short: '歌词', ch: '04',
+    name: '歌词字幕', short: '歌词', ch: '05',
     defaults: { x: 240, y: 678, scale: 1, opacity: 100 },
     refSize: { w: 1440, h: 290 },
     colors: [
@@ -54,15 +70,9 @@ const MODULE_META = {
     ],
   },
   speech: {
-    name: '语音字幕', short: '语音', ch: '05',
+    name: '语音字幕', short: '语音', ch: '06',
     defaults: { x: 240, y: 848, scale: 1, opacity: 100 },
     refSize: { w: 1440, h: 184 },
-    colors: [{ key: 'textColor', label: '文字颜色' }],
-  },
-  eventMark: {
-    name: '活动角标', short: '角标', ch: '06',
-    defaults: { x: 1544, y: 940, scale: 1, opacity: 100 },
-    refSize: { w: 360, h: 84 },
     colors: [{ key: 'textColor', label: '文字颜色' }],
   },
   countdown: {
@@ -280,6 +290,12 @@ function applyThemeButton() {
   const pref = readThemePref();
   const label = $('dockThemeLabel');
   if (label) label.textContent = THEME_LABELS[pref] ?? '自动';
+  const btn = $('dockThemeBtn');
+  if (btn) {
+    btn.dataset.themePref = pref;
+    const isNight = document.documentElement.dataset.theme === 'dark';
+    btn.querySelector('.dn')?.classList.toggle('night', isNight);
+  }
 }
 
 $('dockThemeBtn').addEventListener('click', () => {
@@ -292,6 +308,7 @@ $('dockThemeBtn').addEventListener('click', () => {
   document.documentElement.style.colorScheme = resolved;
   applyThemeButton();
 });
+new MutationObserver(applyThemeButton).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
 /* ─────────────── 顶栏双标签切换（现场播控 / 参数调校） ─────────────── */
 const modeTabs = [...document.querySelectorAll('[data-dock-mode]')];
@@ -558,14 +575,17 @@ window.addEventListener('storage', (event) => {
   }
 });
 
-/* ─────────────── 应急清屏（两次点击防误触） ─────────────── */
+/* ─────────────── 应急清屏（DawnUI 机载保险盖防误触） ─────────────── */
+enhanceGuardedButton($('dockEmergencyClear'), { confirmMs: CLEAR_CONFIRM_MS });
+
 function disarmClear() {
   clearTimeout(clearConfirmTimer);
   clearConfirmTimer = 0;
   if (!clearArmed) return;
   clearArmed = false;
   const btn = $('dockEmergencyClear');
-  btn.textContent = '清屏';
+  const label = $('dockClearLabel');
+  if (label) label.textContent = '清屏';
   btn.classList.remove('is-confirming');
 }
 
@@ -574,9 +594,12 @@ $('dockEmergencyClear').addEventListener('click', () => {
   const btn = $('dockEmergencyClear');
   if (!clearArmed) {
     clearArmed = true;
-    btn.textContent = '确认？';
+    const label = $('dockClearLabel');
+    if (label) label.textContent = '确认？';
+    btn.classList.remove('is-confirming');
+    void btn.offsetWidth;
     btn.classList.add('is-confirming');
-    toast('3 秒内再点一次确认应急清屏');
+    toast('保险盖已掀开，3 秒内再点一次确认应急清屏');
     clearTimeout(clearConfirmTimer);
     clearConfirmTimer = setTimeout(disarmClear, CLEAR_CONFIRM_MS);
     return;
@@ -705,6 +728,26 @@ for (const btn of document.querySelectorAll('[data-lyric-src]')) {
   });
 }
 
+for (const btn of document.querySelectorAll('[data-dock-cap]')) {
+  btn.addEventListener('click', () => {
+    if (!ready || !settings?.modules?.lyrics || !settings?.modules?.speech) return;
+    const mode = btn.dataset.dockCap;
+    const showLyrics = mode === 'lyrics';
+    const showSpeech = mode === 'speech';
+    // 先隐藏再显示，符合服务端单模块 patch 约束且杜绝两字幕同帧叠加
+    const order = showSpeech ? [['lyrics', false], ['speech', true]]
+      : showLyrics ? [['speech', false], ['lyrics', true]]
+      : [['lyrics', false], ['speech', false]];
+    for (const [modId, vis] of order) queuePatch(modId, { visible: vis }, true);
+    const labels = {
+      off: '字幕已关闭（歌词与主持均隐藏）',
+      lyrics: '已切换：仅显示歌词字幕',
+      speech: '已切换：仅显示主持语音字幕',
+    };
+    toast(labels[mode] || '');
+  });
+}
+
 $('dockLyricPlay').addEventListener('click', () => {
   if (!ready || !lyricsClock.state) return;
   if (isManualLyricMode()) {
@@ -737,6 +780,31 @@ $('dockCaptionClear').addEventListener('click', () => {
 });
 
 function renderLyricsCard() {
+  const capWrap = $('dockCaptionSwitch');
+  const capPill = $('dockCapPill');
+  if (capWrap && capPill) {
+    const lyricsVis = Boolean(settings?.modules?.lyrics?.visible);
+    const speechVis = Boolean(settings?.modules?.speech?.visible);
+    const capMode = lyricsVis && speechVis ? 'both' : lyricsVis ? 'lyrics' : speechVis ? 'speech' : 'off';
+    const capIdx = capMode === 'off' ? 0 : capMode === 'lyrics' ? 1 : capMode === 'speech' ? 2 : -1;
+    capWrap.dataset.capState = capMode;
+    if (capIdx >= 0) {
+      capPill.style.opacity = '1';
+      capPill.style.transform = `translate3d(${capIdx * 100}%, 0, 0)`;
+    } else {
+      capPill.style.opacity = '0';
+    }
+    for (const btn of capWrap.querySelectorAll('[data-dock-cap]')) {
+      const m = btn.dataset.dockCap;
+      const isSelected = capMode === m;
+      const isOnAir = (m === 'lyrics' && lyricsVis) || (m === 'speech' && speechVis);
+      btn.disabled = !ready || !settings?.modules?.lyrics || !settings?.modules?.speech;
+      btn.classList.toggle('is-active', isSelected);
+      btn.classList.toggle('is-live', isOnAir);
+      btn.setAttribute('aria-pressed', String(isSelected));
+    }
+  }
+
   const lState = lyricsClock.state;
   const src = lState?.armed ? lState.source : '';
   const manual = src === 'manual';
@@ -1025,7 +1093,7 @@ function renderCountdownPanel() {
   }
   const remMs = target.getTime() - serverNow();
   const totalSec = Math.max(0, Math.ceil(remMs / 1000));
-  clockEl.textContent = `${pad2(Math.floor(totalSec / 60))}:${pad2(totalSec % 60)}`;
+  rollValue(clockEl, `${pad2(Math.floor(totalSec / 60))}:${pad2(totalSec % 60)}`);
   clockEl.classList.toggle('is-live', Boolean(cd?.visible && remMs > 0));
   if (quickTab === 'countdown' && remMs > 0) {
     const nextFlip = (remMs % 1000) || 1000;
@@ -1166,6 +1234,37 @@ $('dockDuration').addEventListener('change', (e) => {
   queuePatch(tuneModule, { animation: { duration: v } }, true);
 });
 
+const dockResetDots = createResetDotManager();
+
+function initDockDawnControls() {
+  attachVernierSliders(document);
+  attachNumberScrubs(document);
+  const rows = [
+    { id: 'dockXRange', key: 'x', mult: 1 },
+    { id: 'dockYRange', key: 'y', mult: 1 },
+    { id: 'dockScaleRange', key: 'scale', mult: 100 },
+    { id: 'dockOpacityRange', key: 'opacity', mult: 1 },
+  ];
+  for (const r of rows) {
+    const el = $(r.id);
+    const labelEl = el?.closest('.dock-param-row')?.querySelector('.dock-param-label');
+    dockResetDots.register({
+      labelEl,
+      controlEl: el,
+      kind: 'number',
+      defaultValue: () => {
+        const d = MODULE_META[tuneModule]?.defaults?.[r.key];
+        return d === undefined ? undefined : Math.round(d * r.mult);
+      },
+      getValue: () => {
+        const v = settings?.modules?.[tuneModule]?.[r.key];
+        return v === undefined ? undefined : Math.round(Number(v) * r.mult);
+      },
+    });
+  }
+}
+initDockDawnControls();
+
 function renderGeometry() {
   const mod = settings?.modules?.[tuneModule];
   const disabled = !ready || !mod;
@@ -1196,6 +1295,7 @@ function renderGeometry() {
   for (const id of ['dockXRange', 'dockYRange', 'dockScaleRange', 'dockOpacityRange', 'dockDurationRange']) {
     updateRangeFill($(id));
   }
+  dockResetDots.refresh();
 }
 
 function renderAppearanceExtra() {
@@ -1408,7 +1508,12 @@ function render() {
     btn.setAttribute('aria-pressed', String(Boolean(mod?.visible)));
   }
 
-  $('dockLiveCount').textContent = `${liveCount} / ${MODULE_ORDER.length}`;
+  rollValue($('dockLiveCount'), `${liveCount} / ${MODULE_ORDER.length}`);
+  updateSegmentMeter($('dockSegMeter'), MODULE_ORDER.map((id) => ({
+    live: moduleIsShowing(id),
+    selected: dockMode === 'tune' && id === tuneModule,
+    title: `${MODULE_META[id].ch} ${MODULE_META[id].name} · ${moduleIsShowing(id) ? '画面中' : '未显示'}`,
+  })));
   $('dockAutoAvoid').disabled = !ready;
   $('dockAutoAvoid').checked = settings?.layout?.autoAvoid !== false;
   $('dockEmergencyClear').disabled = !ready;
@@ -1562,6 +1667,8 @@ applyThemeButton();
 initLayerGrid();
 initSceneSlots();
 initTuneControls();
+attachSlidingSegmented($('dockLyricSrc'));
+attachSlidingSegmented($('dockScoreModeSeg'));
 setDockMode(dockMode, { animate: false });
 setQuickTab(quickTab, { animate: false });
 const dockHydrated = loadDockSnapshot();
