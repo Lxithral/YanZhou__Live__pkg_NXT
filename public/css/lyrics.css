@@ -13,7 +13,7 @@
 }
 
 /* 通用硬件风格控件 */
-.lyric-page button:not([data-theme-option], .lyric-row, .select-display, .deck-btn),
+.lyric-page button:not([data-theme-option], .lyric-row, .select-display, .deck-btn, .deck-toggle, .deck-timeout-opt),
 .lyric-page select,
 .lyric-page input:not([type=checkbox], [type=file]),
 .lyric-page textarea {
@@ -28,17 +28,17 @@
   box-shadow: var(--inset-well);
   transition: background-color 110ms, box-shadow 110ms, color 110ms, transform 70ms;
 }
-.lyric-page button:not([data-theme-option], .lyric-row, .select-display, .deck-btn) {
+.lyric-page button:not([data-theme-option], .lyric-row, .select-display, .deck-btn, .deck-toggle, .deck-timeout-opt) {
   background: var(--raised);
   box-shadow: var(--bevel);
   font-weight: 500;
   white-space: nowrap;
 }
-.lyric-page button:hover:not(:disabled, [data-theme-option], .lyric-row, .select-display, .deck-btn) {
+.lyric-page button:hover:not(:disabled, [data-theme-option], .lyric-row, .select-display, .deck-btn, .deck-toggle, .deck-timeout-opt) {
   background: var(--hover);
   box-shadow: inset 0 1px 0 #ffffff12, inset 0 0 0 1px var(--line-3);
 }
-.lyric-page button:active:not(:disabled, [data-theme-option], .lyric-row, .select-display, .deck-btn) {
+.lyric-page button:active:not(:disabled, [data-theme-option], .lyric-row, .select-display, .deck-btn, .deck-toggle, .deck-timeout-opt) {
   background: var(--active);
   transform: translateY(.5px);
 }

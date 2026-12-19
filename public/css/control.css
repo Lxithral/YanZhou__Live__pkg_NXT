@@ -199,9 +199,69 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
 }
 .page-nav-label { position: relative; z-index: 1; }
 .header-actions { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
-/* 导播条开关：按下 = 显示，收起后变暗提示可以再点开 */
-.deck-toggle[aria-pressed=false] { color: var(--faint); background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); }
-.deck-toggle[aria-pressed=false]:hover:not(:disabled) { color: var(--text); background: var(--hover); }
+/* 导播条开关：按下 = 显示，收起后变暗并收起底栏图标提示可再点开 */
+.deck-toggle {
+  gap: 6px;
+  padding: 0 10px 0 9px;
+  transition: background-color 180ms var(--ease), box-shadow 180ms var(--ease), color 180ms var(--ease), transform 90ms var(--ease);
+}
+.deck-toggle .deck-toggle-icon {
+  width: 14px;
+  height: 14px;
+  overflow: visible;
+}
+.deck-toggle .deck-icon-frame {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  opacity: .86;
+  transition: opacity 180ms var(--ease);
+}
+.deck-toggle .deck-icon-bar {
+  fill: var(--accent);
+  stroke: none;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  transition: transform 240ms cubic-bezier(.22, 1, .36, 1), opacity 180ms ease, fill 180ms ease;
+}
+.deck-toggle[aria-pressed=false] {
+  color: var(--faint);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.deck-toggle[aria-pressed=false]:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line-3);
+}
+.deck-toggle[aria-pressed=false] .deck-icon-frame { opacity: .72; }
+.deck-toggle[aria-pressed=false] .deck-icon-bar {
+  fill: currentColor;
+  opacity: .28;
+  transform: translateY(2.6px) scaleY(.22);
+}
+.deck-toggle.is-toggling-on {
+  animation: deck-toggle-on 280ms cubic-bezier(.22, 1, .36, 1);
+}
+.deck-toggle.is-toggling-on .deck-icon-bar {
+  animation: deck-icon-bar-pop 300ms cubic-bezier(.22, 1, .36, 1);
+}
+.deck-toggle.is-toggling-off {
+  animation: deck-toggle-off 220ms cubic-bezier(.22, 1, .36, 1);
+}
+@keyframes deck-toggle-on {
+  0% { transform: scale(.96); box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px var(--accent-soft); }
+  100% { transform: scale(1); }
+}
+@keyframes deck-toggle-off {
+  0% { transform: scale(.96); }
+  100% { transform: scale(1); }
+}
+@keyframes deck-icon-bar-pop {
+  0% { transform: translateY(2.6px) scaleY(.22); opacity: .28; }
+  62% { transform: translateY(-0.5px) scaleY(1.16); opacity: 1; }
+  100% { transform: translateY(0) scaleY(1); opacity: 1; }
+}
 .header-divider { width: 1px; height: 18px; background: var(--line-2); margin: 0 3px; }
 
 .button {
@@ -2205,6 +2265,9 @@ html[data-page-enter] :is(.header-actions, .output-source-group) { animation: pa
 
 @media (prefers-reduced-motion: reduce) {
   .page-nav-pill,
+  .deck-toggle,
+  .deck-toggle .deck-icon-frame,
+  .deck-toggle .deck-icon-bar,
   .rack-tab-pill,
   .rack-pane,
   .scene-btn,

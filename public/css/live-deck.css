@@ -18,14 +18,25 @@
   scrollbar-width: thin;
   transition: box-shadow 140ms;
 }
+.live-deck.is-deck-animating {
+  overflow: hidden !important;
+  pointer-events: none;
+  will-change: height, transform, opacity;
+}
 .live-deck.is-hotkeys-active {
   box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 2.5px var(--accent-soft);
+}
+.live-deck.is-hotkeys-pinned {
+  box-shadow: inset 0 0 0 1.5px var(--warn), 0 0 0 2.5px color-mix(in srgb, var(--warn) 22%, transparent);
 }
 html[data-theme=light] .live-deck {
   box-shadow: 0 0 0 1px var(--line-2), 0 1px 2px #0f172a0d;
 }
 html[data-theme=light] .live-deck.is-hotkeys-active {
   box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 2.5px var(--accent-soft);
+}
+html[data-theme=light] .live-deck.is-hotkeys-pinned {
+  box-shadow: inset 0 0 0 1.5px var(--warn), 0 0 0 2.5px color-mix(in srgb, var(--warn) 20%, transparent);
 }
 
 .live-deck .deck-group {
@@ -252,8 +263,10 @@ html[data-theme=light] .live-deck .deck-tally.is-live {
   color: var(--faint);
 }
 
-/* 导播热键激活框（点击激活、点别处 / 切窗口 / Esc 退出） */
+/* 导播热键激活框（单击定时自动回落 / 长按常驻） */
 .live-deck .deck-hotkey-pad {
+  position: relative;
+  overflow: hidden;
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -269,15 +282,80 @@ html[data-theme=light] .live-deck .deck-tally.is-live {
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
-  transition: background-color 120ms, box-shadow 120ms, color 120ms;
+  touch-action: manipulation;
+  transition: background-color 140ms, box-shadow 140ms, color 140ms, transform 90ms;
 }
 .live-deck .deck-hotkey-pad::before {
   content: '';
+  position: relative;
+  z-index: 1;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--faint);
-  transition: background-color 120ms, box-shadow 120ms;
+  transition: background-color 140ms, box-shadow 140ms;
+}
+.live-deck .deck-hotkey-label,
+.live-deck .deck-hotkey-badge {
+  position: relative;
+  z-index: 1;
+}
+.live-deck .deck-hotkey-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--accent);
+  font: 650 10.5px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  transition: background-color 140ms, color 140ms;
+}
+/* 长按充能层：按住 0.5s 渐满后进入常驻 */
+.live-deck .deck-hotkey-charge {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--warn) 18%, transparent), color-mix(in srgb, var(--warn) 34%, transparent));
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0;
+}
+.live-deck .deck-hotkey-pad.is-pressing {
+  transform: scale(.985);
+}
+.live-deck .deck-hotkey-pad.is-pressing .deck-hotkey-charge {
+  opacity: 1;
+  animation: deck-hotkey-hold var(--deck-hold-ms, 500ms) linear forwards;
+}
+/* 定时自动回落底部进度细条 */
+.live-deck .deck-hotkey-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  height: 2px;
+  pointer-events: none;
+  background: var(--accent);
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0;
+  transition: background-color 180ms, opacity 120ms;
+}
+.live-deck .deck-hotkey-pad[data-hotkey-mode=timed] .deck-hotkey-bar {
+  opacity: .9;
+}
+.live-deck .deck-hotkey-pad.is-expiring .deck-hotkey-bar {
+  background: var(--warn);
+}
+.live-deck .deck-hotkey-pad.is-expiring .deck-hotkey-badge {
+  background: color-mix(in srgb, var(--warn) 22%, transparent);
+  color: var(--warn);
 }
 .live-deck .deck-hotkey-pad:hover {
   color: var(--text);
@@ -294,6 +372,93 @@ html[data-theme=light] .live-deck .deck-tally.is-live {
 .live-deck .deck-hotkey-pad.is-active::before {
   background: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+/* 长按常驻态：琥珀锁定指示，与 10s 临时冷蓝一眼区分 */
+.live-deck .deck-hotkey-pad.is-pinned,
+.live-deck .deck-hotkey-pad.is-pinned:focus {
+  background: color-mix(in srgb, var(--warn) 14%, var(--field));
+  color: var(--text);
+  box-shadow: inset 0 0 0 1.5px var(--warn);
+}
+.live-deck .deck-hotkey-pad.is-pinned::before,
+.live-deck .deck-hotkey-pad.is-pinned:focus::before {
+  background: var(--warn);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 32%, transparent);
+}
+.live-deck .deck-hotkey-pad.is-pinned .deck-hotkey-badge {
+  background: color-mix(in srgb, var(--warn) 24%, transparent);
+  color: var(--warn);
+}
+.live-deck .deck-hotkey-pad.is-pinned .deck-hotkey-bar {
+  opacity: 1;
+  background: var(--warn);
+  transform: scaleX(1);
+}
+.live-deck .deck-hotkey-pad.is-pin-pop {
+  animation: deck-hotkey-pin-pop 300ms cubic-bezier(.22, 1, .36, 1);
+}
+@keyframes deck-hotkey-drain {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+@keyframes deck-hotkey-hold {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes deck-hotkey-pin-pop {
+  0% { transform: scale(.95); box-shadow: inset 0 0 0 1.5px var(--warn), 0 0 0 4px color-mix(in srgb, var(--warn) 34%, transparent); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-deck .deck-hotkey-pad.is-pin-pop,
+  .live-deck .deck-hotkey-pad.is-pressing .deck-hotkey-charge,
+  .live-deck .deck-hotkey-pad[data-hotkey-mode=timed] .deck-hotkey-bar {
+    animation: none !important;
+  }
+}
+
+/* 速查弹窗内自动回落时长选择条 */
+.deck-timeout-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border-radius: var(--r-ctl);
+  background: var(--field);
+  box-shadow: var(--inset-well);
+}
+.deck-timeout-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.deck-timeout-choices {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.deck-timeout-opt {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--muted);
+  font: 550 11.5px/1 var(--mono);
+  cursor: pointer;
+  transition: background-color 110ms, color 110ms, box-shadow 110ms;
+}
+.deck-timeout-opt:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.deck-timeout-opt.is-selected {
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: none;
 }
 
 /* 键盘触发瞬间的按键反馈 */
