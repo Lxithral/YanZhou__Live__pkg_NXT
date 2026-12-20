@@ -245,7 +245,7 @@ export function createLyricsRenderer(container, { sample = false } = {}) {
       lineDurationMs = current && lineEnd > lineStart ? lineEnd - lineStart : 0;
       playing = Boolean(state.transport.playing && position < state.transport.end);
     } else if (selected === 'manual') {
-      text = state.manual.current;
+      text = typeof state.manual?.current === 'string' ? state.manual.current : '';
       items = clock.lines;
       index = state.manual.index;
     }

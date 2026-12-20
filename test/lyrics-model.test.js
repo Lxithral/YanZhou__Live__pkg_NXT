@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { openLyricLibrary } from '../server/lyrics-library.js';
 import { buildLyricDocument, documentEnd, extractLrcMeta, formatLrcDocument, parseLrc, timelineIndex, validateDocument } from '../public/js/lyrics/lyrics-model.js';
 import { clampLyricsBoxWidth, computeLyricsScrollOffset } from '../public/js/render/lyrics-renderer.js';
 
@@ -162,4 +166,25 @@ test('lyrics fixed-width box clamps width cleanly and computes smooth horizontal
   assert.equal(computeLyricsScrollOffset({ overflow: 230, mode: 'manual', elapsedMs: 400 }), 0);
   const manMid = computeLyricsScrollOffset({ overflow: 230, mode: 'manual', elapsedMs: 1800 });
   assert.ok(manMid > 80 && manMid < 180, `expected manual scroll progress, got ${manMid}`);
+});
+
+test('validateDocument rejects LRC syntax hazards and library normalizes edge spaces stably', async () => {
+  const mk = (text) => [{ start: 1000, text, tokens: [], credit: false }];
+  assert.throws(() => validateDocument(mk('Hello <1:2> world')), /歌词格式无效/);
+  assert.throws(() => validateDocument(mk('[00:05.00] chorus')), /歌词格式无效/);
+  assert.throws(() => validateDocument([{ start: 1000, text: 'hello', tokens: [], credit: false, translation: '[00:02.00] tr' }]), /歌词格式无效/);
+  assert.throws(() => validateDocument([{ start: 1000, text: 'a<1:2>b', tokens: [{ start: 1000, text: 'a<1:2>b' }], credit: false }]), /歌词格式无效/);
+
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'yz-lrc-norm-'));
+  try {
+    const lib1 = await openLyricLibrary(dir);
+    const saved = await lib1.save('EdgeSpaces', mk('  hello world  '));
+    assert.equal(saved.doc[0].text, 'hello world');
+    const lib2 = await openLyricLibrary(dir);
+    const reloaded = await lib2.load(saved.id);
+    assert.equal(reloaded.version, saved.version);
+    assert.equal(reloaded.doc[0].text, 'hello world');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

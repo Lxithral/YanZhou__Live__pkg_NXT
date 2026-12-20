@@ -523,7 +523,7 @@ export function createSidebarRack({
     // 2. 歌词输出源状态
     const lState = lyricClock?.state;
     const lyricsVis = Boolean(mods.lyrics?.visible);
-    const songTitle = lyricClock?.song?.title || '';
+    const songTitle = lyricClock?.state?.song?.title || '';
     if (!lState) {
       setTelemetry(telLyrics, '同步中…', 'muted', '', animate);
     } else if (lState.armed && lState.source === 'timeline') {
@@ -556,7 +556,7 @@ export function createSidebarRack({
     // 3. 语音字幕状态
     const speechVis = Boolean(mods.speech?.visible);
     const hasSpeechText = Boolean(speechState?.text?.trim());
-    const phase = sharedAsr?.state;
+    const phase = sharedAsr?.phase;
     const speechListening = phase === 'listening' && sharedAsr?.owner === 'speech';
     if (speechListening && speechVis) {
       setTelemetry(telSpeech, '采集中 · 画面中', 'live', speechState?.text || '', animate);
@@ -603,6 +603,19 @@ export function createSidebarRack({
     if (activeTab === 'status') renderTelemetry({ animate: false });
   });
 
+  function onStorage(event) {
+    if (event.key === SCENE_STORAGE_KEY || event.key === null) {
+      savedSlots = loadSavedSlots();
+      renderScenes();
+      if (managing) renderManagePanel();
+    }
+    if ((event.key === NOTES_STORAGE_KEY || event.key === null) && notesInput && document.activeElement !== notesInput) {
+      notesInput.value = loadNotes();
+      updateNotesMeta();
+    }
+  }
+  window.addEventListener('storage', onStorage);
+
   setActiveTab(activeTab, { animate: false });
 
   return {
@@ -618,6 +631,7 @@ export function createSidebarRack({
     },
     destroy() {
       clearTimeout(telemetryTimer);
+      window.removeEventListener('storage', onStorage);
       offSync();
     },
   };

@@ -1,3 +1,5 @@
+import { serverNow } from '../core/server-clock.js';
+
 export function timecode(position) {
   const ms = Math.floor(position);
   return `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`;
@@ -11,11 +13,12 @@ export function createLyricsClock() {
   let documentLines = [];
   return {
     get state() { return state; },
+    get song() { return state?.song ?? null; },
     get doc() { return doc; },
     get lines() { return manualSource ?? documentLines; },
     get usesDocument() { return manualSource === null; },
     apply(message) {
-      const transit = Math.max(0, Math.min(2000, Date.now() - message.serverTime));
+      const transit = Math.max(0, Math.min(2000, serverNow() - message.serverTime));
       anchor = performance.now() - transit;
       state = message;
       if (message.doc) {

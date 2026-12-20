@@ -854,7 +854,7 @@ function renderLyricsCard() {
   } else if (manual) {
     readout.textContent = lState?.manual?.current || '手动字幕待推送';
   } else if (hasDoc) {
-    const title = lyricsClock.song?.title ? `${lyricsClock.song.title} · ` : '';
+    const title = lyricsClock.state?.song?.title ? `${lyricsClock.state.song.title} · ` : '';
     readout.textContent = `${title}${timecode(lyricsClock.position()).slice(0, -4)} / ${timecode(lState?.transport?.end ?? 0).slice(0, -4)}`;
   } else {
     readout.textContent = '未载入歌词';

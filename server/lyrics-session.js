@@ -84,10 +84,13 @@ export function createLyricsSession(initial, onChange) {
   function syncManualFromTimeline(posMs) {
     if (manual.lines !== null || !doc.length) return;
     const idx = timelineIndex(doc, posMs, end);
-    if (idx >= 0 && idx < documentLines.length) {
-      manual = { ...manual, index: idx, current: documentLines[idx] };
-    } else if (posMs < doc[0].start && documentLines.length) {
-      manual = { ...manual, index: 0, current: documentLines[0] };
+    let nextIdx;
+    if (idx >= 0 && idx < documentLines.length) nextIdx = idx;
+    else if (posMs < doc[0].start && documentLines.length) nextIdx = 0;
+    else return;
+    if (manual.index !== nextIdx || manual.current !== documentLines[nextIdx]) {
+      manual = { ...manual, index: nextIdx, current: documentLines[nextIdx] };
+      scheduleAuto();
     }
   }
 
@@ -103,8 +106,11 @@ export function createLyricsSession(initial, onChange) {
   }
 
   function selectLine(index) {
-    manual = { ...manual, index, current: manualLines()[index] };
+    const lines = manualLines();
+    if (!Number.isInteger(index) || index < 0 || index >= lines.length) return false;
+    manual = { ...manual, index, current: lines[index] };
     syncTimelineFromManual(index);
+    return true;
   }
 
   function scheduleAuto() {
@@ -118,7 +124,9 @@ export function createLyricsSession(initial, onChange) {
     const delay = manual.autoSeconds * 1000;
     deadline = performance.now() + delay;
     autoTimer = setTimeout(() => {
-      selectLine(manual.index + 1);
+      if (manual.index === null || !selectLine(manual.index + 1)) {
+        manual = { ...manual, autoSeconds: 0 };
+      }
       scheduleAuto();
       onChange();
     }, delay);
@@ -256,12 +264,12 @@ export function createLyricsSession(initial, onChange) {
     correct(event, wall = Date.now(), now = performance.now()) {
       if (!correction.enabled || !armed || source !== 'timeline' || startedAt === null || !doc.length) return false;
       const age = wall - event.at;
-      if (age < 0 || age > 2500 || now - age < startedAt || event.at <= lastObservation) return false;
+      if (age < 0 || age > 2500 || now - age < startedAt - 2 || event.at <= lastObservation) return false;
       lastObservation = event.at;
       const from = position(now);
       if (from >= end) return false;
       lyricIndex ??= indexLyrics(doc);
-      const observed = position(now - age);
+      const observed = position(Math.max(startedAt, now - age));
       const match = matchLyric(lyricIndex, event.text, observed);
       const delta = match ? match.position - observed : null;
       correction = { ...correction, offset: delta, confidence: match?.confidence ?? null, estimated: event.estimated };

@@ -259,7 +259,7 @@ export function createLxMusicService({
         album: decodeHtmlEntities(item.al?.name || ''),
         durationMs,
         durationText: formatDurationMs(durationMs),
-        cover: item.al?.picUrl ? `${item.al.picUrl.replace(/^http:/, 'https:')}?param=120y120` : '',
+        cover: item.al?.picUrl ? `${item.al.picUrl.replace(/^http:/, 'https:')}${item.al.picUrl.includes('?') ? '&' : '?'}param=120y120` : '',
       };
     });
   }
@@ -710,7 +710,7 @@ export function createLxMusicService({
     if (!LX_SOURCES.includes(source) || !id) {
       throw new Error('无效的音源或曲目 ID');
     }
-    const cacheKey = `${source}:${id}:${params.hash || ''}:${params.mrcUrl || ''}:${params.lrcUrl || ''}`;
+    const cacheKey = `${source}:${id}:${params.hash || ''}:${params.mrcUrl || ''}:${params.lrcUrl || ''}:${params.trcUrl || ''}`;
     const cached = lyricCache.get(cacheKey);
     if (cached) return cached;
 

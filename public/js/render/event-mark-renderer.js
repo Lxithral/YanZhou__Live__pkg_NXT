@@ -108,7 +108,7 @@ export function createEventMarkRenderer(container) {
   const labelEl = layer.body.querySelector('.event-mark-label');
   const titleEl = layer.body.querySelector('.event-mark-title');
   const lockup = layer.body.querySelector('.event-mark-lockup');
-  let fitted = { label: null, title: null, limit: 0 };
+  let fitted = { label: null, title: null, showMark: null, limit: 0 };
   let lastSettings = null;
 
   // 文字从角标左边缘排到画面右边缘；字号按可用宽度收缩，保证长标题不会飞出画面。
@@ -124,7 +124,7 @@ export function createEventMarkRenderer(container) {
     lastSettings = settings;
     titleEl.style.fontSize = `${TITLE_SIZE}px`;
     labelEl.style.fontSize = `${LABEL_SIZE}px`;
-    fitted = { label: null, title: null, limit: 0 };
+    fitted = { label: null, title: null, showMark: null, limit: 0 };
     if (layer.element.hidden) return;
     const limit = availableWidth(settings);
     if (!limit) return;
@@ -134,7 +134,7 @@ export function createEventMarkRenderer(container) {
       titleEl.style.fontSize = `${Math.max(MIN_TITLE_SIZE, TITLE_SIZE * factor)}px`;
       labelEl.style.fontSize = `${Math.max(MIN_LABEL_SIZE, LABEL_SIZE * factor)}px`;
     }
-    fitted = { label: labelEl.textContent, title: titleEl.textContent, limit: Math.round(limit) };
+    fitted = { label: labelEl.textContent, title: titleEl.textContent, showMark: !emblem.hidden, limit: Math.round(limit) };
   }
 
   // MiSans 是异步加载的，字体到位后重新量一次宽度。
@@ -163,7 +163,7 @@ export function createEventMarkRenderer(container) {
       layer.element.setAttribute('aria-label', [label.trim(), title.trim()].filter(Boolean).join(' · ') || '活动角标');
       layer.update({ ...settings, visible: Boolean(settings.visible) && hasContent });
       const limit = availableWidth(settings);
-      if (lastSettings?.label !== label || lastSettings?.title !== title || fitted.limit !== Math.round(limit)) fitText(settings);
+      if (lastSettings?.label !== label || lastSettings?.title !== title || fitted.showMark !== showMark || fitted.limit !== Math.round(limit)) fitText(settings);
     },
     getBounds: () => layer.getBounds(),
   };

@@ -239,3 +239,22 @@ test('server supports time:sync clock calibration, state:sync resync, and server
     await rm(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 });
+
+test('scoreboard and awards program imports truncate by code point without splitting surrogate pairs', () => {
+  const emojiStr = `${'A'.repeat(79)}🎵B`;
+  const scoreRes = applyScoreboardManagement({ entries: [], selectedId: null }, { action: 'import-programs', replace: true }, {
+    programItems: [{ id: 'p1', title: emojiStr, performer: emojiStr }],
+  });
+  const scoreName = scoreRes.entries[0].name;
+  assert.ok([...scoreName].length <= 80);
+  const scoreLast = scoreName.charCodeAt(scoreName.length - 1);
+  assert.equal(scoreLast >= 0xD800 && scoreLast <= 0xDBFF, false);
+
+  const awardsRes = applyScoreboardManagement({ entries: [], selectedId: null }, { action: 'awards-import-programs' }, {
+    programItems: [{ id: 'p1', title: emojiStr, performer: emojiStr }],
+  });
+  const awardName = awardsRes.awards.pool[0].name;
+  assert.ok([...awardName].length <= 80);
+  const awardLast = awardName.charCodeAt(awardName.length - 1);
+  assert.equal(awardLast >= 0xD800 && awardLast <= 0xDBFF, false);
+});

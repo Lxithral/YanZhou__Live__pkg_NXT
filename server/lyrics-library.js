@@ -16,13 +16,29 @@ const INVALID_FILENAME_CHARS = /[<>:"/\\|?*\u0000-\u001F\u007F]+/gu;
 
 function canonicalDoc(doc) {
   return doc.map((line) => {
+    let tokens = line.tokens.map((token) => ({ start: token.start, text: token.text }));
+    let text = line.text.trim();
+    if (tokens.length) {
+      while (tokens.length) {
+        const trimmed = tokens[0].text.trimStart();
+        if (trimmed) { tokens[0].text = trimmed; break; }
+        tokens.shift();
+      }
+      while (tokens.length) {
+        const last = tokens.length - 1;
+        const trimmed = tokens[last].text.trimEnd();
+        if (trimmed) { tokens[last].text = trimmed; break; }
+        tokens.pop();
+      }
+      if (tokens.length) text = tokens.map((token) => token.text).join('');
+    }
     const normalized = {
       start: line.start,
-      text: line.text,
-      tokens: line.tokens.map((token) => ({ start: token.start, text: token.text })),
+      text,
+      tokens,
       credit: line.credit,
     };
-    if (line.translation !== undefined) normalized.translation = line.translation;
+    if (line.translation !== undefined) normalized.translation = line.translation.trim();
     if (line.end !== undefined) normalized.end = line.end;
     return normalized;
   });
@@ -248,9 +264,16 @@ export async function openLyricLibrary(directory) {
       const legacy = await readLegacyJson(file.name);
       const written = await writeSong(legacy.id, legacy.title, legacy.artist, legacy.doc);
       const targetFile = fileById.get(legacy.id);
-      const verified = await readLrcFile(targetFile);
-      if (verified.id !== legacy.id || verified.version !== legacy.version) {
-        throw new Error('LRC 迁移回读校验不一致，已保留原 JSON 文件。');
+      try {
+        const verified = await readLrcFile(targetFile);
+        if (verified.id !== legacy.id || verified.version !== legacy.version) {
+          throw new Error('LRC 迁移回读校验不一致，已保留原 JSON 文件。');
+        }
+      } catch (verifyError) {
+        await unlink(path.join(directory, targetFile)).catch(() => {});
+        catalog.delete(legacy.id);
+        fileById.delete(legacy.id);
+        throw verifyError;
       }
       await unlink(path.join(directory, file.name)).catch(() => {});
       console.log(`[曲库] 已迁移旧版 JSON 歌词为 LRC：${file.name} → ${targetFile}`);
