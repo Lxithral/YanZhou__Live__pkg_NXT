@@ -227,7 +227,85 @@ async function runBrowserTask(name, task) {
     Object.assign(settings.modules.scoreboard, { entries: scores, selectedId: scores[0].id, boardTitle: '校园歌手大赛 · 实时得分榜' });
     Object.assign(settings.modules.countdown, { visible: true, target: new Date(Date.now() + 1800000).toISOString() });
     await fs.writeFile(path.join(directory, 'settings.json'), JSON.stringify(settings, null, 2));
-    app = await createPackagingServer({ settingsPath: path.join(directory, 'settings.json'), rootDir: ROOT, asr: { apiKey: '', connect() { throw new Error('Cloud connections are disabled in browser checks'); } } });
+    const makeMockCover = (c1, c2, label) =>
+      `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs><rect width="120" height="120" rx="18" fill="url(#g)"/><circle cx="60" cy="60" r="34" fill="rgba(0,0,0,.22)"/><circle cx="60" cy="60" r="10" fill="rgba(255,255,255,.85)"/><text x="60" y="106" text-anchor="middle" fill="#fff" font-family="sans-serif" font-size="14" font-weight="700">${label}</text></svg>`)}`;
+    const mockLxMusic = {
+      async search({ query, source = 'all' }) {
+        const catalog = [
+          {
+            source: 'kg', sourceLabel: '酷狗', id: 'MOCK_KG_1', hash: 'MOCK_KG_1',
+            title: '海阔天空', artist: 'Beyond', album: '乐与怒', durationMs: 324000, durationText: '05:24',
+            cover: makeMockCover('#fe4d00', '#18181f', 'BEYOND'),
+          },
+          {
+            source: 'wy', sourceLabel: '网易云', id: 'MOCK_WY_1',
+            title: '追光', artist: '烟洲民乐团', album: '校园艺术节现场', durationMs: 215000, durationText: '03:35',
+            cover: makeMockCover('#e11d48', '#2a121b', '追光'),
+          },
+          {
+            source: 'tx', sourceLabel: 'QQ', id: 'MOCK_TX_1',
+            title: '海阔天空（校园合唱版）', artist: 'Beyond / 烟洲合唱团', album: '粤语经典', durationMs: 318000, durationText: '05:18',
+            cover: makeMockCover('#10b981', '#0f2922', '合唱版'),
+          },
+        ];
+        const q = String(query || '').trim().toLowerCase();
+        const bySource = source === 'all' ? catalog : catalog.filter((t) => t.source === source);
+        const matched = bySource.filter((t) => !q || t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q));
+        const list = matched.length ? matched : bySource;
+        return {
+          query,
+          source,
+          page: 1,
+          list,
+          sources: {
+            wy: { ok: true, count: list.filter((t) => t.source === 'wy').length, ms: 18 },
+            tx: { ok: true, count: list.filter((t) => t.source === 'tx').length, ms: 22 },
+            kw: { ok: true, count: 0, ms: 15 },
+            kg: { ok: true, count: list.filter((t) => t.source === 'kg').length, ms: 20 },
+            mg: { ok: true, count: 0, ms: 16 },
+          },
+        };
+      },
+      async getLyric({ source, id }) {
+        if (id === 'MOCK_WY_1') {
+          return {
+            source, sourceLabel: '网易云', id,
+            rawLrc: '[00:01.000]作词：烟洲校园\n[00:12.000]穿过清晨微风 向着光芒奔跑\n[00:22.000]少年眼里有星河万丈',
+            wordLrc: '[00:12.000]<00:12.000>穿<00:12.500>过<00:13.000>清晨微风 向着光芒奔跑\n[00:22.000]<00:22.000>少<00:22.500>年<00:23.000>眼里有星河万丈',
+            tlyric: '',
+            rlyric: '',
+            hasWordTiming: true,
+            hasTranslation: false,
+            hasPhonetic: false,
+          };
+        }
+        return {
+          source, sourceLabel: source === 'tx' ? 'QQ' : '酷狗', id,
+          rawLrc: [
+            '[00:00.000]海阔天空 - Beyond',
+            '[00:02.000]词：黄家驹',
+            '[00:18.850]今天我 寒夜里看雪飘过 (gam1 tin1 ngo5)',
+            '[00:25.500]怀着冷却了的心窝飘远方',
+            '[00:32.000]Oh yeah',
+            '[00:36.000]原谅我这一生不羁放纵爱自由',
+            '[00:38.000]Forgive me for loving freedom all my life',
+          ].join('\n'),
+          wordLrc: [
+            '[00:18.850]<00:18.850>今<00:19.200>天<00:19.600>我 寒夜里看雪飘过 (gam1 tin1 ngo5)',
+            '[00:25.500]<00:25.500>怀<00:26.000>着<00:26.500>冷却了的心窝飘远方',
+            '[00:32.000]Oh yeah',
+            '[00:36.000]<00:36.000>原<00:37.000>谅我这一生不羁放纵爱自由',
+            '[00:38.000]Forgive me for loving freedom all my life',
+          ].join('\n'),
+          tlyric: '[00:18.850]Today I watch the snow in the cold night\n[00:25.500]Drifting afar with a cooled heart',
+          rlyric: '[00:18.850]gam1 tin1 ngo5 hon4 je6 leoi5 hon3 syut3 piu1 gwo3\n[00:25.500]waai4 zoek6 laang5 koek3 liu5 dik1 sam1 wo1',
+          hasWordTiming: true,
+          hasTranslation: true,
+          hasPhonetic: true,
+        };
+      },
+    };
+    app = await createPackagingServer({ settingsPath: path.join(directory, 'settings.json'), rootDir: ROOT, lxMusic: mockLxMusic, asr: { apiKey: '', connect() { throw new Error('Cloud connections are disabled in browser checks'); } } });
     const address = await app.listen(0, '127.0.0.1');
     const base = `http://127.0.0.1:${address.port}`;
     await seedFixture(base);

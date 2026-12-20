@@ -9,6 +9,7 @@ import { createEventMarkRenderer } from './render/event-mark-renderer.js';
 import { createCountdownRenderer } from './render/countdown-renderer.js';
 import { createTickerRenderer } from './render/ticker-renderer.js';
 import { createScoreboardRenderer } from './render/scoreboard-renderer.js';
+import { createCurtainRenderer } from './render/curtain-renderer.js';
 import { handleTimeSyncPong, sendTimeSync, startClockSync, syncFromServerTime } from './core/server-clock.js';
 
 const canvas = document.getElementById('overlay-canvas');
@@ -23,6 +24,8 @@ const RENDERERS = {
   ticker: createTickerRenderer(canvas),
   scoreboard: createScoreboardRenderer(canvas),
 };
+const curtain = createCurtainRenderer(canvas);
+let hasInitialState = false;
 const lyricsClock = createLyricsClock();
 let stage = { settings: null, showOrder: null };
 const avoidance = createAvoidance(RENDERERS, () => stage);
@@ -51,6 +54,8 @@ function applyState(settings, stageState, cleared = [], serverTime) {
     if (module) renderer.update(cleared.includes(moduleId) ? { ...module, immediate: true } : module);
   }
   RENDERERS.program.updateTicket(stageState?.ticket);
+  curtain.update(settings.curtain, { immediate: !hasInitialState });
+  hasInitialState = true;
   avoidance.schedule();
 }
 

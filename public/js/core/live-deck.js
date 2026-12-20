@@ -102,7 +102,7 @@ export function createLiveDeck({
   function makeBtn({ label, key, className = '', title = '', onClick }) {
     const btn = el('button', `deck-btn ${className}`.trim());
     btn.type = 'button';
-    if (title) btn.title = title;
+    if (title) btn.setAttribute('aria-label', title);
     const text = el('span', 'deck-btn-text', label);
     btn.append(text);
     if (key) btn.append(el('kbd', 'deck-key', key));
@@ -119,7 +119,7 @@ export function createLiveDeck({
     btn.type = 'button';
     btn.dataset.deckModule = item.id;
     btn.setAttribute('aria-pressed', 'false');
-    btn.title = `${item.label}（激活导播热键后按 ${item.key} 切换显隐）`;
+    btn.setAttribute('aria-label', `${item.label}（快捷键 ${item.key}）`);
     btn.append(el('span', 'deck-dot'), el('span', 'deck-btn-text', item.label), el('kbd', 'deck-key', item.key));
     btn.addEventListener('click', () => triggerToggle(item.id));
     layerGroup.append(btn);
@@ -151,7 +151,6 @@ export function createLiveDeck({
   const captionSwitch = el('div', 'deck-caption-switch');
   captionSwitch.setAttribute('role', 'group');
   captionSwitch.setAttribute('aria-label', '字幕互斥切换（歌词与主持字幕不同时出现）');
-  captionSwitch.title = '互斥切换：歌词字幕与主持语音字幕不同时出现';
   const captionPill = el('span', 'deck-cap-pill');
   captionPill.setAttribute('aria-hidden', 'true');
   captionSwitch.append(captionPill);
@@ -160,7 +159,7 @@ export function createLiveDeck({
     const btn = el('button', 'deck-cap-btn');
     btn.type = 'button';
     btn.dataset.capMode = item.id;
-    btn.title = item.title;
+    btn.setAttribute('aria-label', item.title);
     btn.setAttribute('aria-pressed', 'false');
     if (item.hasDot) btn.append(el('span', 'deck-cap-dot'));
     btn.append(el('span', '', item.label));
@@ -186,7 +185,6 @@ export function createLiveDeck({
   hotkeyPad.setAttribute('aria-pressed', 'false');
   hotkeyPad.setAttribute('aria-label', '导播显隐热键：点击开启或关闭，按 1–9 切换图层显隐，按 Esc 退出');
   hotkeyPad.dataset.hotkeyMode = 'idle';
-  hotkeyPad.title = '点击激活 1–9 图层显隐热键；再次点击、按 Esc 或切走窗口关闭';
 
   function setHotkeysActive(next) {
     const canActivate = document.hasFocus() && !document.hidden && !mount.hidden;
@@ -198,9 +196,6 @@ export function createLiveDeck({
     hotkeyPad.classList.toggle('is-active', active);
     hotkeyPad.setAttribute('aria-pressed', String(active));
     hotkeyLabel.textContent = active ? '导播热键 · 1–9 显隐' : '导播热键 · 点击激活';
-    hotkeyPad.title = active
-      ? '显隐热键已激活（按 1–9 切换图层显隐）；再次点击、按 Esc 或切走窗口关闭'
-      : '点击激活 1–9 图层显隐热键；再次点击、按 Esc 或切走窗口关闭';
   }
 
   function deactivate() {
@@ -432,7 +427,6 @@ export function createLiveDeck({
       ? `节目 ${currentItem.number || String(index + 1).padStart(2, '0')} / ${items.length}`
       : '节目单';
     progTitle.textContent = currentItem?.title || program?.current || '—';
-    progReadout.title = currentItem ? `${currentItem.title}${items[index + 1] ? ` · 下一个：${items[index + 1].title}` : ''}` : '';
     progPrev.btn.disabled = !connected || index <= 0;
     progNext.btn.disabled = !connected || !items.length || index >= items.length - 1;
 

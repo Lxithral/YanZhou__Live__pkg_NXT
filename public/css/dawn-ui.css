@@ -989,7 +989,7 @@ html[data-theme=light] .dawn-guard-btn .dawn-guard-lid {
   opacity: 0;
   transition: transform 220ms var(--pop), opacity 120ms var(--ease);
 }
-:is(.control-page, .lyric-page, .dock-page) input[type="checkbox"]:hover:not(:disabled) {
+:is(.control-page, .lyric-page, .dock-page) input[type="checkbox"]:hover:not(:disabled):not(:checked) {
   box-shadow: inset 0 0 0 1.35px var(--muted);
   background: var(--hover);
 }
@@ -999,6 +999,10 @@ html[data-theme=light] .dawn-guard-btn .dawn-guard-lid {
 :is(.control-page, .lyric-page, .dock-page) input[type="checkbox"]:checked {
   background: var(--accent);
   box-shadow: none;
+}
+:is(.control-page, .lyric-page, .dock-page) input[type="checkbox"]:checked:hover:not(:disabled) {
+  background: var(--accent-hover);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 :is(.control-page, .lyric-page, .dock-page) input[type="checkbox"]:checked::after {
   transform: rotate(42deg) scale(1);

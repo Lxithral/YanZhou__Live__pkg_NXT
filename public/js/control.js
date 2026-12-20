@@ -1,15 +1,30 @@
 import { bindStageControls, hasVisibleHosts } from './stage/stage-controls.js';
 import { createLogoRenderer } from './render/logo-renderer.js';
-import { createHostsRenderer } from './render/hosts-renderer.js';
+import { createHostsRenderer, resolveVisibleHostSlots } from './render/hosts-renderer.js';
 import { createProgramRenderer } from './render/program-renderer.js';
 import { createLyricsRenderer } from './render/lyrics-renderer.js';
 import { createLyricsClock, timecode } from './lyrics/lyrics-clock.js';
 import { createAvoidance } from './stage/stage-avoidance.js';
 import { createSpeechRenderer } from './render/speech-renderer.js';
 import { createEventMarkRenderer } from './render/event-mark-renderer.js';
-import { createCountdownRenderer } from './render/countdown-renderer.js';
+import { bindStealthSlider, computeStealthExtraPatch } from './core/stealth-slider.js';
+import {
+  computeCountdownState,
+  computeResumeNormalPatch,
+  computeStealthDelayPatch,
+  createCountdownRenderer,
+  formatClockMMSS,
+  formatLocalDateTime,
+  MIN_STEALTH_PACE,
+} from './render/countdown-renderer.js';
 import { createTickerRenderer } from './render/ticker-renderer.js';
 import { createScoreboardRenderer } from './render/scoreboard-renderer.js';
+import {
+  createCurtainRenderer,
+  DEFAULT_CURTAIN_COUNTDOWN_STATE,
+  DEFAULT_CURTAIN_STATE,
+} from './render/curtain-renderer.js';
+import { bindCurtainSlider, curtainToGateState, normalizeCurtainMode } from './core/curtain-slider.js';
 import { bindAsrControls } from './asr/asr-controls.js';
 import { bindTickerControls } from './stage/ticker-controls.js';
 import { bindScoreboardControls } from './stage/scoreboard-controls.js';
@@ -17,7 +32,7 @@ import { bindScoreboardControls } from './stage/scoreboard-controls.js';
 import { initThemedSelects } from './core/themed-select.js';
 import { createLiveDeck } from './core/live-deck.js';
 import { createSidebarRack } from './core/sidebar-rack.js';
-import { handleTimeSyncPong, sendTimeSync, startClockSync, syncFromServerTime } from './core/server-clock.js';
+import { handleTimeSyncPong, sendTimeSync, serverNow, startClockSync, syncFromServerTime } from './core/server-clock.js';
 import { bindDeckVisibility } from './core/deck-visibility.js';
 import { createLayerTimers } from './core/layer-timer.js';
 import {
@@ -45,7 +60,7 @@ const ANIMATION_OPTIONS = [
   ['scale-in', '缩放'],
 ];
 const DEFAULT_ANIMATION = { enter: 'fade-up', exit: 'fade-down', duration: 600 };
-const GEOMETRY_KEYS = new Set(['x', 'y', 'scale']);
+const GEOMETRY_KEYS = new Set(['x', 'y', 'scale', 'boxWidth']);
 const NO_CLAMP_KEYS = new Set(['x', 'y', 'scale', 'opacity', 'visible', 'autoHideAfterTear', 'autoLoadLyrics', 'animation', 'color', 'textColor', 'accentColor', 'queue', 'presets', 'speed', 'scrollMode']);
 
 const MODULES = {
@@ -120,10 +135,16 @@ const MODULES = {
     position: { x: 'hostsX', xRange: 'hostsXRange', xMax: 'hostsXMax', y: 'hostsY', yRange: 'hostsYRange', yMax: 'hostsYMax' },
     animation: { enter: 'hostsEnter', exit: 'hostsExit', duration: 'hostsDuration', durationNumber: 'hostsDurationNumber' },
     summary(module) {
-      const people = module.people ?? [];
-      const slot = (module.slots ?? [])[module.activeSlot ?? 0];
-      const person = people.find(({ id }) => id === slot?.personId);
-      return person ? [person.name, person.title].filter(Boolean).join(' · ') : '人物信息条';
+      const visible = resolveVisibleHostSlots(module);
+      if (visible.length > 1) {
+        const names = visible.map(({ person }) => person.name).join(' · ');
+        return `${names}（${visible.length}人联名）`;
+      }
+      if (visible.length === 1) {
+        const { person } = visible[0];
+        return [person.name, person.title].filter(Boolean).join(' · ');
+      }
+      return '人物信息条';
     },
   },
   program: {
@@ -148,6 +169,7 @@ const MODULES = {
       { key: 'accentColor', id: 'lyricsAccent', hexId: 'lyricsAccentHex', kind: 'color' },
       { key: 'textColor', id: 'lyricsTextColor', hexId: 'lyricsTextColorHex', kind: 'color' },
       { key: 'scale', id: 'lyricsScale', numberId: 'lyricsScaleNumber', kind: 'percent' },
+      { key: 'boxWidth', id: 'lyricsBoxWidth', numberId: 'lyricsBoxWidthNumber', kind: 'raw' },
       { key: 'opacity', id: 'lyricsOpacity', numberId: 'lyricsOpacityNumber', kind: 'opacity' },
     ],
     position: { x: 'lyricsX', xRange: 'lyricsXRange', xMax: 'lyricsXMax', y: 'lyricsY', yRange: 'lyricsYRange', yMax: 'lyricsYMax' },
@@ -207,14 +229,15 @@ const MODULES = {
 const FALLBACK_SETTINGS = {
   version: 5,
   canvas: { width: 1920, height: 1080 },
+  curtain: { ...DEFAULT_CURTAIN_STATE },
   modules: {
     speech: { visible: false, textColor: '#F4F0E8', x: 240, y: 848, scale: 1, opacity: 100, animation: { enter: 'fade', exit: 'fade', duration: 200 } },
     eventMark: { visible: false, showMark: true, label: '', title: '', textColor: '#F5E2BC', x: 1544, y: 940, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
-    countdown: { visible: false, label: '距离开始', target: '', textColor: '#F4F0E8', x: 760, y: 96, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 } },
+    countdown: { visible: false, label: '距离开始', target: '', stretch: null, textColor: '#F4F0E8', x: 760, y: 96, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 } },
     logo: { visible: false, variant: 'rhythm', showMark: true, title: '', subtitle: '', textColor: '#F4F0E8', weight: 500, x: 112, y: 70, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
-    hosts: { visible: false, label: '主持人', names: '', slotCount: 2, activeSlot: 0, style: 'h', customColors: false, accentColor: '#71C4DE', textColor: '#2C2C2E', x: 96, y: 912, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
+    hosts: { visible: false, label: '主持人', names: '', slotCount: 2, activeSlot: 0, displayMode: 'single', focusMode: 'equal', style: 'h', customColors: false, accentColor: '#71C4DE', textColor: '#2C2C2E', x: 96, y: 912, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
     program: { visible: false, autoHideAfterTear: false, autoLoadLyrics: true, label: '正在演出', current: '', nextLabel: '接下来', next: '', accentColor: '#A69AF5', textColor: '#F4F0E8', x: 1280, y: 770, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
-    lyrics: { visible: false, accentColor: '#F4F0E8', textColor: '#F4F0E8', x: 240, y: 678, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
+    lyrics: { visible: false, accentColor: '#F4F0E8', textColor: '#F4F0E8', boxWidth: 1440, x: 240, y: 678, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
     ticker: { visible: false, scrollMode: 'scroll', label: '现场通知', text: '', speed: 90, presets: [], accentColor: '#772B2C', textColor: '#F4F0E8', x: 96, y: 984, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 } },
     scoreboard: { visible: false, viewMode: 'single', label: '现场得分', boardTitle: '实时得分榜', topCount: 5, entries: [], selectedId: null, awards: { title: '获奖名单', activeTierId: '', tiers: [], pool: [] }, x: 1360, y: 520, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 500 } },
   },
@@ -260,6 +283,9 @@ measureStage.className = 'measure-stage';
 measureStage.setAttribute('aria-hidden', 'true');
 document.body.append(measureStage);
 for (const moduleId of MODULE_ORDER) previewRenderers[moduleId] = MODULES[moduleId].create($('previewCanvas'));
+const previewCurtain = createCurtainRenderer($('previewCanvas'));
+let curtainHydrated = false;
+let curtainTextTimer = 0;
 // 上屏先后顺序由服务端维护（只在内存里），预览与 OBS 输出用同一顺序计算自动避让。
 let showOrder = null;
 let ticketState;
@@ -293,6 +319,234 @@ $('speech-clear').onclick = () => { if (ready) socket.send(JSON.stringify({ type
 const sendWs = (message) => {
   if (ready && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
 };
+function applyExclusiveCaption(mode, { notify = false } = {}) {
+  const showLyrics = mode === 'lyrics';
+  const showSpeech = mode === 'speech';
+  if (!showLyrics) layerTimers.cancel('lyrics');
+  if (!showSpeech) layerTimers.cancel('speech');
+  // 先藏后显，保证观众画面绝不出现两行字幕同帧重叠
+  if (showSpeech) {
+    edit('lyrics', { visible: false });
+    edit('speech', { visible: true });
+  } else if (showLyrics) {
+    edit('speech', { visible: false });
+    edit('lyrics', { visible: true });
+  } else {
+    edit('lyrics', { visible: false });
+    edit('speech', { visible: false });
+  }
+  flush();
+  if (notify) {
+    const label = showLyrics ? '已切换：仅显示歌词字幕' : showSpeech ? '已切换：仅显示主持人字幕' : '已关闭全部字幕';
+    toast(label);
+  }
+}
+
+function createCaptionFloatDock({ onSelect }) {
+  const dock = $('captionFloatDock');
+  const tab = $('captionFloatTab');
+  const panel = $('captionFloatPanel');
+  const rail = $('captionFloatRail');
+  const pill = $('captionFloatPill');
+  const kicker = $('captionFloatKicker');
+  const group = $('captionModuleGroup');
+  const sidebar = document.querySelector('.module-sidebar');
+  const moduleList = document.querySelector('.module-list');
+  if (!dock || !panel || !rail || !sidebar) return { update() {}, syncPosition() {} };
+
+  const buttons = [...rail.querySelectorAll('[data-float-cap]')];
+  let isOpen = false;
+  let closeTimer = 0;
+  let lastMode = 'off';
+  let pillInitialized = false;
+  let lastConnected = false;
+
+  const isSuppressed = () =>
+    Boolean(document.querySelector('.timer-scrub-rail:not([hidden]), dialog[open]'));
+
+  function layoutBox(node) {
+    let x = 0;
+    let y = 0;
+    for (let cur = node; cur; cur = cur.offsetParent) {
+      x += cur.offsetLeft || 0;
+      y += cur.offsetTop || 0;
+    }
+    for (let p = node.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      x -= p.scrollLeft || 0;
+      y -= p.scrollTop || 0;
+    }
+    return {
+      left: x,
+      top: y,
+      right: x + node.offsetWidth,
+      bottom: y + node.offsetHeight,
+      width: node.offsetWidth,
+      height: node.offsetHeight,
+    };
+  }
+
+  function syncPosition() {
+    if (window.innerWidth <= 980) return;
+    // 用不受页面入场 transform 动画影响的真实布局坐标定位，彻底避免重载/切页时向左错位压住开关
+    const sbRect = layoutBox(sidebar);
+    if (!sbRect.width || !sbRect.height) return;
+    const grpRect = group ? layoutBox(group) : sbRect;
+    const rawY = grpRect.height > 0 ? grpRect.top + grpRect.height / 2 : sbRect.top + sbRect.height * 0.45;
+    const minY = Math.max(76, sbRect.top + 68);
+    const maxY = Math.min(window.innerHeight - 94, sbRect.bottom - 68);
+    const clampedY = Math.max(minY, Math.min(maxY, rawY));
+    dock.style.left = `${Math.round(sbRect.right)}px`;
+    dock.style.top = `${Math.round(clampedY)}px`;
+  }
+
+  function syncPill(immediate = false) {
+    const activeBtn = buttons.find((btn) => btn.dataset.floatCap === lastMode);
+    if (!activeBtn || !activeBtn.offsetHeight) {
+      pill.classList.remove('is-ready');
+      return;
+    }
+    const skip = immediate || !pillInitialized;
+    if (skip) pill.classList.add('is-no-anim');
+    else pill.classList.remove('is-no-anim');
+    pill.style.height = `${activeBtn.offsetHeight}px`;
+    pill.style.transform = `translate3d(0, ${activeBtn.offsetTop}px, 0)`;
+    pill.classList.add('is-ready');
+    if (skip) {
+      void pill.offsetHeight;
+      pill.classList.remove('is-no-anim');
+      pillInitialized = true;
+    }
+  }
+
+  function setOpen(next) {
+    clearTimeout(closeTimer);
+    closeTimer = 0;
+    const suppressed = isSuppressed();
+    dock.classList.toggle('is-suppressed', suppressed);
+    const effective = next && !suppressed;
+    if (effective === isOpen) return;
+    isOpen = effective;
+    if (isOpen) {
+      syncPosition();
+      syncPill(!pillInitialized);
+    }
+    dock.classList.toggle('is-open', isOpen);
+    group?.classList.toggle('is-dock-open', isOpen);
+  }
+
+  function inTriggerZone(x, y) {
+    if (tab) {
+      const t = tab.getBoundingClientRect();
+      if (t.width > 0 && x >= t.left - 4 && x <= t.right + 6 && y >= t.top - 4 && y <= t.bottom + 4) return true;
+    }
+    if (group) {
+      const g = group.getBoundingClientRect();
+      // 仅在「05 歌词字幕 / 06 语音字幕」右边缘附近感应展开，绝不波及其他模块
+      if (g.height > 0 && x >= g.right - 34 && x <= g.right + 14 && y >= g.top - 2 && y <= g.bottom + 2) return true;
+    }
+    return false;
+  }
+
+  function inOpenKeepZone(x, y) {
+    if (inTriggerZone(x, y)) return true;
+    const p = panel.getBoundingClientRect();
+    if (p.width > 0 && x >= p.left - 12 && x <= p.right + 4 && y >= p.top - 4 && y <= p.bottom + 4) return true;
+    // 仅允许从字幕分组右缘平移穿过狭缝进入悬浮舱时不断开
+    if (group && p.width > 0) {
+      const g = group.getBoundingClientRect();
+      if (x >= g.right - 12 && x <= p.left + 6 && y >= Math.min(g.top, p.top) - 2 && y <= Math.max(g.bottom, p.bottom) + 2) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  dock.addEventListener('pointerenter', () => setOpen(true));
+  tab?.addEventListener('click', () => setOpen(!isOpen));
+
+  document.addEventListener('pointermove', (event) => {
+    if (window.innerWidth <= 980) return;
+    if (isSuppressed()) {
+      setOpen(false);
+      return;
+    }
+    if (!isOpen) {
+      if (inTriggerZone(event.clientX, event.clientY)) setOpen(true);
+    } else if (!inOpenKeepZone(event.clientX, event.clientY)) {
+      setOpen(false);
+    }
+  }, { passive: true });
+  document.addEventListener('pointerleave', () => {
+    if (isOpen) setOpen(false);
+  });
+
+  document.addEventListener('pointerdown', (event) => {
+    if (event.target.closest?.('.module-timer')) {
+      setOpen(false);
+      dock.classList.add('is-suppressed');
+      return;
+    }
+    if (isOpen && !dock.contains(event.target) && !group?.contains(event.target)) {
+      setOpen(false);
+    }
+  });
+  document.addEventListener('pointerup', () => {
+    if (!isSuppressed()) dock.classList.remove('is-suppressed');
+  }, { passive: true });
+
+  dock.addEventListener('focusin', () => setOpen(true));
+  dock.addEventListener('focusout', (event) => {
+    if (!dock.contains(event.relatedTarget)) setOpen(false);
+  });
+
+  for (const btn of buttons) {
+    btn.addEventListener('click', () => {
+      if (btn.disabled) return;
+      onSelect(btn.dataset.floatCap);
+    });
+  }
+
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => syncPosition());
+    ro.observe(sidebar);
+    if (group) ro.observe(group);
+  }
+  moduleList?.addEventListener('scroll', () => syncPosition(), { passive: true });
+  window.addEventListener('resize', () => syncPosition(), { passive: true });
+  window.addEventListener('load', () => syncPosition(), { passive: true });
+  document.querySelector('.app-shell')?.addEventListener('animationend', () => syncPosition(), { passive: true });
+  document.fonts?.ready.then(() => syncPosition());
+
+  function update({ settings: nextSettings, connected }) {
+    lastConnected = Boolean(connected);
+    const l = Boolean(nextSettings?.modules?.lyrics?.visible);
+    const s = Boolean(nextSettings?.modules?.speech?.visible);
+    const mode = l && s ? 'both' : l ? 'lyrics' : s ? 'speech' : 'off';
+    const changed = mode !== lastMode;
+    lastMode = mode;
+
+    dock.dataset.capState = mode;
+    if (group) group.dataset.capState = mode;
+    if (kicker) kicker.textContent = mode === 'both' ? '字幕双开' : '字幕互斥';
+    for (const btn of buttons) {
+      const active = btn.dataset.floatCap === mode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+      btn.disabled = !lastConnected;
+    }
+    dock.classList.toggle('is-suppressed', isSuppressed());
+    syncPosition();
+    syncPill(!isOpen && !changed);
+  }
+
+  requestAnimationFrame(() => syncPosition());
+  return { update, syncPosition, setOpen };
+}
+
+const captionFloatDock = createCaptionFloatDock({
+  onSelect: (mode) => applyExclusiveCaption(mode, { notify: true }),
+});
+
 const liveDeck = createLiveDeck({
   mount: $('liveDeck'),
   onToggleModule(moduleId, visible) {
@@ -301,22 +555,7 @@ const liveDeck = createLiveDeck({
     flush();
   },
   onExclusiveCaption(mode) {
-    const showLyrics = mode === 'lyrics';
-    const showSpeech = mode === 'speech';
-    if (!showLyrics) layerTimers.cancel('lyrics');
-    if (!showSpeech) layerTimers.cancel('speech');
-    // 先藏后显，保证观众画面绝不出现两行字幕同帧重叠
-    if (showSpeech) {
-      edit('lyrics', { visible: false });
-      edit('speech', { visible: true });
-    } else if (showLyrics) {
-      edit('speech', { visible: false });
-      edit('lyrics', { visible: true });
-    } else {
-      edit('lyrics', { visible: false });
-      edit('speech', { visible: false });
-    }
-    flush();
+    applyExclusiveCaption(mode);
   },
   onNavigateProgram: (direction) => stageControls.navigateProgram(direction),
   onTearTicket: () => programTear.onclick(),
@@ -534,6 +773,7 @@ function loadSnapshot() {
     const data = JSON.parse(raw);
     if (!data || data.origin !== location.origin || !data.settings?.modules || !data.settings?.canvas) return false;
     settings = data.settings;
+    settings.curtain = { ...DEFAULT_CURTAIN_STATE, ...(settings.curtain ?? {}) };
     settings.modules.lyrics ??= structuredClone(FALLBACK_SETTINGS.modules.lyrics);
     settings.modules.speech ??= structuredClone(FALLBACK_SETTINGS.modules.speech);
     settings.modules.countdown ??= structuredClone(FALLBACK_SETTINGS.modules.countdown);
@@ -627,6 +867,7 @@ function updateConnection(state) {
   $('previewOffline').hidden = state === 'connected' || silentConnecting;
   // 应急清屏已移到导播条（先点一次待命、再点一次执行），这里不再有顶栏按钮。
   stageControls.render(settings, ready, { connecting: silentConnecting });
+  updateCurtainControls();
   updateSaveStatus();
 }
 
@@ -722,7 +963,6 @@ function renderControls() {
     const showing = moduleIsShowing(moduleId);
     const toggleLabel = `${module.visible ? '隐藏' : '显示'}${MODULES[moduleId].name}`;
     toggle.setAttribute('aria-label', toggleLabel);
-    toggle.title = toggleLabel;
     toggle.setAttribute('aria-pressed', String(module.visible));
     document.querySelector(`[data-module-button="${moduleId}"]`)?.classList.toggle('is-off', !showing);
     toggle.closest('.module-card')?.classList.toggle('is-live', showing);
@@ -770,7 +1010,9 @@ function updateSummary() {
 
 function updateSelection() {
   for (const moduleId of MODULE_ORDER) {
-    const selected = moduleId === activeModule && moduleIsShowing(moduleId);
+    const selected = moduleId === activeModule && (
+      moduleId === 'lyrics' ? Boolean(settings?.modules?.lyrics?.visible) : moduleIsShowing(moduleId)
+    );
     previewRenderers[moduleId].element.classList.toggle('is-selected', selected);
   }
 }
@@ -821,15 +1063,526 @@ function rebuildFocus() {
   fitFocus();
 }
 
+let countdownStealthTimer = 0;
+
+function applyStealthQuickAdd(mins) {
+  if (!ready) return;
+  const res = computeStealthDelayPatch(settings.modules.countdown, mins);
+  if (!res.ok) {
+    toast(res.reason);
+    return;
+  }
+  edit('countdown', res.patch);
+  flush();
+  updateCountdownStealthUI();
+  const note = res.clamped
+    ? `已达防穿帮最慢上限（0.55×）· 屏幕不变，真实剩 ${formatClockMMSS(res.realMs)}`
+    : `已暗延 +${mins} 分（屏幕数字不回跳 · 真实剩 ${formatClockMMSS(res.realMs)}）`;
+  toast(note);
+}
+
+function applyStealthCommitExtra(extraSec) {
+  if (!ready) return;
+  const res = computeStealthExtraPatch(settings.modules.countdown, extraSec);
+  if (!res.ok) {
+    if (res.reason) toast(res.reason);
+    updateCountdownStealthUI();
+    return;
+  }
+  edit('countdown', res.patch);
+  flush();
+  updateCountdownStealthUI();
+  if (res.resumed) {
+    toast(`已平滑恢复常速（当前剩 ${formatClockMMSS(res.displayMs)}，零跳秒）`);
+  } else {
+    toast(`已微调暗延 +${formatClockMMSS(res.extraMs)}（真实剩 ${formatClockMMSS(res.realMs)}）`);
+  }
+}
+
+const countdownStealthSlider = bindStealthSlider({
+  box: $('countdownStealthBox'),
+  range: $('countdownStealthRange'),
+  bubble: $('countdownStealthBubble'),
+  extraLabel: $('countdownStealthExtra'),
+  maxLabel: $('countdownStealthMax'),
+  buttons: [...document.querySelectorAll('[data-cd-stealth]')],
+  getCountdown: () => settings?.modules?.countdown,
+  isReady: () => ready,
+  onQuickAdd: applyStealthQuickAdd,
+  onCommitExtra: applyStealthCommitExtra,
+});
+
+function updateCountdownStealthUI() {
+  clearTimeout(countdownStealthTimer);
+  countdownStealthTimer = 0;
+  const box = $('countdownStealthBox');
+  const statusEl = $('countdownStealthStatus');
+  const resumeBtn = $('countdownResumeNormal');
+  if (!box || !statusEl) return;
+  const cd = settings?.modules?.countdown;
+  const st = computeCountdownState(cd);
+  const canDelay = Boolean(ready && st.hasTarget && st.displayMs > 1000);
+  for (const btn of box.querySelectorAll('[data-cd-stealth]')) {
+    btn.disabled = !canDelay;
+  }
+  box.dataset.stretched = String(st.isStretched);
+  if (resumeBtn) {
+    resumeBtn.hidden = !st.isStretched;
+    resumeBtn.disabled = !ready || !st.isStretched;
+  }
+  countdownStealthSlider.sync();
+  if (!st.hasTarget) {
+    statusEl.textContent = '设好目标时间后，可随时点按或拖动滑块偷偷放慢倒计时。';
+  } else if (st.finished) {
+    statusEl.textContent = '倒计时已归零（00:00）。重新设定未来时间后可继续暗延。';
+  } else if (st.isStretched) {
+    const secPerTick = (1 / st.pace).toFixed(2);
+    const hitFloor = st.pace <= MIN_STEALTH_PACE + 0.002 ? ' · 已达防穿帮缓速上限' : '';
+    statusEl.textContent = `暗延中 · 屏幕剩 ${formatClockMMSS(st.displayMs)} / 真实剩 ${formatClockMMSS(st.realMs)}（约 ${secPerTick}s/跳${hitFloor}）`;
+  } else {
+    statusEl.textContent = `常速运行 · 当前剩 ${formatClockMMSS(st.displayMs)}，点按上方按钮或拖动滑块即可隐蔽暗延`;
+  }
+  if (activeModule === 'countdown' && st.hasTarget && !st.finished) {
+    countdownStealthTimer = setTimeout(updateCountdownStealthUI, 500);
+  }
+}
+
+$('countdownResumeNormal')?.addEventListener('click', () => {
+  if (!ready) return;
+  const res = computeResumeNormalPatch(settings.modules.countdown);
+  if (!res.ok) return;
+  edit('countdown', res.patch);
+  flush();
+  updateCountdownStealthUI();
+  toast(`已平滑恢复常速（当前剩 ${formatClockMMSS(res.displayMs)}，零跳秒）`);
+});
+
+$('countdownTarget')?.addEventListener('input', () => {
+  if (settings?.modules?.countdown?.stretch) {
+    edit('countdown', { stretch: null });
+  }
+});
+
+const CURTAIN_PRESETS = Object.freeze({
+  opening: { label: '等待开场', title: '序幕将启 · 静候华章', subtitle: '中山市烟洲中学 · 校园直播' },
+  intermission: { label: '中场休息', title: '稍候精彩继续', subtitle: '中山市烟洲中学 · 校园直播' },
+  closing: { label: '圆满落幕', title: '盛会圆满落幕', subtitle: '感谢收看 · 中山市烟洲中学' },
+});
+const BLACK_CURTAIN_PRESETS = Object.freeze({
+  signal: { label: '信号调试', title: '直播信号调试中', subtitle: '现场正在快速处理，稍候恢复播出 · 中山市烟洲中学' },
+  pause: { label: '画面暂断', title: '画面暂时中断 · 请稍候', subtitle: '导播台正在切回现场画面 · 感谢耐心等待' },
+  adjust: { label: '现场调整', title: '现场临时调整 · 稍候继续', subtitle: '中山市烟洲中学 · 校园直播' },
+});
+
+let curtainPopTab = 'crimson';
+let countdownSubTab = 'stage';
+let curtainCdTimer = 0;
+
+function getCurtainState() {
+  const raw = settings?.curtain ?? {};
+  return {
+    ...DEFAULT_CURTAIN_STATE,
+    ...raw,
+    mode: normalizeCurtainMode(raw.mode),
+    showCountdown: Boolean(raw.showCountdown),
+    blackShowText: raw.blackShowText !== false,
+    countdown: {
+      ...DEFAULT_CURTAIN_COUNTDOWN_STATE,
+      ...(raw.countdown ?? {}),
+    },
+  };
+}
+
+function sendCurtainPatch(partial, { announce = false, toastText = '' } = {}) {
+  if (!ready || !socket || socket.readyState !== WebSocket.OPEN) return;
+  const cur = getCurtainState();
+  const next = {
+    ...cur,
+    ...partial,
+    countdown: partial.countdown ? { ...cur.countdown, ...partial.countdown } : cur.countdown,
+  };
+  next.mode = normalizeCurtainMode(next.mode);
+  next.showCountdown = Boolean(next.showCountdown);
+  next.blackShowText = next.blackShowText !== false;
+  settings.curtain = next;
+  previewCurtain.update(next);
+  updateCurtainControls();
+  updateCurtainCountdownUI();
+  saveSnapshot();
+  socket.send(JSON.stringify({ type: 'patch', id: crypto.randomUUID(), patch: { curtain: partial } }));
+  if (toastText) {
+    toast(toastText);
+  } else if (announce) {
+    const gateState = curtainToGateState(next);
+    const label = gateState === 'crimson-cd'
+      ? '已合拢朱红剧场绒幕 · 显示独立幕布倒计时'
+      : gateState === 'crimson'
+        ? '已合拢朱红剧场绒幕（覆盖全屏）'
+        : gateState === 'black'
+          ? '已切入纯黑紧急事故遮幕'
+          : '已撤除顶层幕布';
+    toast(label);
+  }
+}
+
+const curtainSlider = bindCurtainSlider({
+  root: $('curtainSlider'),
+  thumb: $('curtainThumb'),
+  buttons: [...document.querySelectorAll('#curtainSlider [data-curtain-state]')],
+  slideOnly: true,
+  onSelect: (patch) => sendCurtainPatch(patch, { announce: true }),
+  onOpenCopy: () => setCurtainPopoverOpen(true, { fromSlider: true }),
+  onCloseCopy: () => setCurtainPopoverOpen(false, { fromSlider: true }),
+});
+
+function setCurtainPopTab(tab) {
+  curtainPopTab = tab === 'black' ? 'black' : 'crimson';
+  for (const btn of document.querySelectorAll('#curtainPopTabs [data-curtain-tab]')) {
+    const active = btn.dataset.curtainTab === curtainPopTab;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  }
+  for (const pane of document.querySelectorAll('#curtainPopover [data-curtain-pane]')) {
+    pane.hidden = pane.dataset.curtainPane !== curtainPopTab;
+  }
+}
+
+let curtainPopCloseTimer = 0;
+function setCurtainPopoverOpen(open, { fromSlider = false } = {}) {
+  const pop = $('curtainPopover');
+  const copyStop = document.querySelector('#curtainSlider [data-curtain-state="off-copy"]');
+  if (!pop) return;
+  clearTimeout(curtainPopCloseTimer);
+  curtainPopCloseTimer = 0;
+  if (open) {
+    const mode = getCurtainState().mode;
+    if (mode === 'black') setCurtainPopTab('black');
+    else if (mode === 'crimson') setCurtainPopTab('crimson');
+    pop.classList.remove('is-closing');
+    pop.hidden = false;
+    copyStop?.setAttribute('aria-expanded', 'true');
+    if (!fromSlider) curtainSlider.setCopyOpen(true, { animate: true });
+    return;
+  }
+  copyStop?.setAttribute('aria-expanded', 'false');
+  if (!fromSlider) curtainSlider.setCopyOpen(false, { animate: true });
+  if (pop.hidden) return;
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  if (reduced) {
+    pop.hidden = true;
+    pop.classList.remove('is-closing');
+    return;
+  }
+  pop.classList.add('is-closing');
+  curtainPopCloseTimer = setTimeout(() => {
+    curtainPopCloseTimer = 0;
+    pop.hidden = true;
+    pop.classList.remove('is-closing');
+  }, 170);
+}
+
+function setCountdownSubTab(tab) {
+  countdownSubTab = tab === 'curtain' ? 'curtain' : 'stage';
+  for (const btn of document.querySelectorAll('#countdownSubTabs [data-cd-tab]')) {
+    const active = btn.dataset.cdTab === countdownSubTab;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  }
+  for (const pane of document.querySelectorAll('[data-module-panel="countdown"] [data-cd-pane]')) {
+    pane.hidden = pane.dataset.cdPane !== countdownSubTab;
+  }
+  if (countdownSubTab === 'curtain') updateCurtainCountdownUI();
+  else updateCountdownStealthUI();
+}
+
+function applyCurtainCdQuickAdd(mins) {
+  if (!ready) return;
+  const res = computeStealthDelayPatch(getCurtainState().countdown, mins);
+  if (!res.ok) {
+    toast(res.reason);
+    return;
+  }
+  sendCurtainPatch(
+    { countdown: res.patch },
+    {
+      toastText: res.clamped
+        ? `幕布倒计时已达最慢上限（0.55×）· 真实剩 ${formatClockMMSS(res.realMs)}`
+        : `幕布倒计时已暗延 +${mins} 分（屏幕不回跳 · 真实剩 ${formatClockMMSS(res.realMs)}）`,
+    },
+  );
+}
+
+function applyCurtainCdCommitExtra(extraSec) {
+  if (!ready) return;
+  const res = computeStealthExtraPatch(getCurtainState().countdown, extraSec);
+  if (!res.ok) {
+    if (res.reason) toast(res.reason);
+    updateCurtainCountdownUI();
+    return;
+  }
+  sendCurtainPatch(
+    { countdown: res.patch },
+    {
+      toastText: res.resumed
+        ? `幕布倒计时已平滑恢复常速（剩 ${formatClockMMSS(res.displayMs)}，零跳秒）`
+        : `幕布倒计时已微调暗延 +${formatClockMMSS(res.extraMs)}（真实剩 ${formatClockMMSS(res.realMs)}）`,
+    },
+  );
+}
+
+const curtainCdStealthSlider = bindStealthSlider({
+  box: $('curtainCdStealthBox'),
+  range: $('curtainCdStealthRange'),
+  bubble: $('curtainCdStealthBubble'),
+  extraLabel: $('curtainCdStealthExtra'),
+  maxLabel: $('curtainCdStealthMax'),
+  buttons: [...document.querySelectorAll('[data-curtain-cd-stealth]')],
+  getCountdown: () => getCurtainState().countdown,
+  isReady: () => ready,
+  onQuickAdd: applyCurtainCdQuickAdd,
+  onCommitExtra: applyCurtainCdCommitExtra,
+});
+
+function updateCurtainCountdownUI() {
+  clearTimeout(curtainCdTimer);
+  curtainCdTimer = 0;
+  const c = getCurtainState();
+  const cd = c.countdown;
+  const st = computeCountdownState(cd);
+  const liveOnCurtain = c.mode === 'crimson' && c.showCountdown;
+
+  const banner = $('curtainCdBanner');
+  if (banner) banner.dataset.live = String(liveOnCurtain);
+  const hint = $('curtainCdBannerHint');
+  if (hint) {
+    hint.textContent = liveOnCurtain
+      ? '正在朱红幕正中下方显示（仅由顶栏换挡门控显隐）'
+      : '顶栏滑块切至朱红后向上拨进「计时」即可显示';
+  }
+  const clockEl = $('curtainCdLiveClock');
+  if (clockEl) {
+    clockEl.textContent = st.hasTarget ? formatClockMMSS(st.displayMs) : '--:--';
+  }
+
+  const labelEl = $('curtainCdLabel');
+  const targetEl = $('curtainCdTarget');
+  if (labelEl) {
+    setInput('curtainCdLabel', cd.label);
+    labelEl.disabled = !ready;
+  }
+  if (targetEl) {
+    setInput('curtainCdTarget', cd.target);
+    targetEl.disabled = !ready;
+  }
+  for (const btn of document.querySelectorAll('[data-curtain-cd-quick]')) {
+    btn.disabled = !ready;
+  }
+
+  const box = $('curtainCdStealthBox');
+  const statusEl = $('curtainCdStealthStatus');
+  const resumeBtn = $('curtainCdResumeNormal');
+  if (!box || !statusEl) return;
+  const canDelay = Boolean(ready && st.hasTarget && st.displayMs > 1000);
+  for (const btn of box.querySelectorAll('[data-curtain-cd-stealth]')) {
+    btn.disabled = !canDelay;
+  }
+  box.dataset.stretched = String(st.isStretched);
+  if (resumeBtn) {
+    resumeBtn.hidden = !st.isStretched;
+    resumeBtn.disabled = !ready || !st.isStretched;
+  }
+  curtainCdStealthSlider.sync();
+  if (!st.hasTarget) {
+    statusEl.textContent = '设好幕布倒计时目标时间后，可随时点按或拖动滑块偷偷放慢。';
+  } else if (st.finished) {
+    statusEl.textContent = '幕布倒计时已归零（00:00）。重新设定未来时间后可继续暗延。';
+  } else if (st.isStretched) {
+    const secPerTick = (1 / st.pace).toFixed(2);
+    const hitFloor = st.pace <= MIN_STEALTH_PACE + 0.002 ? ' · 已达防穿帮缓速上限' : '';
+    statusEl.textContent = `暗延中 · 屏幕剩 ${formatClockMMSS(st.displayMs)} / 真实剩 ${formatClockMMSS(st.realMs)}（约 ${secPerTick}s/跳${hitFloor}）`;
+  } else {
+    statusEl.textContent = `常速运行 · 当前剩 ${formatClockMMSS(st.displayMs)}，点按上方按钮或拖动滑块即可隐蔽暗延`;
+  }
+  if (activeModule === 'countdown' && countdownSubTab === 'curtain' && st.hasTarget && !st.finished) {
+    curtainCdTimer = setTimeout(updateCurtainCountdownUI, 500);
+  }
+}
+
+function updateCurtainControls({ immediate = false } = {}) {
+  const c = getCurtainState();
+  const gateState = curtainToGateState(c);
+  curtainSlider.setDisabled(!ready);
+  curtainSlider.sync(c, { immediate });
+  const ctl = $('curtainControl');
+  if (ctl) {
+    ctl.dataset.mode = c.mode;
+    ctl.dataset.state = gateState;
+  }
+  const badge = $('curtainStateBadge');
+  if (badge) {
+    badge.textContent = gateState === 'crimson-cd'
+      ? '朱红 + 计时中'
+      : c.mode === 'crimson'
+        ? '朱红合幕中'
+        : c.mode === 'black'
+          ? '黑幕应急中'
+          : '未遮盖';
+  }
+  const fields = [
+    ['curtainTitle', c.title],
+    ['curtainSubtitle', c.subtitle],
+    ['curtainBlackTitle', c.blackTitle],
+    ['curtainBlackSubtitle', c.blackSubtitle],
+  ];
+  for (const [id, val] of fields) {
+    const el = $(id);
+    if (el) {
+      setInput(id, val);
+      el.disabled = !ready;
+    }
+  }
+  const markEl = $('curtainShowMark');
+  if (markEl) {
+    markEl.checked = Boolean(c.showMark);
+    markEl.disabled = !ready;
+  }
+  const blackShowEl = $('curtainBlackShowText');
+  if (blackShowEl) {
+    blackShowEl.checked = Boolean(c.blackShowText);
+    blackShowEl.disabled = !ready;
+  }
+  for (const chip of document.querySelectorAll('[data-curtain-preset]')) {
+    const preset = CURTAIN_PRESETS[chip.dataset.curtainPreset];
+    chip.disabled = !ready;
+    chip.classList.toggle('is-matched', Boolean(preset && preset.title === c.title && preset.subtitle === c.subtitle));
+  }
+  for (const chip of document.querySelectorAll('[data-black-preset]')) {
+    const preset = BLACK_CURTAIN_PRESETS[chip.dataset.blackPreset];
+    chip.disabled = !ready;
+    chip.classList.toggle('is-matched', Boolean(preset && preset.title === c.blackTitle && preset.subtitle === c.blackSubtitle));
+  }
+}
+
+$('curtainPopoverClose')?.addEventListener('click', () => setCurtainPopoverOpen(false));
+document.addEventListener('pointerdown', (event) => {
+  const pop = $('curtainPopover');
+  const ctl = $('curtainControl');
+  if (pop && !pop.hidden && ctl && !ctl.contains(event.target)) setCurtainPopoverOpen(false);
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && $('curtainPopover') && !$('curtainPopover').hidden) {
+    setCurtainPopoverOpen(false);
+  }
+});
+
+for (const btn of document.querySelectorAll('#curtainPopTabs [data-curtain-tab]')) {
+  btn.addEventListener('click', () => setCurtainPopTab(btn.dataset.curtainTab));
+}
+for (const btn of document.querySelectorAll('#countdownSubTabs [data-cd-tab]')) {
+  btn.addEventListener('click', () => setCountdownSubTab(btn.dataset.cdTab));
+}
+$('curtainOpenCdSettings')?.addEventListener('click', () => {
+  setCurtainPopoverOpen(false);
+  selectModule('countdown');
+  setCountdownSubTab('curtain');
+});
+
+for (const chip of document.querySelectorAll('[data-curtain-preset]')) {
+  chip.addEventListener('click', () => {
+    const preset = CURTAIN_PRESETS[chip.dataset.curtainPreset];
+    if (!preset || !ready) return;
+    clearTimeout(curtainTextTimer);
+    curtainTextTimer = 0;
+    sendCurtainPatch({ title: preset.title, subtitle: preset.subtitle }, { toastText: `已填入朱红幕「${preset.label}」文案，可随时自由微调` });
+  });
+}
+for (const chip of document.querySelectorAll('[data-black-preset]')) {
+  chip.addEventListener('click', () => {
+    const preset = BLACK_CURTAIN_PRESETS[chip.dataset.blackPreset];
+    if (!preset || !ready) return;
+    clearTimeout(curtainTextTimer);
+    curtainTextTimer = 0;
+    sendCurtainPatch({ blackTitle: preset.title, blackSubtitle: preset.subtitle, blackShowText: true }, { toastText: `已填入黑幕「${preset.label}」应急文案` });
+  });
+}
+
+function bindCurtainTextInput(id, key) {
+  const el = $(id);
+  if (!el) return;
+  const push = () => {
+    clearTimeout(curtainTextTimer);
+    curtainTextTimer = 0;
+    sendCurtainPatch({ [key]: el.value });
+  };
+  el.addEventListener('input', () => {
+    settings.curtain = { ...getCurtainState(), [key]: el.value };
+    previewCurtain.update(settings.curtain);
+    clearTimeout(curtainTextTimer);
+    curtainTextTimer = setTimeout(push, 140);
+  });
+  el.addEventListener('change', push);
+}
+bindCurtainTextInput('curtainTitle', 'title');
+bindCurtainTextInput('curtainSubtitle', 'subtitle');
+bindCurtainTextInput('curtainBlackTitle', 'blackTitle');
+bindCurtainTextInput('curtainBlackSubtitle', 'blackSubtitle');
+$('curtainShowMark')?.addEventListener('change', (event) => {
+  sendCurtainPatch({ showMark: event.target.checked });
+});
+$('curtainBlackShowText')?.addEventListener('change', (event) => {
+  sendCurtainPatch({ blackShowText: event.target.checked });
+});
+
+// 独立幕布倒计时表单绑定（位于 07 倒计时面板第二页）
+let curtainCdLabelTimer = 0;
+$('curtainCdLabel')?.addEventListener('input', (event) => {
+  const value = event.target.value;
+  settings.curtain = { ...getCurtainState(), countdown: { ...getCurtainState().countdown, label: value } };
+  previewCurtain.update(settings.curtain);
+  clearTimeout(curtainCdLabelTimer);
+  curtainCdLabelTimer = setTimeout(() => {
+    curtainCdLabelTimer = 0;
+    sendCurtainPatch({ countdown: { label: value } });
+  }, 140);
+});
+$('curtainCdLabel')?.addEventListener('change', (event) => {
+  clearTimeout(curtainCdLabelTimer);
+  curtainCdLabelTimer = 0;
+  sendCurtainPatch({ countdown: { label: event.target.value } });
+});
+$('curtainCdTarget')?.addEventListener('input', (event) => {
+  sendCurtainPatch({ countdown: { target: event.target.value, stretch: null } });
+});
+$('curtainCdTarget')?.addEventListener('change', (event) => {
+  sendCurtainPatch({ countdown: { target: event.target.value, stretch: null } });
+});
+for (const btn of document.querySelectorAll('[data-curtain-cd-quick]')) {
+  btn.addEventListener('click', () => {
+    const mins = Number(btn.dataset.curtainCdQuick);
+    if (!ready || !Number.isFinite(mins) || mins <= 0) return;
+    const target = formatLocalDateTime(serverNow() + mins * 60_000);
+    sendCurtainPatch({ countdown: { target, stretch: null } }, { toastText: `已设定幕布倒计时 ${mins} 分钟` });
+  });
+}
+$('curtainCdResumeNormal')?.addEventListener('click', () => {
+  if (!ready) return;
+  const res = computeResumeNormalPatch(getCurtainState().countdown);
+  if (!res.ok) return;
+  sendCurtainPatch({ countdown: res.patch }, { toastText: `幕布倒计时已平滑恢复常速（剩 ${formatClockMMSS(res.displayMs)}，零跳秒）` });
+});
+
 function render() {
   updateActiveUI();
   updateSaveStatus();
   if (!hasServerState) {
     renderTicketControl();
     updateSummary();
+    updateCurtainControls({ immediate: true });
+    updateCurtainCountdownUI();
     $('speech-clear').disabled = !ready;
     liveDeck.update({ connected: ready, settings: null, stage: { ticket: ticketState }, lyricClock: lyricsClock, speechState });
     sidebarRack.update({ connected: ready, settings: null, lyricClock: lyricsClock, speechState, sharedAsr });
+    captionFloatDock.update({ connected: ready, settings: null });
     return;
   }
   stageControls.render(settings, ready, { connecting: !ready && connectGrace });
@@ -838,7 +1591,14 @@ function render() {
   renderTicketControl();
   speechAsr.update(sharedAsr, ready);
   $('speech-clear').disabled = !ready;
+  captionFloatDock.update({ connected: ready, settings });
+  updateCountdownStealthUI();
   for (const moduleId of MODULE_ORDER) previewRenderers[moduleId].update(settings.modules[moduleId]);
+  const curtainState = getCurtainState();
+  previewCurtain.update(curtainState, { immediate: !curtainHydrated });
+  updateCurtainControls({ immediate: !curtainHydrated });
+  updateCurtainCountdownUI();
+  curtainHydrated = true;
   renderControls();
   updateSummary();
   updateSelection();
@@ -847,6 +1607,7 @@ function render() {
   avoidance.schedule();
   liveDeck.update({ connected: ready, settings, stage: { ticket: ticketState }, lyricClock: lyricsClock, speechState });
   sidebarRack.update({ connected: ready, settings, lyricClock: lyricsClock, speechState, sharedAsr });
+  captionFloatDock.update({ connected: ready, settings });
 }
 
 function selectModule(moduleId) {
@@ -889,6 +1650,7 @@ function applyServerState(message) {
   const firstState = !hasServerState;
   hasServerState = true;
   settings = structuredClone(message.settings);
+  settings.curtain = { ...DEFAULT_CURTAIN_STATE, ...(settings.curtain ?? {}) };
   for (const moduleId of message.cleared ?? []) {
     layerTimers.cancel(moduleId);
     localIntent.delete(`${moduleId}.visible`);
@@ -942,6 +1704,7 @@ function applyServerState(message) {
   updateConnection('connected');
   liveDeck.update({ connected: ready, settings, stage: { ticket: ticketState }, lyricClock: lyricsClock, speechState });
   sidebarRack.update({ connected: ready, settings, lyricClock: lyricsClock, speechState, sharedAsr });
+  captionFloatDock.update({ connected: ready, settings });
   // 拖动中收到的回执只更新数据，松手后统一重绘；首次同步立即首帧渲染，避免空白延迟与旧占位闪烁。
   saveSnapshot();
   if (drag?.moved) return;
@@ -1284,7 +2047,7 @@ function bindPicker() {
   const dragOn = (element, onMove) => {
     element.addEventListener('pointerdown', (event) => {
       event.preventDefault();
-      element.setPointerCapture(event.pointerId);
+      try { element.setPointerCapture(event.pointerId); } catch {}
       onMove(event);
       const move = (e) => onMove(e);
       const stop = () => {
@@ -1416,7 +2179,6 @@ function bindChoiceField(moduleId, field) {
     button.type = 'button';
     button.setAttribute('role', 'radio');
     button.dataset.value = id;
-    button.title = hint;
     // 缩略图直接用原项目的 presetPreview 渲染真实样式，再按按钮尺寸缩放。
     button.innerHTML = '<span class="style-thumb" aria-hidden="true"></span><span class="style-name"></span>';
     const HostAppearance = globalThis.HostAppearance;
@@ -1533,7 +2295,8 @@ function bindDrag() {
     const element = previewRenderers[moduleId].element;
     element.addEventListener('pointerdown', (event) => {
       if (layoutLocked || event.button !== 0 || !settings.modules[moduleId].visible) return;
-      if (['lyrics', 'speech'].includes(moduleId) && element.dataset.hasContent !== 'true') return;
+      if (getCurtainState().mode !== 'off') return;
+      if (moduleId === 'speech' && element.dataset.hasContent !== 'true') return;
       const wasSelected = activeModule === moduleId;
       event.preventDefault();
       selectModule(moduleId);
@@ -1542,6 +2305,12 @@ function bindDrag() {
       const renderer = previewRenderers[moduleId];
       const limits = positionLimits(renderer);
       const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+      const baseLeft = parseFloat(element.style.left) || 0;
+      const baseTop = parseFloat(element.style.top) || 0;
+      const startOffset = { dx: 0, dy: 0, ...avoidance.offsets()[moduleId] };
+      // 从屏幕上肉眼看到的真实视觉位置起拖，松手时直接落在该位置，杜绝松手闪跳回旧避让偏移
+      const visualX = clamp(Math.round(baseLeft + startOffset.dx), limits.minX, limits.maxX);
+      const visualY = clamp(Math.round(baseTop + startOffset.dy), limits.minY, limits.maxY);
       drag = {
         module: moduleId,
         pointerId: event.pointerId,
@@ -1549,28 +2318,28 @@ function bindDrag() {
         startY: event.clientY,
         clientX: event.clientX,
         clientY: event.clientY,
-        // 从画面上实际显示的位置开始拖（保存的位置可能超出当前尺寸允许的范围）。
-        x: clamp(settings.modules[moduleId].x, limits.minX, limits.maxX),
-        y: clamp(settings.modules[moduleId].y, limits.minY, limits.maxY),
-        left: parseFloat(element.style.left) || 0,
-        top: parseFloat(element.style.top) || 0,
+        x: visualX,
+        y: visualY,
+        left: baseLeft,
+        top: baseTop,
         zoom: previewZoom,
-        // 尺寸在拖动中不变，开始时量一次，之后每帧不再强制布局。
         limits,
         bounds: renderer.getBounds(),
-        offset: { dx: 0, dy: 0, ...avoidance.offsets()[moduleId] },
+        offset: { dx: 0, dy: 0 },
         moved: false,
         frame: 0,
       };
-      element.setPointerCapture(event.pointerId);
+      try { element.setPointerCapture(event.pointerId); } catch {}
     });
     element.addEventListener('pointermove', (event) => {
       if (!drag || drag.module !== moduleId || event.pointerId !== drag.pointerId) return;
       if (!drag.moved) {
         if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return;
         drag.moved = true;
+        drag.left = parseFloat(element.style.left) || 0;
+        drag.top = parseFloat(element.style.top) || 0;
         $('previewStage').classList.add('dragging');
-        // 拖动中各模块的避让偏移保持不动，被拖的模块不会跳；松手后再统一计算。
+        // 拖动中各模块的避让偏移保持不动，被拖的模块不会跳；松手后同帧同步结算。
         avoidance.freeze(true);
       }
       drag.clientX = event.clientX;
@@ -1590,13 +2359,10 @@ function bindDrag() {
       $('previewStage').classList.remove('dragging');
       flush();
       if (finished.moved) {
-        const { dx, dy } = finished.programOffset ?? finished.offset;
         element.classList.add('avoid-still');
-        element.style.translate = dx || dy ? `${Math.round(dx)}px ${Math.round(dy)}px` : '';
+        element.style.translate = '';
         render();
-        void element.offsetWidth;
-        element.classList.remove('avoid-still');
-        avoidance.freeze(false);
+        avoidance.freeze(false, { flush: true, stillElement: element });
       }
     };
     element.addEventListener('pointerup', endDrag);
@@ -1743,6 +2509,8 @@ function initDawnEnhancements() {
   attachNumberScrubs(document);
   attachSlidingSegmented(document.querySelector('.background-switch'));
   attachSlidingSegmented($('scoreboardTabs'));
+  attachSlidingSegmented($('curtainPopTabs'));
+  attachSlidingSegmented($('countdownSubTabs'));
   for (const moduleId of MODULE_ORDER) {
     const mod = MODULES[moduleId];
     const def = FALLBACK_SETTINGS.modules[moduleId];

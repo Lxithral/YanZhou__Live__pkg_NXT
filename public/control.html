@@ -17,20 +17,89 @@
 <body class="control-page is-connect-grace is-hydrating">
   <header class="app-header">
     <div class="brand">
-      <span class="brand-mark" role="img" aria-label="烟洲直播包装" title="烟洲直播包装"></span>
+      <span class="brand-mark" role="img" aria-label="烟洲直播包装"></span>
     </div>
     <nav class="page-nav" aria-label="页面">
       <a href="/control.html" aria-current="page"><span class="page-nav-pill" aria-hidden="true"></span><span class="page-nav-label" data-nav-label="control">主控台</span></a>
       <a href="/lyrics.html"><span class="page-nav-label" data-nav-label="lyrics">歌词台</span></a>
     </nav>
+    <span class="header-divider curtain-header-divider" aria-hidden="true"></span>
+    <div class="curtain-ctl" id="curtainControl" data-mode="off" data-state="off">
+      <div class="curtain-slider dawn-liquid-gate is-dual-gate" id="curtainSlider" role="radiogroup" aria-label="顶层幕布双岔换挡门（朱红上拨计时，关上拨文案，右黑幕）" data-mode="off" data-state="off" style="--curtain-x: 1; --curtain-y: 1">
+        <svg class="curtain-gate-shell" viewBox="0 0 214 48" preserveAspectRatio="none" aria-hidden="true">
+          <path class="curtain-gate-body" d="M 10,0 H 58 A 10,10 0 0 1 68,10 V 18 Q 68,23 71,23 Q 74,23 74,18 V 10 A 10,10 0 0 1 84,0 H 130 A 10,10 0 0 1 140,10 V 16 Q 140,22 147,22 H 204 A 10,10 0 0 1 214,32 V 38 A 10,10 0 0 1 204,48 H 10 A 10,10 0 0 1 0,38 V 10 A 10,10 0 0 1 10,0 Z"/>
+          <path class="curtain-gate-rail" d="M 35,13 V 35 H 179 M 107,13 V 35"/>
+          <path class="curtain-guide-trace" d=""/>
+        </svg>
+        <span class="curtain-thumb" id="curtainThumb" aria-hidden="true"></span>
+        <button type="button" class="curtain-stop is-crimson-cd" data-curtain-state="crimson-cd" data-curtain-mode="crimson" role="radio" aria-checked="false" aria-label="朱红绒幕与独立倒计时"><svg class="curtain-ico" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7.5" r="4.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7 5.2v2.4l1.7 1.1M5.4 1.8h3.2" fill="none" stroke="currentColor" stroke-width="1.25"/></svg><span>计时</span></button>
+        <button type="button" class="curtain-stop is-off-copy" data-curtain-state="off-copy" data-curtain-mode="off" role="radio" aria-checked="false" aria-controls="curtainPopover" aria-expanded="false" aria-label="幕布双文案设置"><svg class="curtain-ico" viewBox="0 0 14 14" aria-hidden="true"><path d="M9.6 2.2a1.4 1.4 0 0 1 2 2L5.5 10.3l-2.7.7.7-2.7 6.1-6.1z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/><path d="M8.3 3.5l2 2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg><span>文案</span></button>
+        <button type="button" class="curtain-stop is-crimson" data-curtain-state="crimson" data-curtain-mode="crimson" role="radio" aria-checked="false" aria-label="朱红剧场绒幕"><svg class="curtain-ico" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2.6h4.4v8.8H2zM7.6 2.6H12v8.8H7.6z" fill="currentColor" stroke="none" opacity=".92"/><path d="M2 2.6h10" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span>朱红</span></button>
+        <button type="button" class="curtain-stop is-off is-active" data-curtain-state="off" data-curtain-mode="off" role="radio" aria-checked="true" aria-label="关闭顶层幕布"><svg class="curtain-ico" viewBox="0 0 14 14" aria-hidden="true"><rect x="2.2" y="3.2" width="9.6" height="7.6" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M4.4 3.4v7.2M9.6 3.4v7.2" fill="none" stroke="currentColor" stroke-width="1.1" opacity=".42"/></svg><span>关</span></button>
+        <button type="button" class="curtain-stop is-black" data-curtain-state="black" data-curtain-mode="black" role="radio" aria-checked="false" aria-label="纯黑紧急事故遮幕"><svg class="curtain-ico" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="currentColor" stroke="none"/></svg><span>黑幕</span></button>
+      </div>
+      <div class="curtain-popover" id="curtainPopover" role="dialog" aria-label="双幕文案独立设置" hidden>
+        <div class="curtain-pop-head">
+          <div class="curtain-pop-title">
+            <strong>幕布文案设置</strong>
+            <span class="curtain-pop-badge" id="curtainStateBadge">未遮盖</span>
+          </div>
+          <button type="button" class="curtain-pop-close" id="curtainPopoverClose" aria-label="关闭幕布设置">×</button>
+        </div>
+        <div class="curtain-pop-tabs" id="curtainPopTabs" role="tablist" aria-label="选择要编辑的幕布文案">
+          <button type="button" role="tab" data-curtain-tab="crimson" aria-selected="true" class="active">朱红剧场幕</button>
+          <button type="button" role="tab" data-curtain-tab="black" aria-selected="false">黑幕应急事故</button>
+        </div>
+        <div class="curtain-pop-pane" data-curtain-pane="crimson">
+          <div class="curtain-presets" role="group" aria-label="朱红幕常用文案预设">
+            <button type="button" class="curtain-preset-chip" data-curtain-preset="opening">等待开场</button>
+            <button type="button" class="curtain-preset-chip" data-curtain-preset="intermission">中场休息</button>
+            <button type="button" class="curtain-preset-chip" data-curtain-preset="closing">圆满落幕</button>
+          </div>
+          <label class="field curtain-pop-field">
+            <span class="field-label">朱红幕主标题</span>
+            <input type="text" id="curtainTitle" maxlength="60" placeholder="序幕将启 · 静候华章">
+          </label>
+          <label class="field curtain-pop-field">
+            <span class="field-label">朱红幕副标题</span>
+            <input type="text" id="curtainSubtitle" maxlength="80" placeholder="校园直播 · 敬请期待">
+          </label>
+          <label class="curtain-pop-check">
+            <input type="checkbox" id="curtainShowMark" checked>
+            <span>合幕时展示中央校徽与金纹</span>
+          </label>
+          <button type="button" class="curtain-pop-link" id="curtainOpenCdSettings">前往设置独立幕布倒计时（07 倒计时 · 第二页）→</button>
+        </div>
+        <div class="curtain-pop-pane" data-curtain-pane="black" hidden>
+          <p class="curtain-pop-note">纯黑幕布专用于突发直播事故应急遮挡，不支持向上拨入倒计时；取消勾选文字开关可切为彻底无字黑屏。</p>
+          <label class="curtain-pop-check">
+            <input type="checkbox" id="curtainBlackShowText" checked>
+            <span>黑幕开启时显示应急提示文字</span>
+          </label>
+          <div class="curtain-presets" role="group" aria-label="黑幕应急事故文案预设">
+            <button type="button" class="curtain-preset-chip" data-black-preset="signal">信号调试</button>
+            <button type="button" class="curtain-preset-chip" data-black-preset="pause">画面暂断</button>
+            <button type="button" class="curtain-preset-chip" data-black-preset="adjust">现场调整</button>
+          </div>
+          <label class="field curtain-pop-field">
+            <span class="field-label">应急主标题</span>
+            <input type="text" id="curtainBlackTitle" maxlength="60" placeholder="直播信号调试中">
+          </label>
+          <label class="field curtain-pop-field">
+            <span class="field-label">应急副标题</span>
+            <input type="text" id="curtainBlackSubtitle" maxlength="80" placeholder="现场正在快速处理，稍候恢复播出">
+          </label>
+        </div>
+      </div>
+    </div>
     <div class="header-actions">
       <a class="button output-link" href="/overlay.html" target="_blank" rel="noopener">打开输出</a>
-      <button type="button" class="button" id="copyOutputUrl" title="复制 OBS 浏览器来源地址（/overlay.html）">复制 OBS 地址</button>
-      <button type="button" class="button" id="copyDockUrl" title="复制 OBS 自定义浏览器停靠面板地址（/dock.html）">复制 OBS 面板</button>
-      <button type="button" class="button deck-toggle" id="deckToggle" aria-pressed="true" title="隐藏底部导播条"><svg class="deck-toggle-icon" viewBox="0 0 16 16" aria-hidden="true"><rect class="deck-icon-frame" x="1.75" y="2.25" width="12.5" height="11.5" rx="2.25"/><rect class="deck-icon-bar" x="3.5" y="9.6" width="9" height="2.4" rx="1"/></svg><span>导播条</span></button>
+      <button type="button" class="button" id="copyOutputUrl">复制 OBS 地址</button>
+      <button type="button" class="button" id="copyDockUrl">复制 OBS 面板</button>
+      <button type="button" class="button deck-toggle" id="deckToggle" aria-pressed="true"><svg class="deck-toggle-icon" viewBox="0 0 16 16" aria-hidden="true"><rect class="deck-icon-frame" x="1.75" y="2.25" width="12.5" height="11.5" rx="2.25"/><rect class="deck-icon-bar" x="3.5" y="9.6" width="9" height="2.4" rx="1"/></svg><span>导播条</span></button>
       <span class="header-divider" aria-hidden="true"></span>
       <div class="theme-switch dawn-theme-ctl" role="group" aria-label="界面主题">
-        <button type="button" class="dawn-auto-btn" data-theme-option="auto" title="跟随系统主题" aria-label="跟随系统主题" aria-pressed="false">自动</button>
+        <button type="button" class="dawn-auto-btn" data-theme-option="auto" aria-label="跟随系统主题" aria-pressed="false">自动</button>
         <span class="dn-wrap">
           <span class="dn" aria-hidden="true">
             <span class="dn-k">
@@ -39,12 +108,12 @@
             </span>
             <i class="st"></i><i class="st"></i><i class="st"></i>
           </span>
-          <button type="button" class="dn-hit dn-hit-light" data-theme-option="light" title="浅色主题" aria-label="浅色主题" aria-pressed="false"></button>
-          <button type="button" class="dn-hit dn-hit-dark" data-theme-option="dark" title="深色主题" aria-label="深色主题" aria-pressed="false"></button>
+          <button type="button" class="dn-hit dn-hit-light" data-theme-option="light" aria-label="浅色主题" aria-pressed="false"></button>
+          <button type="button" class="dn-hit dn-hit-dark" data-theme-option="dark" aria-label="深色主题" aria-pressed="false"></button>
         </span>
       </div>
       <span class="connection-status is-pending" id="connectionStatus" role="status"><i></i><span id="connectionText"></span></span>
-      <a class="button github-link" href="https://github.com/Lxithral/YanZhou__Live__pkg_NXT" target="_blank" rel="noopener noreferrer" aria-label="打开 GitHub 仓库（新标签页）" title="GitHub 仓库（新标签页）">
+      <a class="button github-link" href="https://github.com/Lxithral/YanZhou__Live__pkg_NXT" target="_blank" rel="noopener noreferrer" aria-label="打开 GitHub 仓库（新标签页）">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
       </a>
     </div>
@@ -56,59 +125,61 @@
       <div class="module-list" role="group" aria-label="包装模块列表">
         <div class="module-corner-pair" role="group" aria-label="常驻角标">
           <div class="module-card is-corner active">
-            <button type="button" class="module-item active" data-module-button="logo" aria-current="true" title="Logo 挂角（快捷键 1）">
+            <button type="button" class="module-item active" data-module-button="logo" aria-current="true">
               <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">01</span><strong class="module-name">Logo</strong>
             </button>
-            <button type="button" class="module-toggle" data-module-visibility="logo" aria-pressed="false" aria-label="隐藏Logo 挂角" title="切换 Logo 挂角显隐"><span class="module-switch-thumb" aria-hidden="true"></span></button>
+            <button type="button" class="module-toggle" data-module-visibility="logo" aria-pressed="false" aria-label="隐藏Logo 挂角"><span class="module-switch-thumb" aria-hidden="true"></span></button>
           </div>
           <div class="module-card is-corner">
-            <button type="button" class="module-item" data-module-button="eventMark" title="活动角标（快捷键 2）">
+            <button type="button" class="module-item" data-module-button="eventMark">
               <span class="module-tally" aria-hidden="true"></span><span class="module-ch" aria-hidden="true">02</span><strong class="module-name">角标</strong>
             </button>
-            <button type="button" class="module-toggle" data-module-visibility="eventMark" aria-pressed="false" aria-label="隐藏活动角标" title="切换活动角标显隐"><span class="module-switch-thumb" aria-hidden="true"></span></button>
+            <button type="button" class="module-toggle" data-module-visibility="eventMark" aria-pressed="false" aria-label="隐藏活动角标"><span class="module-switch-thumb" aria-hidden="true"></span></button>
           </div>
         </div>
         <div class="module-card">
-          <button type="button" class="module-item" data-module-button="hosts" title="人物信息条（快捷键 3）">
+          <button type="button" class="module-item" data-module-button="hosts">
             <span class="module-tally" aria-hidden="true"></span><span class="module-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.6"/><path d="M3.2 13.5c.6-2.5 2.5-3.8 4.8-3.8s4.2 1.3 4.8 3.8"/></svg></span><span class="module-ch" aria-hidden="true">03</span><strong class="module-name">人物信息条</strong>
           </button>
-          <button type="button" class="module-toggle" data-module-visibility="hosts" aria-pressed="false" aria-label="隐藏人物信息条" title="切换人物信息条显隐"><span class="module-switch-thumb" aria-hidden="true"></span></button>
+          <button type="button" class="module-toggle" data-module-visibility="hosts" aria-pressed="false" aria-label="隐藏人物信息条"><span class="module-switch-thumb" aria-hidden="true"></span></button>
         </div>
         <div class="module-card">
-          <button type="button" class="module-item" data-module-button="program" title="节目单（快捷键 4）">
+          <button type="button" class="module-item" data-module-button="program">
             <span class="module-tally" aria-hidden="true"></span><span class="module-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="2.2" y="3.2" width="11.6" height="9.6" rx="2"/><path d="M5.5 6.5h5M5.5 9.5h3.5"/></svg></span><span class="module-ch" aria-hidden="true">04</span><strong class="module-name">节目单</strong>
           </button>
-          <button type="button" class="module-toggle" data-module-visibility="program" aria-pressed="false" aria-label="隐藏节目单" title="切换节目单显隐"><span class="module-switch-thumb" aria-hidden="true"></span></button>
+          <button type="button" class="module-toggle" data-module-visibility="program" aria-pressed="false" aria-label="隐藏节目单"><span class="module-switch-thumb" aria-hidden="true"></span></button>
+        </div>
+        <div class="module-caption-group" id="captionModuleGroup" data-cap-state="off" role="group" aria-label="字幕互斥图层组">
+          <div class="module-card">
+            <button type="button" class="module-item" data-module-button="lyrics">
+              <span class="module-tally" aria-hidden="true"></span><span class="module-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M6.2 12V4.4l6.6-1.4v7.6"/><circle cx="4.5" cy="12" r="1.7"/><circle cx="11.1" cy="10.6" r="1.7"/></svg></span><span class="module-ch" aria-hidden="true">05</span><strong class="module-name">歌词字幕</strong>
+            </button>
+            <button type="button" class="module-toggle" data-module-visibility="lyrics" aria-pressed="false" aria-label="隐藏歌词字幕"><span class="module-switch-thumb" aria-hidden="true"></span></button>
+          </div>
+          <div class="module-card">
+            <button type="button" class="module-item" data-module-button="speech">
+              <span class="module-tally" aria-hidden="true"></span><span class="module-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="5.8" y="2.2" width="4.4" height="7.4" rx="2.2"/><path d="M3.6 7.8a4.4 4.4 0 0 0 8.8 0M8 12.2v1.8"/></svg></span><span class="module-ch" aria-hidden="true">06</span><strong class="module-name">语音字幕</strong>
+            </button>
+            <button type="button" class="module-toggle" data-module-visibility="speech" aria-pressed="false" aria-label="隐藏语音字幕"><span class="module-switch-thumb" aria-hidden="true"></span></button>
+          </div>
         </div>
         <div class="module-card">
-          <button type="button" class="module-item" data-module-button="lyrics" title="歌词字幕（快捷键 5）">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M6.2 12V4.4l6.6-1.4v7.6"/><circle cx="4.5" cy="12" r="1.7"/><circle cx="11.1" cy="10.6" r="1.7"/></svg></span><span class="module-ch" aria-hidden="true">05</span><strong class="module-name">歌词字幕</strong>
-          </button>
-          <button type="button" class="module-toggle" data-module-visibility="lyrics" aria-pressed="false" aria-label="隐藏歌词字幕" title="切换歌词字幕显隐"><span class="module-switch-thumb" aria-hidden="true"></span></button>
-        </div>
-        <div class="module-card">
-          <button type="button" class="module-item" data-module-button="speech" title="语音字幕（快捷键 6）">
-            <span class="module-tally" aria-hidden="true"></span><span class="module-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="5.8" y="2.2" width="4.4" height="7.4" rx="2.2"/><path d="M3.6 7.8a4.4 4.4 0 0 0 8.8 0M8 12.2v1.8"/></svg></span><span class="module-ch" aria-hidden="true">06</span><strong class="module-name">语音字幕</strong>
-          </button>
-          <button type="button" class="module-toggle" data-module-visibility="speech" aria-pressed="false" aria-label="隐藏语音字幕" title="切换语音字幕显隐"><span class="module-switch-thumb" aria-hidden="true"></span></button>
-        </div>
-        <div class="module-card">
-          <button type="button" class="module-item" data-module-button="countdown" title="倒计时（快捷键 7）">
+          <button type="button" class="module-item" data-module-button="countdown">
             <span class="module-tally" aria-hidden="true"></span><span class="module-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8.8" r="5"/><path d="M8 6.2v2.7l1.8 1.2M6.2 2h3.6"/></svg></span><span class="module-ch" aria-hidden="true">07</span><strong class="module-name">倒计时</strong>
           </button>
-          <button type="button" class="module-toggle" data-module-visibility="countdown" aria-pressed="false" aria-label="隐藏倒计时" title="切换倒计时显隐"><span class="module-switch-thumb" aria-hidden="true"></span></button>
+          <button type="button" class="module-toggle" data-module-visibility="countdown" aria-pressed="false" aria-label="隐藏倒计时"><span class="module-switch-thumb" aria-hidden="true"></span></button>
         </div>
         <div class="module-card">
-          <button type="button" class="module-item" data-module-button="ticker" title="公告条（快捷键 8）">
+          <button type="button" class="module-item" data-module-button="ticker">
             <span class="module-tally" aria-hidden="true"></span><span class="module-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2.5 9.2V6.8l7.8-3v8.4l-7.8-3z"/><path d="M12.5 6.4c.8.8.8 2.4 0 3.2"/></svg></span><span class="module-ch" aria-hidden="true">08</span><strong class="module-name">公告条</strong>
           </button>
-          <button type="button" class="module-toggle" data-module-visibility="ticker" aria-pressed="false" aria-label="隐藏公告条" title="切换公告条显隐"><span class="module-switch-thumb" aria-hidden="true"></span></button>
+          <button type="button" class="module-toggle" data-module-visibility="ticker" aria-pressed="false" aria-label="隐藏公告条"><span class="module-switch-thumb" aria-hidden="true"></span></button>
         </div>
         <div class="module-card">
-          <button type="button" class="module-item" data-module-button="scoreboard" title="评分卡（快捷键 9）">
+          <button type="button" class="module-item" data-module-button="scoreboard">
             <span class="module-tally" aria-hidden="true"></span><span class="module-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M5 3h6v3.6a3 3 0 0 1-6 0V3z"/><path d="M5 4.2H3.2a1.4 1.4 0 0 0 0 2.8H5M11 4.2h1.8a1.4 1.4 0 0 1 0 2.8H11M8 9.6V13M5.5 13h5"/></svg></span><span class="module-ch" aria-hidden="true">09</span><strong class="module-name">评分卡</strong>
           </button>
-          <button type="button" class="module-toggle" data-module-visibility="scoreboard" aria-pressed="false" aria-label="隐藏评分卡" title="切换评分卡显隐"><span class="module-switch-thumb" aria-hidden="true"></span></button>
+          <button type="button" class="module-toggle" data-module-visibility="scoreboard" aria-pressed="false" aria-label="隐藏评分卡"><span class="module-switch-thumb" aria-hidden="true"></span></button>
         </div>
       </div>
       <div class="sidebar-rack" id="sidebarRack">
@@ -116,8 +187,8 @@
           <div class="rack-head">
             <h3>自定义场景</h3>
             <div class="rack-head-actions">
-              <button type="button" class="rack-mini-btn" id="sceneSaveToggle" aria-pressed="false" title="点击后再点下方场景槽，可将当前画面图层组合覆盖保存">存当前</button>
-              <button type="button" class="rack-mini-btn" id="sceneManageToggle" aria-pressed="false" hidden title="重命名或清空已保存的场景">管理</button>
+              <button type="button" class="rack-mini-btn" id="sceneSaveToggle" aria-pressed="false">存当前</button>
+              <button type="button" class="rack-mini-btn" id="sceneManageToggle" aria-pressed="false" hidden>管理</button>
             </div>
           </div>
           <div class="scene-grid" id="sceneGrid"></div>
@@ -156,6 +227,31 @@
         </section>
       </div>
     </aside>
+    <div class="caption-float-dock" id="captionFloatDock" data-cap-state="off" role="group" aria-label="字幕互斥悬浮快捷切换">
+      <div class="caption-float-tab" id="captionFloatTab" aria-hidden="true">
+        <i data-dot="lyrics"></i>
+        <i data-dot="speech"></i>
+        <i data-dot="off"></i>
+      </div>
+      <div class="caption-float-panel" id="captionFloatPanel">
+        <span class="caption-float-kicker" id="captionFloatKicker">字幕互斥</span>
+        <div class="caption-float-rail" id="captionFloatRail">
+          <span class="caption-float-pill" id="captionFloatPill" aria-hidden="true"></span>
+          <button type="button" class="caption-float-btn" data-float-cap="lyrics" aria-pressed="false">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 12V4.4l6.6-1.4v7.6"/><circle cx="4.5" cy="12" r="1.7"/><circle cx="11.1" cy="10.6" r="1.7"/></svg>
+            <span>歌词</span>
+          </button>
+          <button type="button" class="caption-float-btn" data-float-cap="speech" aria-pressed="false">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.8" y="2.2" width="4.4" height="7.4" rx="2.2"/><path d="M3.6 7.8a4.4 4.4 0 0 0 8.8 0M8 12.2v1.8"/></svg>
+            <span>主持</span>
+          </button>
+          <button type="button" class="caption-float-btn is-active" data-float-cap="off" aria-pressed="true">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M4.3 4.3l7.4 7.4"/></svg>
+            <span>关</span>
+          </button>
+        </div>
+      </div>
+    </div>
     <main class="monitor-column" id="monitorColumn">
       <div class="section-heading">
         <h1>画面监看<span class="heading-tag">选中 <b id="activeModuleTag">Logo 挂角</b></span></h1>
@@ -165,14 +261,14 @@
           <div class="preview-live"><span class="pgm-badge" aria-hidden="true">PGM</span><span class="preview-label">节目画面</span><span class="canvas-dimensions">1920 × 1080</span><span class="preview-zoom" id="previewScale">100%</span></div>
           <div class="preview-tools">
             <div class="background-switch" role="group" aria-label="预览背景">
-              <button type="button" data-background="dark" aria-label="实色灰底预览背景" aria-pressed="false" title="实色灰底"><span class="bg-sample dark"></span></button>
-              <button type="button" data-background="light" aria-label="浅色预览背景" aria-pressed="false" title="浅色背景"><span class="bg-sample light"></span></button>
-              <button type="button" class="active" data-background="checker" aria-label="中灰棋盘格预览背景" aria-pressed="true" title="棋盘格"><span class="bg-sample checker"></span></button>
+              <button type="button" data-background="dark" aria-label="实色灰底预览背景" aria-pressed="false"><span class="bg-sample dark"></span></button>
+              <button type="button" data-background="light" aria-label="浅色预览背景" aria-pressed="false"><span class="bg-sample light"></span></button>
+              <button type="button" class="active" data-background="checker" aria-label="中灰棋盘格预览背景" aria-pressed="true"><span class="bg-sample checker"></span></button>
             </div>
             <span class="tool-separator"></span>
             <label class="check-label" for="safeAreaToggle"><input type="checkbox" id="safeAreaToggle" checked><span>安全区</span></label>
-            <label class="check-label" for="autoAvoidToggle" title="优先避让字幕，两个角标位置固定"><input type="checkbox" id="autoAvoidToggle" checked><span>自动避让</span></label>
-            <label class="check-label" for="lockLayoutToggle" title="锁定后禁止在预览画布误拖模块位置"><input type="checkbox" id="lockLayoutToggle"><span>锁定布局</span></label>
+            <label class="check-label" for="autoAvoidToggle"><input type="checkbox" id="autoAvoidToggle" checked><span>自动避让</span></label>
+            <label class="check-label" for="lockLayoutToggle"><input type="checkbox" id="lockLayoutToggle"><span>锁定布局</span></label>
           </div>
         </div>
         <div class="preview-stage" id="previewStage" data-background="checker" tabindex="0" aria-label="位置预览，可拖动或用方向键移动">
@@ -202,7 +298,7 @@
         <div class="ticket-controls" id="programTicketControls" hidden>
           <button type="button" class="button" id="programTear" aria-describedby="programTearHint" disabled>撕开票根</button>
           <label class="check-label" for="programAutoHideAfterTear"><input type="checkbox" id="programAutoHideAfterTear"><span>撕票后隐藏</span></label>
-          <label class="check-label" for="programAutoLoadLyrics" title="切到已关联歌词的节目时自动预载到 00:00 待命"><input type="checkbox" id="programAutoLoadLyrics" checked><span>自动预载歌词</span></label>
+          <label class="check-label" for="programAutoLoadLyrics"><input type="checkbox" id="programAutoLoadLyrics" checked><span>自动预载歌词</span></label>
           <p id="programTearHint" class="ticket-hint"></p>
         </div>
         <div class="module-panel" data-module-panel="logo">
@@ -330,7 +426,7 @@
             <div class="skip-notice" id="skip-notice" role="status" hidden>
               <svg class="skip-notice-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v4M8 11.1v.15"/></svg>
               <span class="skip-notice-text" id="skip-notice-text"></span>
-              <button type="button" class="skip-notice-close" id="skip-notice-close" aria-label="关闭提示" title="关闭提示"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button>
+              <button type="button" class="skip-notice-close" id="skip-notice-close" aria-label="关闭提示"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button>
             </div>
             <div class="lyrics-playlist-progress">
               <label for="lyricsProgress">歌曲进度</label>
@@ -345,6 +441,7 @@
               <div class="field"><label class="field-label" for="lyricsAccent">强调色</label><div class="color-control"><button type="button" class="color-swatch" id="lyricsAccent" aria-label="标签色，打开取色器"></button><input id="lyricsAccentHex" class="hex-input" type="text" maxlength="7" aria-label="标签色十六进制值" spellcheck="false"></div></div>
               <div class="field"><label class="field-label" for="lyricsTextColor">文字颜色</label><div class="color-control"><button type="button" class="color-swatch" id="lyricsTextColor" aria-label="文字颜色，打开取色器"></button><input id="lyricsTextColorHex" class="hex-input" type="text" maxlength="7" aria-label="文字颜色十六进制值" spellcheck="false"></div></div>
               <div class="field"><label class="field-label" for="lyricsScale">整体大小</label><div class="slider-line"><input id="lyricsScale" class="range-input" type="range" min="25" max="300" step="1"><div class="number-unit"><input id="lyricsScaleNumber" type="number" min="25" max="300" step="1" aria-label="整体大小百分比"><span>%</span></div></div></div>
+              <div class="field"><label class="field-label" for="lyricsBoxWidth">歌词框宽度</label><div class="slider-line"><input id="lyricsBoxWidth" class="range-input" type="range" min="480" max="1760" step="10"><div class="number-unit"><input id="lyricsBoxWidthNumber" type="number" min="480" max="1760" step="10" aria-label="歌词框宽度像素"><span>px</span></div></div></div>
               <div class="field"><label class="field-label" for="lyricsOpacity">不透明度</label><div class="slider-line"><input id="lyricsOpacity" class="range-input" type="range" min="0" max="100" step="1"><div class="number-unit"><input id="lyricsOpacityNumber" type="number" min="0" max="100" step="1" aria-label="不透明度百分比"><span>%</span></div></div></div>
             </div>
           </details>
@@ -483,11 +580,38 @@
           </details>
         </div>
         <div class="module-panel" data-module-panel="countdown" hidden>
+          <div class="cd-subtabs" id="countdownSubTabs" role="tablist" aria-label="倒计时设置分页">
+            <button type="button" role="tab" id="cdTabStage" data-cd-tab="stage" aria-selected="true" class="active">画面倒计时</button>
+            <button type="button" role="tab" id="cdTabCurtain" data-cd-tab="curtain" aria-selected="false">幕布倒计时</button>
+          </div>
+          <div class="cd-pane" id="countdownPaneStage" data-cd-pane="stage" role="tabpanel" aria-labelledby="cdTabStage">
           <details class="settings-section" open>
             <summary><h3><span>01</span>显示内容</h3></summary>
             <div class="field-grid">
               <div class="field field-wide"><label class="field-label" for="countdownLabel">上方文字 <span class="hint">可留空</span></label><input class="text-input" id="countdownLabel" type="text" maxlength="40" autocomplete="off" placeholder="距离开始"></div>
               <div class="field field-wide"><label class="field-label" for="countdownTarget">目标时间</label><input class="text-input" id="countdownTarget" type="datetime-local" step="1" aria-label="倒计时目标时间"><p class="muted">留空时显示「-- 分 -- 秒」；到点后停在 00 分 00 秒。</p></div>
+              <div class="field field-wide cd-stealth-box" id="countdownStealthBox" data-stretched="false">
+                <div class="cd-stealth-head">
+                  <span class="field-label">隐蔽暗延 <span class="hint">点按叠加 · 拖入滑杆微调</span></span>
+                  <button type="button" class="button cd-stealth-resume" id="countdownResumeNormal" hidden>恢复常速</button>
+                </div>
+                <div class="cd-stealth-grid" role="group" aria-label="倒计时暗延常用时长（点按叠加，拖入下方滑杆按分钟区间微调）">
+                  <button type="button" class="button cd-stealth-btn" data-cd-stealth="1">+1 分</button>
+                  <button type="button" class="button cd-stealth-btn" data-cd-stealth="2">+2 分</button>
+                  <button type="button" class="button cd-stealth-btn" data-cd-stealth="3">+3 分</button>
+                  <button type="button" class="button cd-stealth-btn" data-cd-stealth="5">+5 分</button>
+                </div>
+                <div class="cd-stealth-slider-wrap" id="countdownStealthSliderWrap">
+                  <div class="cd-stealth-bubble" id="countdownStealthBubble" hidden></div>
+                  <input type="range" id="countdownStealthRange" class="cd-stealth-range" min="0" max="60" step="1" value="0" aria-label="暗延多拖时长（秒）" disabled>
+                  <div class="cd-stealth-scale">
+                    <span>00:00 常速</span>
+                    <span class="cd-stealth-scale-mid" id="countdownStealthExtra">当前 +00:00</span>
+                    <span id="countdownStealthMax">上限 +00:00</span>
+                  </div>
+                </div>
+                <p class="cd-stealth-status" id="countdownStealthStatus" role="status">常速运行 · 设好目标时间后可随时点按暗延（最慢 0.55× 防穿帮）</p>
+              </div>
             </div>
           </details>
           <details class="settings-section">
@@ -521,6 +645,55 @@
               <div class="field field-wide"><label class="field-label" for="countdownDuration">动画时长</label><div class="slider-line"><input id="countdownDuration" class="range-input" type="range" min="200" max="2000" step="50"><div class="number-unit"><input id="countdownDurationNumber" type="number" min="200" max="2000" step="50" aria-label="动画时长毫秒"><span>ms</span></div></div></div>
             </div>
           </details>
+          </div>
+          <div class="cd-pane" id="countdownPaneCurtain" data-cd-pane="curtain" role="tabpanel" aria-labelledby="cdTabCurtain" hidden>
+            <div class="curtain-cd-banner" id="curtainCdBanner" data-live="false">
+              <div class="curtain-cd-banner-info">
+                <strong>独立幕布倒计时</strong>
+                <span id="curtainCdBannerHint">顶栏滑块切至朱红后向上拨进「计时」即可显示</span>
+              </div>
+              <span class="curtain-cd-banner-clock" id="curtainCdLiveClock">--:--</span>
+            </div>
+            <details class="settings-section" open>
+              <summary><h3><span>01</span>计时内容</h3></summary>
+              <div class="field-grid">
+                <div class="field field-wide"><label class="field-label" for="curtainCdLabel">上方文字 <span class="hint">可留空</span></label><input class="text-input" id="curtainCdLabel" type="text" maxlength="40" autocomplete="off" placeholder="距离开场"></div>
+                <div class="field field-wide">
+                  <label class="field-label" for="curtainCdTarget">目标时间</label>
+                  <input class="text-input" id="curtainCdTarget" type="datetime-local" step="1" aria-label="幕布倒计时目标时间">
+                  <div class="curtain-cd-quick-row" role="group" aria-label="一键从当前时刻设定幕布倒计时时长">
+                    <button type="button" class="button cd-stealth-btn" data-curtain-cd-quick="3">+3 分</button>
+                    <button type="button" class="button cd-stealth-btn" data-curtain-cd-quick="5">+5 分</button>
+                    <button type="button" class="button cd-stealth-btn" data-curtain-cd-quick="10">+10 分</button>
+                    <button type="button" class="button cd-stealth-btn" data-curtain-cd-quick="15">+15 分</button>
+                  </div>
+                  <p class="muted">固定居中融合于朱红幕副标题正下方，与「画面倒计时」数据完全独立。</p>
+                </div>
+                <div class="field field-wide cd-stealth-box" id="curtainCdStealthBox" data-stretched="false">
+                  <div class="cd-stealth-head">
+                    <span class="field-label">隐蔽暗延 <span class="hint">点按叠加 · 拖入滑杆微调</span></span>
+                    <button type="button" class="button cd-stealth-resume" id="curtainCdResumeNormal" hidden>恢复常速</button>
+                  </div>
+                  <div class="cd-stealth-grid" role="group" aria-label="幕布倒计时暗延常用时长（点按叠加，拖入下方滑杆按分钟区间微调）">
+                    <button type="button" class="button cd-stealth-btn" data-curtain-cd-stealth="1">+1 分</button>
+                    <button type="button" class="button cd-stealth-btn" data-curtain-cd-stealth="2">+2 分</button>
+                    <button type="button" class="button cd-stealth-btn" data-curtain-cd-stealth="3">+3 分</button>
+                    <button type="button" class="button cd-stealth-btn" data-curtain-cd-stealth="5">+5 分</button>
+                  </div>
+                  <div class="cd-stealth-slider-wrap" id="curtainCdStealthSliderWrap">
+                    <div class="cd-stealth-bubble" id="curtainCdStealthBubble" hidden></div>
+                    <input type="range" id="curtainCdStealthRange" class="cd-stealth-range" min="0" max="60" step="1" value="0" aria-label="幕布倒计时暗延多拖时长（秒）" disabled>
+                    <div class="cd-stealth-scale">
+                      <span>00:00 常速</span>
+                      <span class="cd-stealth-scale-mid" id="curtainCdStealthExtra">当前 +00:00</span>
+                      <span id="curtainCdStealthMax">上限 +00:00</span>
+                    </div>
+                  </div>
+                  <p class="cd-stealth-status" id="curtainCdStealthStatus" role="status">常速运行 · 设好目标时间后可随时点按暗延（最慢 0.55× 防穿帮）</p>
+                </div>
+              </div>
+            </details>
+          </div>
         </div>
         <div class="module-panel" data-module-panel="ticker" hidden>
           <details class="settings-section" open>

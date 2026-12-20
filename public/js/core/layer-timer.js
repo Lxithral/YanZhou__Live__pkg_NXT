@@ -96,10 +96,8 @@ export function createLayerTimers({
     const name = getModuleName(moduleId);
     const { state } = entry;
     if (state.active) {
-      entry.btn.title = `${name} 定时上屏中：单击续期 ${state.durationSeconds}s；长按拖动重选时长或常驻；点「隐藏」立即下屏`;
       entry.btn.setAttribute('aria-label', `${name} 定时上屏中，剩余 ${entry.label.textContent}，单击续期，长按拖动选时长`);
     } else {
-      entry.btn.title = `单击定时上屏 ${name}（默认 ${DEFAULT_SECONDS}s）；长按不松手向右拖动选时长或常驻`;
       entry.btn.setAttribute('aria-label', `定时上屏${name}（单击默认${DEFAULT_SECONDS}秒，长按拖动选时长）`);
     }
   }

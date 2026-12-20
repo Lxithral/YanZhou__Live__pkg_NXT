@@ -12,6 +12,7 @@ import { createAsrCapture, readDashScopeConfig } from './asr-capture.js';
 import { saveDashScopeConfig } from './asr-config.js';
 import { createSpeechSession } from './speech-session.js';
 import { atomicWrite, openLyricLibrary, validateSongReference } from './lyrics-library.js';
+import { createLxMusicService, isAllowedCoverUrl, LX_SOURCES } from './lxmusic-service.js';
 
 // 服务代码在 server/ 下；设置、public/、assets/ 都在项目根目录。
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,6 +39,23 @@ function primaryLanAddress() {
 
 export const MODULE_IDS = ['logo', 'hosts', 'program', 'lyrics', 'speech', 'eventMark', 'countdown', 'ticker', 'scoreboard'];
 const TEMPORARY_MODULES = ['hosts', 'program', 'lyrics', 'speech', 'ticker', 'scoreboard'];
+const CURTAIN_MODES = ['off', 'black', 'crimson'];
+export const DEFAULT_CURTAIN_COUNTDOWN = Object.freeze({
+  label: '距离开场',
+  target: '',
+  stretch: null,
+});
+export const DEFAULT_CURTAIN = Object.freeze({
+  mode: 'off',
+  title: '序幕将启 · 静候华章',
+  subtitle: '中山市烟洲中学 · 校园直播',
+  showMark: true,
+  showCountdown: false,
+  blackTitle: '直播信号调试中',
+  blackSubtitle: '现场正在快速处理，稍候恢复播出 · 中山市烟洲中学',
+  blackShowText: true,
+  countdown: DEFAULT_CURTAIN_COUNTDOWN,
+});
 const ANIMATION_PRESETS = ['none', 'fade', 'fade-up', 'fade-down', 'slide-left', 'slide-right', 'scale-in'];
 const DEFAULT_ANIMATION = { enter: 'fade-up', exit: 'fade-down', duration: 600 };
 // 与 program-renderer.js 的撕开动画时长一致；撕完后才执行节目单退场。
@@ -70,9 +88,13 @@ const FIELD_RULES = {
   autoHideAfterTear: { kind: 'boolean', label: '撕开票根后自动隐藏' },
   autoLoadLyrics: { kind: 'boolean', label: '切节目自动预载歌词' },
   activeSlot: { kind: 'number', min: 0, max: 3, label: '当前主持人' },
+  displayMode: { kind: 'choice', values: ['auto', 'single', 'multi'], label: '主持人显示模式' },
+  focusMode: { kind: 'choice', values: ['equal', 'spotlight'], label: '多人聚焦模式' },
+  stretch: { kind: 'stretch', label: '倒计时暗延状态' },
   scrollMode: { kind: 'choice', values: ['scroll', 'static'], label: '公告模式' },
   text: { kind: 'text', max: 1000, label: '公告内容' },
   speed: { kind: 'number', min: 30, max: 240, label: '滚动速度' },
+  boxWidth: { kind: 'number', min: 480, max: 1760, label: '歌词框宽度' },
   presets: { kind: 'presets', maxItems: 30, maxLength: 240, label: '常用公告' },
   viewMode: { kind: 'choice', values: ['single', 'ranking', 'awards'], label: '评分卡模式' },
   boardTitle: { kind: 'text', max: 40, label: '榜单标题' },
@@ -81,21 +103,23 @@ const FIELD_RULES = {
 // Fields that older settings files may lack; a missing value takes the default.
 const OPTIONAL_DEFAULTS = {
   logo: { variant: 'school' },
-  hosts: { style: 'h', customColors: false, activeSlot: 0 },
+  hosts: { style: 'h', customColors: false, activeSlot: 0, displayMode: 'auto', focusMode: 'equal' },
   program: { autoHideAfterTear: false, autoLoadLyrics: true },
   eventMark: { showMark: true, label: '烟洲中学', title: '第四届歌手大赛', textColor: '#F5E2BC' },
+  lyrics: { boxWidth: 1440 },
+  countdown: { stretch: null },
   ticker: { scrollMode: 'scroll', label: '现场通知', text: '', speed: 90, presets: [], accentColor: '#772B2C', textColor: '#F4F0E8' },
   scoreboard: { viewMode: 'single', label: '现场得分', boardTitle: '实时得分榜', topCount: 5 },
 };
 
 const MODULE_FIELDS = {
   logo: ['visible', 'variant', 'showMark', 'title', 'subtitle', 'textColor', 'weight', 'x', 'y', 'scale', 'opacity'],
-  hosts: ['visible', 'label', 'names', 'slotCount', 'activeSlot', 'style', 'customColors', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
+  hosts: ['visible', 'label', 'names', 'slotCount', 'activeSlot', 'displayMode', 'focusMode', 'style', 'customColors', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
   program: ['visible', 'autoHideAfterTear', 'autoLoadLyrics', 'label', 'current', 'nextLabel', 'next', 'queue', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
-  lyrics: ['visible', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
+  lyrics: ['visible', 'accentColor', 'textColor', 'boxWidth', 'x', 'y', 'scale', 'opacity'],
   speech: ['visible', 'textColor', 'x', 'y', 'scale', 'opacity'],
   eventMark: ['visible', 'showMark', 'label', 'title', 'textColor', 'x', 'y', 'scale', 'opacity'],
-  countdown: ['visible', 'label', 'target', 'textColor', 'x', 'y', 'scale', 'opacity'],
+  countdown: ['visible', 'label', 'target', 'stretch', 'textColor', 'x', 'y', 'scale', 'opacity'],
   ticker: ['visible', 'scrollMode', 'label', 'text', 'speed', 'presets', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
   scoreboard: ['visible', 'viewMode', 'label', 'boardTitle', 'topCount', 'x', 'y', 'scale', 'opacity'],
 };
@@ -124,8 +148,10 @@ export const DEFAULT_SETTINGS = {
       visible: false,
       label: '主持人',
       names: '张三\n李四',
-      slotCount: 2,
+      slotCount: 4,
       activeSlot: 0,
+      displayMode: 'auto',
+      focusMode: 'equal',
       style: 'h',
       customColors: false,
       accentColor: '#71C4DE',
@@ -153,7 +179,7 @@ export const DEFAULT_SETTINGS = {
       animation: clone(DEFAULT_ANIMATION),
     },
     lyrics: {
-      visible: true, accentColor: '#F4F0E8', textColor: '#F4F0E8',
+      visible: true, accentColor: '#F4F0E8', textColor: '#F4F0E8', boxWidth: 1440,
       x: 240, y: 678, scale: 1, opacity: 100,
       animation: { enter: 'none', exit: 'none', duration: 200 },
       ...clone(DEFAULT_LYRICS),
@@ -169,7 +195,7 @@ export const DEFAULT_SETTINGS = {
       animation: { enter: 'none', exit: 'none', duration: 200 },
     },
     countdown: {
-      visible: false, label: '距离开始', target: '', textColor: '#F4F0E8',
+      visible: false, label: '距离开始', target: '', stretch: null, textColor: '#F4F0E8',
       x: 760, y: 96, scale: 1, opacity: 100,
       animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 },
     },
@@ -243,6 +269,30 @@ function validateField(field, value) {
       }
       return item.trim();
     });
+  }
+  if (rule.kind === 'stretch') {
+    if (value === null) return null;
+    if (!isObject(value)) throw new Error(`${rule.label}格式无效。`);
+    const allowed = ['anchorAt', 'anchorDisplayMs', 'realEndAt', 'pace'];
+    if (Object.keys(value).some((key) => !allowed.includes(key))) {
+      throw new Error(`${rule.label}包含不支持的字段。`);
+    }
+    const { anchorAt, anchorDisplayMs, realEndAt, pace } = value;
+    if (![anchorAt, anchorDisplayMs, realEndAt, pace].every((n) => typeof n === 'number' && Number.isFinite(n))) {
+      throw new Error(`${rule.label}必须为有效数字。`);
+    }
+    if (anchorDisplayMs < 0 || anchorDisplayMs > 7 * 86400_000 || realEndAt < anchorAt) {
+      throw new Error(`${rule.label}时间范围无效。`);
+    }
+    if (pace < 0.55 || pace > 1) {
+      throw new Error(`${rule.label}流速系数必须在 0.55–1.0 之间。`);
+    }
+    return {
+      anchorAt: Math.round(anchorAt),
+      anchorDisplayMs: Math.round(anchorDisplayMs),
+      realEndAt: Math.round(realEndAt),
+      pace: Math.round(pace * 10000) / 10000,
+    };
   }
   if (rule.kind === 'boolean') {
     if (typeof value !== 'boolean') throw new Error(`${rule.label}必须是布尔值。`);
@@ -396,7 +446,13 @@ function validateSettings(settings) {
     const module = Object.hasOwn(settings.modules, moduleId) ? settings.modules[moduleId] : clone(DEFAULT_SETTINGS.modules[moduleId]);
     modules[moduleId] = validateModule(moduleId, module);
   }
-  return { version: 5, canvas: { width: 1920, height: 1080 }, modules, ...(Object.hasOwn(settings, 'layout') && { layout: validateLayout(settings.layout) }) };
+  return {
+    version: 5,
+    canvas: { width: 1920, height: 1080 },
+    modules,
+    ...(Object.hasOwn(settings, 'layout') && { layout: validateLayout(settings.layout) }),
+    ...(Object.hasOwn(settings, 'curtain') && { curtain: validateCurtain(settings.curtain) }),
+  };
 }
 
 /** 画面整体设置（可选）：autoAvoid 自动避让，缺省视为开启，旧文件不需要补写。 */
@@ -410,9 +466,112 @@ function validateLayout(layout, partial = false) {
   return { ...layout };
 }
 
-/** 人物条中实际上屏的槽位序号。 */
+/** 独立幕布倒计时设置（与画面 07 倒计时互不干扰，仅随朱红幕正中下方显示）。 */
+function validateCurtainCountdown(countdown, partial = false) {
+  if (!isObject(countdown)) throw new Error('幕布倒计时设置格式不正确。');
+  const allowed = ['label', 'target', 'stretch'];
+  for (const key of Object.keys(countdown)) {
+    if (!allowed.includes(key)) throw new Error(`不支持的幕布倒计时设置：${key}`);
+  }
+  const result = {};
+  if (Object.hasOwn(countdown, 'label')) {
+    if (typeof countdown.label !== 'string' || [...countdown.label].length > 40 || CONTROL_CHARS.test(countdown.label)) {
+      throw new Error('幕布倒计时标签最多 40 个字符且不能含控制字符。');
+    }
+    result.label = countdown.label;
+  } else if (!partial) {
+    result.label = DEFAULT_CURTAIN_COUNTDOWN.label;
+  }
+  if (Object.hasOwn(countdown, 'target')) {
+    if (typeof countdown.target !== 'string' || [...countdown.target].length > 40 || CONTROL_CHARS.test(countdown.target)) {
+      throw new Error('幕布倒计时目标时间格式无效。');
+    }
+    result.target = countdown.target;
+  } else if (!partial) {
+    result.target = DEFAULT_CURTAIN_COUNTDOWN.target;
+  }
+  if (Object.hasOwn(countdown, 'stretch')) {
+    result.stretch = validateField('stretch', countdown.stretch);
+  } else if (!partial) {
+    result.stretch = DEFAULT_CURTAIN_COUNTDOWN.stretch;
+  }
+  return result;
+}
+
+/** 全屏最高层幕布设置（可选）：缺省视为关闭，旧文件不需要补写。 */
+function validateCurtain(curtain, partial = false) {
+  if (!isObject(curtain)) throw new Error('幕布设置格式不正确。');
+  const allowed = ['mode', 'title', 'subtitle', 'showMark', 'showCountdown', 'blackTitle', 'blackSubtitle', 'blackShowText', 'countdown'];
+  for (const key of Object.keys(curtain)) {
+    if (!allowed.includes(key)) throw new Error(`不支持的幕布设置：${key}`);
+  }
+  const result = {};
+  if (Object.hasOwn(curtain, 'mode') || !partial) {
+    const mode = curtain.mode ?? DEFAULT_CURTAIN.mode;
+    if (!CURTAIN_MODES.includes(mode)) throw new Error(`幕布模式无效，可选：${CURTAIN_MODES.join(' / ')}。`);
+    result.mode = mode;
+  }
+  if (Object.hasOwn(curtain, 'title')) {
+    if (typeof curtain.title !== 'string' || [...curtain.title].length > 60 || CONTROL_CHARS.test(curtain.title)) {
+      throw new Error('幕布主标题最多 60 个字符且不能含控制字符。');
+    }
+    result.title = curtain.title;
+  } else if (!partial) {
+    result.title = DEFAULT_CURTAIN.title;
+  }
+  if (Object.hasOwn(curtain, 'subtitle')) {
+    if (typeof curtain.subtitle !== 'string' || [...curtain.subtitle].length > 80 || CONTROL_CHARS.test(curtain.subtitle)) {
+      throw new Error('幕布副标题最多 80 个字符且不能含控制字符。');
+    }
+    result.subtitle = curtain.subtitle;
+  } else if (!partial) {
+    result.subtitle = DEFAULT_CURTAIN.subtitle;
+  }
+  if (Object.hasOwn(curtain, 'showMark')) {
+    if (typeof curtain.showMark !== 'boolean') throw new Error('幕布校徽开关必须是布尔值。');
+    result.showMark = curtain.showMark;
+  } else if (!partial) {
+    result.showMark = DEFAULT_CURTAIN.showMark;
+  }
+  if (Object.hasOwn(curtain, 'showCountdown')) {
+    if (typeof curtain.showCountdown !== 'boolean') throw new Error('幕布倒计时开关必须是布尔值。');
+    result.showCountdown = curtain.showCountdown;
+  } else if (!partial) {
+    result.showCountdown = DEFAULT_CURTAIN.showCountdown;
+  }
+  if (Object.hasOwn(curtain, 'blackTitle')) {
+    if (typeof curtain.blackTitle !== 'string' || [...curtain.blackTitle].length > 60 || CONTROL_CHARS.test(curtain.blackTitle)) {
+      throw new Error('黑幕应急主标题最多 60 个字符且不能含控制字符。');
+    }
+    result.blackTitle = curtain.blackTitle;
+  } else if (!partial) {
+    result.blackTitle = DEFAULT_CURTAIN.blackTitle;
+  }
+  if (Object.hasOwn(curtain, 'blackSubtitle')) {
+    if (typeof curtain.blackSubtitle !== 'string' || [...curtain.blackSubtitle].length > 80 || CONTROL_CHARS.test(curtain.blackSubtitle)) {
+      throw new Error('黑幕应急副标题最多 80 个字符且不能含控制字符。');
+    }
+    result.blackSubtitle = curtain.blackSubtitle;
+  } else if (!partial) {
+    result.blackSubtitle = DEFAULT_CURTAIN.blackSubtitle;
+  }
+  if (Object.hasOwn(curtain, 'blackShowText')) {
+    if (typeof curtain.blackShowText !== 'boolean') throw new Error('黑幕应急文案开关必须是布尔值。');
+    result.blackShowText = curtain.blackShowText;
+  } else if (!partial) {
+    result.blackShowText = DEFAULT_CURTAIN.blackShowText;
+  }
+  if (Object.hasOwn(curtain, 'countdown')) {
+    result.countdown = validateCurtainCountdown(curtain.countdown, partial);
+  } else if (!partial) {
+    result.countdown = clone(DEFAULT_CURTAIN_COUNTDOWN);
+  }
+  return result;
+}
+
+/** 人物条中实际上屏的槽位序号（4 个槽位直接按勾选状态动态决定人数）。 */
 function shownSlots(hosts) {
-  return (hosts.slots ?? []).flatMap((slot, index) => (index < hosts.slotCount && !slot.hidden && slot.personId ? [index] : []));
+  return (hosts.slots ?? []).slice(0, 4).flatMap((slot, index) => (!slot.hidden && slot.personId ? [index] : []));
 }
 
 /** Upgrade older settings files stepwise to the current schema
@@ -464,6 +623,23 @@ export function migrateSettings(raw) {
     delete mark.kicker;
     settings = { ...settings, modules };
   }
+  if (isObject(settings.modules?.hosts) && settings.modules.hosts.displayMode === 'single') {
+    // 旧版固定单人模式迁移为按勾选人数动态排版：仅保留原 activeSlot 在屏，避免升级后突然弹出多人。
+    const modules = clone(settings.modules);
+    const hosts = modules.hosts;
+    const activeIdx = Math.min(3, Math.max(0, Math.trunc(Number(hosts.activeSlot) || 0)));
+    const oldLimit = Math.min(4, Math.max(1, Math.trunc(Number(hosts.slotCount) || 2)));
+    if (Array.isArray(hosts.slots)) {
+      hosts.slots = hosts.slots.map((slot, index) => (
+        isObject(slot)
+          ? { ...slot, hidden: index !== activeIdx || index >= oldLimit || Boolean(slot.hidden) }
+          : slot
+      ));
+    }
+    hosts.slotCount = 4;
+    hosts.displayMode = 'auto';
+    settings = { ...settings, modules };
+  }
   return settings;
 }
 
@@ -479,7 +655,9 @@ export async function createPackagingServer({
   rootDir = ROOT,
   asr,
   asrConfigPath = path.join(path.dirname(settingsPath), '.env'),
+  lxMusic,
 } = {}) {
+  const lxMusicService = lxMusic ?? createLxMusicService();
   let settings;
   let savedAt;
   let hasSettings = false;
@@ -680,10 +858,66 @@ export async function createPackagingServer({
     publishLyrics(undefined, id);
   }
 
-  async function changeSong(type, payload, id) {
-    const keys = type === 'lyrics:load' ? ['doc', 'title', 'artist', 'replaceId', 'saveKey'] : ['id'];
+  function bindSongToProgram(programId, songId) {
+    if (typeof programId !== 'string' || !programId.trim() || !songId) return false;
+    const program = settings.modules.program;
+    if (!Array.isArray(program?.items)) return false;
+    let found = false;
+    const nextItems = program.items.map((item) => {
+      if (item.id !== programId) return item;
+      found = true;
+      return item.songId === songId ? item : { ...item, songId };
+    });
+    if (!found) return false;
+    settings = {
+      ...settings,
+      modules: {
+        ...settings.modules,
+        program: { ...program, items: nextItems },
+      },
+    };
+    revision += 1;
+    broadcast(getWireState());
+    scheduleSave();
+    return true;
+  }
+
+  async function saveSongOnly(payload, id, client) {
+    const keys = ['doc', 'title', 'artist', 'replaceId', 'saveKey', 'programId'];
     if (!isObject(payload) || Object.keys(payload).some((key) => !keys.includes(key)) ||
-        (type === 'lyrics:load' && payload.replaceId !== undefined && typeof payload.title !== 'string')) {
+        (payload.replaceId !== undefined && typeof payload.title !== 'string') ||
+        (payload.programId !== undefined && payload.programId !== null && typeof payload.programId !== 'string')) {
+      throw new Error('歌曲入库格式无效。');
+    }
+    const order = orderedSongs().map((song) => song.id);
+    const song = await library.save(
+      payload.title === undefined ? '未命名歌曲' : payload.title,
+      payload.doc,
+      payload.replaceId,
+      payload.saveKey,
+      payload.artist,
+    );
+    if (!order.includes(song.id)) {
+      settings.modules.lyrics.songOrder = [...order, song.id];
+      revision += 1;
+      scheduleSave();
+    }
+    const boundProgram = bindSongToProgram(payload.programId, song.id);
+    broadcast(songState());
+    send(client, {
+      type: 'lyrics:saved',
+      id,
+      song: { id: song.id, title: song.title, artist: song.artist, version: song.version },
+      programId: payload.programId || null,
+      boundProgram,
+    });
+  }
+
+  async function changeSong(type, payload, id) {
+    const keys = type === 'lyrics:load' ? ['doc', 'title', 'artist', 'replaceId', 'saveKey', 'programId'] : ['id'];
+    if (!isObject(payload) || Object.keys(payload).some((key) => !keys.includes(key)) ||
+        (type === 'lyrics:load' && payload.replaceId !== undefined && typeof payload.title !== 'string') ||
+        (type === 'lyrics:load' && payload.programId !== undefined && payload.programId !== null && typeof payload.programId !== 'string')) {
       throw new Error('歌曲操作格式无效。');
     }
     const order = orderedSongs().map((song) => song.id);
@@ -696,6 +930,9 @@ export async function createPackagingServer({
     }
     settings.modules.lyrics.song = { id: song.id, version: song.version };
     skippedSong = null;
+    if (type === 'lyrics:load' && payload.programId) {
+      bindSongToProgram(payload.programId, song.id);
+    }
     broadcast(songState());
     publishLyrics(include, id);
     broadcast(asrState());
@@ -829,6 +1066,106 @@ export async function createPackagingServer({
         res.end(req.method === 'HEAD' ? undefined : JSON.stringify(lines));
         return;
       }
+      if (pathname === '/api/lxmusic/search') {
+        const sendJson = (status, data) => {
+          res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(req.method === 'HEAD' ? undefined : JSON.stringify(data));
+        };
+        const q = String(url.searchParams.get('q') || '').trim();
+        const source = String(url.searchParams.get('source') || 'all').trim();
+        const pageRaw = url.searchParams.get('page');
+        const limitRaw = url.searchParams.get('limit');
+        const page = pageRaw === null ? 1 : Number(pageRaw);
+        const limit = limitRaw === null ? 20 : Number(limitRaw);
+        if (!q || q.length > 100 || CONTROL_CHARS.test(q)) {
+          sendJson(400, { ok: false, message: '请输入 1–100 字的有效关键词。' });
+          return;
+        }
+        if (source !== 'all' && !LX_SOURCES.includes(source)) {
+          sendJson(400, { ok: false, message: `不支持的音源：${source}` });
+          return;
+        }
+        if (!Number.isInteger(page) || page < 1 || page > 20 || !Number.isInteger(limit) || limit < 1 || limit > 30) {
+          sendJson(400, { ok: false, message: '分页参数超出范围。' });
+          return;
+        }
+        try {
+          const result = await lxMusicService.search({ query: q, source, page, limit });
+          sendJson(200, { ok: true, ...result });
+        } catch (err) {
+          sendJson(502, { ok: false, message: `在线搜歌失败：${err?.message || '上游服务暂不可用'}` });
+        }
+        return;
+      }
+      if (pathname === '/api/lxmusic/lyric') {
+        const sendJson = (status, data) => {
+          res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(req.method === 'HEAD' ? undefined : JSON.stringify(data));
+        };
+        const source = String(url.searchParams.get('source') || '').trim();
+        const trackId = String(url.searchParams.get('id') || '').trim();
+        if (!LX_SOURCES.includes(source) || !trackId || trackId.length > 128 || CONTROL_CHARS.test(trackId)) {
+          sendJson(400, { ok: false, message: '音源或曲目 ID 参数无效。' });
+          return;
+        }
+        const durationMs = Number(url.searchParams.get('durationMs') || 0);
+        try {
+          const result = await lxMusicService.getLyric({
+            source,
+            id: trackId,
+            hash: String(url.searchParams.get('hash') || '').slice(0, 128),
+            title: String(url.searchParams.get('title') || '').slice(0, 120),
+            artist: String(url.searchParams.get('artist') || '').slice(0, 120),
+            durationMs: Number.isFinite(durationMs) && durationMs > 0 ? durationMs : 0,
+            lrcUrl: String(url.searchParams.get('lrcUrl') || '').slice(0, 512),
+            mrcUrl: String(url.searchParams.get('mrcUrl') || '').slice(0, 512),
+            trcUrl: String(url.searchParams.get('trcUrl') || '').slice(0, 512),
+          });
+          sendJson(200, { ok: true, ...result });
+        } catch (err) {
+          sendJson(502, { ok: false, message: `歌词拉取失败：${err?.message || '上游服务暂不可用'}` });
+        }
+        return;
+      }
+      if (pathname === '/api/lxmusic/cover') {
+        const rawUrl = String(url.searchParams.get('url') || '').trim();
+        if (!isAllowedCoverUrl(rawUrl)) {
+          res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end(req.method === 'HEAD' ? undefined : '不支持的封面地址');
+          return;
+        }
+        try {
+          const upstream = await fetch(rawUrl, {
+            signal: AbortSignal.timeout(6000),
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            },
+          });
+          const ct = String(upstream.headers.get('content-type') || '');
+          if (!upstream.ok || !ct.toLowerCase().startsWith('image/')) {
+            res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+            res.end(req.method === 'HEAD' ? undefined : '封面不可用');
+            return;
+          }
+          const buf = Buffer.from(await upstream.arrayBuffer());
+          if (!buf.length || buf.length > 2 * 1024 * 1024) {
+            res.writeHead(413, { 'Content-Type': 'text/plain; charset=utf-8' });
+            res.end(req.method === 'HEAD' ? undefined : '封面体积超出限制');
+            return;
+          }
+          res.writeHead(200, {
+            'Content-Type': ct.split(';')[0].trim(),
+            'Content-Length': buf.length,
+            'Cache-Control': 'public, max-age=3600',
+            'X-Content-Type-Options': 'nosniff',
+          });
+          res.end(req.method === 'HEAD' ? undefined : buf);
+        } catch {
+          res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end(req.method === 'HEAD' ? undefined : '封面拉取失败');
+        }
+        return;
+      }
       if (pathname.includes('\\') || pathname.includes('\0')) throw new Error('Invalid path');
       const isAsset = pathname.startsWith('/assets/');
       const base = path.resolve(rootDir, isAsset ? 'assets' : 'public');
@@ -931,7 +1268,7 @@ export async function createPackagingServer({
           }
           return;
         }
-        if (message.type !== 'lyrics:load' && data.length > 16 * 1024) throw new Error('消息超过 16 KiB。');
+        if (!['lyrics:load', 'lyrics:save'].includes(message.type) && data.length > 16 * 1024) throw new Error('消息超过 16 KiB。');
         if (message.type === 'stage:clear') {
           if (Object.keys(message).some((key) => !['type', 'id'].includes(key))) throw new Error('应急清屏指令格式无效。');
           const modules = { ...settings.modules };
@@ -1056,7 +1393,7 @@ export async function createPackagingServer({
           send(client, { type: 'management:result', id });
           return;
         }
-        if (LYRIC_COMMANDS.includes(message.type) || ['lyrics:select-song', 'lyrics:move-song'].includes(message.type)) {
+        if (LYRIC_COMMANDS.includes(message.type) || ['lyrics:select-song', 'lyrics:move-song', 'lyrics:save'].includes(message.type)) {
           if (Object.keys(message).some((key) => !['type', 'id', 'payload'].includes(key))) {
             throw new Error('歌词消息包含未知字段。');
           }
@@ -1064,6 +1401,8 @@ export async function createPackagingServer({
             if (closing) throw new Error('服务正在关闭。');
             if (['lyrics:load', 'lyrics:select-song'].includes(message.type)) {
               await changeSong(message.type, message.payload, id);
+            } else if (message.type === 'lyrics:save') {
+              await saveSongOnly(message.payload, id, client);
             } else if (message.type === 'lyrics:move-song') {
               moveSong(message.payload, id);
             } else if (message.type === 'lyrics:clear-correction-log') {
@@ -1087,6 +1426,28 @@ export async function createPackagingServer({
             return;
           }
           settings = { ...settings, layout };
+          revision += 1;
+          broadcast({ ...getWireState(), id });
+          scheduleSave();
+          return;
+        }
+        if (message.type === 'patch' && isObject(message.patch) && Object.keys(message.patch).length === 1 && isObject(message.patch.curtain)) {
+          const previous = {
+            ...clone(DEFAULT_CURTAIN),
+            ...settings.curtain,
+            countdown: { ...DEFAULT_CURTAIN_COUNTDOWN, ...(settings.curtain?.countdown ?? {}) },
+          };
+          const delta = validateCurtain(message.patch.curtain, true);
+          const curtain = {
+            ...previous,
+            ...delta,
+            countdown: delta.countdown ? { ...previous.countdown, ...delta.countdown } : previous.countdown,
+          };
+          if (JSON.stringify(curtain) === JSON.stringify(previous)) {
+            send(client, { ...getWireState(), id });
+            return;
+          }
+          settings = { ...settings, curtain };
           revision += 1;
           broadcast({ ...getWireState(), id });
           scheduleSave();

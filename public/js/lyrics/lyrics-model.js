@@ -6,7 +6,8 @@ export const RATES = Array.from({ length: 11 }, (_, index) => (90 + index * 2) /
 const STAMP = '(\\d{1,4}):([0-5]\\d)(?:\\.(\\d{1,3}))?';
 const LINE_STAMP = new RegExp('^\\[' + STAMP + '\\]');
 const WORD_STAMP = new RegExp('<' + STAMP + '>', 'g');
-const METADATA = /^\[(?:ar|al|ti|by|re|ve):[^\]]*\]$/i;
+const METADATA = /^\[(?:ar|al|ti|au|by|re|ve|id|tool|encoding):[^\r\n]*\]$/i;
+const META_EXTRACT = /^\[(ti|ar|id):([^\r\n]*)\]$/i;
 const TIMING_TAG = /^\[(offset|length):([^\]]*)\]$/i;
 const END_STAMP = new RegExp('^' + STAMP + '$');
 const CREDIT = /^(?:作[词曲]|词|曲|编曲|演唱|歌手|原唱|制作|混音|录音|监制|credits?|lyrics|music|arrang(?:er|ement)|vocal(?:s)?)\s*[:：]/iu;
@@ -33,12 +34,65 @@ function lastTimestamp(line) {
   return line.tokens.at(-1)?.start ?? line.start;
 }
 
+export function formatLrcTimestamp(ms) {
+  const safe = Math.max(0, Math.min(MAX_TIME, Math.round(Number(ms) || 0)));
+  const minutes = Math.floor(safe / 60_000);
+  const seconds = Math.floor((safe % 60_000) / 1000);
+  const millis = safe % 1000;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(millis).padStart(3, '0')}`;
+}
+
+export function extractLrcMeta(source) {
+  const meta = { title: '', artist: '', id: '' };
+  if (typeof source !== 'string') return meta;
+  for (const raw of source.replace(/^\uFEFF/, '').split(/\r\n?|\n/u)) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const match = META_EXTRACT.exec(trimmed);
+    if (!match) continue;
+    const key = match[1].toLowerCase();
+    const value = match[2].trim();
+    if (key === 'ti') meta.title = value;
+    else if (key === 'ar') meta.artist = value;
+    else if (key === 'id') meta.id = value;
+  }
+  return meta;
+}
+
+export function formatLrcDocument(doc, { title = '', artist = '', id = '' } = {}) {
+  validateDocument(doc);
+  const lines = [];
+  const cleanTitle = typeof title === 'string' ? title.trim() : '';
+  const cleanArtist = typeof artist === 'string' ? artist.trim() : '';
+  const cleanId = typeof id === 'string' ? id.trim() : '';
+  if (cleanTitle) lines.push(`[ti:${cleanTitle}]`);
+  if (cleanArtist) lines.push(`[ar:${cleanArtist}]`);
+  if (cleanId) lines.push(`[id:${cleanId}]`);
+  const lastEnd = doc.at(-1)?.end;
+  if (lastEnd !== undefined) lines.push(`[length:${formatLrcTimestamp(lastEnd)}]`);
+  for (const line of doc) {
+    const stamp = `[${formatLrcTimestamp(line.start)}]`;
+    if (line.tokens.length) {
+      const karaoke = line.tokens
+        .map((token) => `<${formatLrcTimestamp(token.start)}>${token.text}`)
+        .join('');
+      lines.push(`${stamp}${karaoke}`);
+    } else {
+      lines.push(`${stamp}${line.text}`);
+    }
+    if (line.translation) {
+      lines.push(`${stamp}${line.translation}`);
+    }
+  }
+  return `${lines.join('\n')}\n`;
+}
+
 function appendChunk(tokens, chunk, start, end) {
   const parts = chunk.match(TOKEN) ?? [];
   const words = parts.filter((part) => part.trim()).length;
   let word = 0;
   for (const text of parts) {
-    tokens.push({ text, start: start + Math.floor((end - start) * word / Math.max(1, words)) });
+    tokens.push({ start: start + Math.floor((end - start) * word / Math.max(1, words)), text });
     if (text.trim()) word += 1;
   }
 }
@@ -105,7 +159,7 @@ export function parseLrc(source) {
 }
 
 // 只在当前保留的原文行上配对，避免跳过、删除或编辑译文后保留旧译文。
-function pairTranslations(entries, credit) {
+function pairTranslations(entries, credit, { pairSameScript = false } = {}) {
   const paired = new Map();
   const translations = new Set();
   let index = 0;
@@ -117,7 +171,8 @@ function pairTranslations(entries, credit) {
     if (end - index === 2 && entries[index].lines.length === 1) {
       const secondary = entries[index + 1];
       const translation = secondary.lines[0];
-      if (primary !== credit && translation !== credit && HAN.test(primary.text) !== HAN.test(translation.text)) {
+      const scriptEligible = pairSameScript || (HAN.test(primary.text) !== HAN.test(translation.text));
+      if (primary !== credit && translation !== credit && scriptEligible) {
         paired.set(primary, translation.text);
         translations.add(secondary);
       }
@@ -127,7 +182,7 @@ function pairTranslations(entries, credit) {
   return { paired, translations };
 }
 
-export function buildLyricDocument(entries, { endTime = '' } = {}) {
+export function buildLyricDocument(entries, { endTime = '', pairSameScript = false } = {}) {
   const active = entries.filter((entry) => !entry.skip);
   let offset = 0;
   let end = null;
@@ -139,7 +194,7 @@ export function buildLyricDocument(entries, { endTime = '' } = {}) {
   const first = rows.flatMap((entry) => entry.lines).reduce((earliest, line) =>
     !earliest || line.start < earliest.start ? line : earliest, null);
   const credit = first?.start === 0 && CREDIT.test(first.text) ? first : null;
-  const { paired, translations } = pairTranslations(rows, credit);
+  const { paired, translations } = pairTranslations(rows, credit, { pairSameScript });
   const lines = rows.filter((entry) => !translations.has(entry)).flatMap((entry) => entry.lines)
     .sort((a, b) => a.start - b.start);
   const errors = [];

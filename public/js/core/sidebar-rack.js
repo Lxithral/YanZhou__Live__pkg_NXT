@@ -1,4 +1,5 @@
-import { parseCountdownTarget } from '../render/countdown-renderer.js';
+import { computeCountdownState, formatClockMMSS, MIN_STEALTH_PACE } from '../render/countdown-renderer.js';
+import { resolveVisibleHostSlots } from '../render/hosts-renderer.js';
 import { hasVisibleHosts } from '../stage/stage-controls.js';
 import { onClockSync, serverNow } from './server-clock.js';
 import { rollValue } from './dawn-ui.js';
@@ -90,12 +91,10 @@ function pad2(n) {
 }
 
 function activeHostName(hosts) {
-  if (!hosts) return '';
-  const people = hosts.people ?? [];
-  const idx = Math.min(3, Math.max(0, Math.trunc(Number(hosts.activeSlot) || 0)));
-  const slot = hosts.slots?.[idx];
-  if (!slot || slot.hidden || !slot.personId) return '';
-  return people.find(({ id }) => id === slot.personId)?.name ?? '';
+  const visible = resolveVisibleHostSlots(hosts);
+  if (!visible.length) return '';
+  if (visible.length === 1) return visible[0].person.name;
+  return `${visible[0].person.name}等 ${visible.length} 人`;
 }
 
 function pulseClass(node, cls, duration = 260) {
@@ -263,7 +262,7 @@ export function createSidebarRack({
       clearBtn.type = 'button';
       clearBtn.className = 'rack-mini-btn scene-clear-btn';
       clearBtn.textContent = '清空';
-      clearBtn.title = `清空「${saved.name || def.defaultName}」`;
+      clearBtn.setAttribute('aria-label', `清空「${saved.name || def.defaultName}」`);
       clearBtn.addEventListener('click', () => {
         const next = { ...savedSlots };
         delete next[def.id];
@@ -397,11 +396,7 @@ export function createSidebarRack({
       btn.setAttribute('aria-pressed', String(matched));
       const nameEl = btn.querySelector('.scene-name');
       if (nameEl && nameEl.textContent !== label) nameEl.textContent = label;
-      btn.title = !saved
-        ? `点击立即保存当前画面组合到「${def.emptyLabel}」`
-        : saveArmed
-          ? `点击将当前画面组合覆盖保存到「${label}」`
-          : `${label}（${summarizeScene(saved.visible, saved.scoreboardMode)}）`;
+      btn.setAttribute('aria-label', !saved ? def.emptyLabel : label);
     }
   }
 
@@ -435,8 +430,6 @@ export function createSidebarRack({
       btn.disabled = !connected;
       btn.setAttribute('aria-current', isCurrent ? 'true' : 'false');
       const num = item.number || pad2(index + 1);
-      btn.title = `${num} ${item.title}${item.performer ? ` · ${item.performer}` : ''}`;
-
       const numEl = document.createElement('span');
       numEl.className = 'rundown-num';
       numEl.textContent = num;
@@ -481,7 +474,6 @@ export function createSidebarRack({
       }
     }
     if (prevTone !== tone) el.dataset.tone = tone;
-    if (title !== undefined && el.title !== title) el.title = title;
     if (animate && changed && prevText) {
       pulseClass(el.closest('.telemetry-row'), 'is-changed', 320);
     }
@@ -504,28 +496,28 @@ export function createSidebarRack({
     const mods = settings.modules;
     let countdownRemMs = 0;
 
-    // 1. 倒计时（与服务端校时及整秒相位严格同步）
+    // 1. 倒计时（与服务端校时及暗延缓流严格同步）
     const cd = mods.countdown;
-    const target = parseCountdownTarget(cd?.target);
-    if (!target) {
+    const cdState = computeCountdownState(cd);
+    if (!cdState.hasTarget) {
       setTelemetry(telCountdown, '未设目标', 'muted', '', animate);
+    } else if (cdState.finished) {
+      setTelemetry(telCountdown, '00:00 · 已到时', cd?.visible ? 'warn' : 'muted', String(cd?.target ?? ''), animate);
     } else {
-      countdownRemMs = target.getTime() - serverNow();
-      if (countdownRemMs <= 0) {
-        setTelemetry(telCountdown, '00:00 · 已到时', cd?.visible ? 'warn' : 'muted', String(cd?.target ?? ''), animate);
-      } else {
-        const remSec = Math.ceil(countdownRemMs / 1000);
-        const mm = pad2(Math.floor(remSec / 60));
-        const ss = pad2(remSec % 60);
-        setTelemetry(
-          telCountdown,
-          `${mm}:${ss}${cd?.visible ? ' · 画面中' : ' · 后台'}`,
-          cd?.visible ? 'live' : 'warn',
-          `${cd?.label || '倒计时'} · 目标 ${cd?.target || ''}`,
-          false,
-          { roll: true },
-        );
-      }
+      countdownRemMs = cdState.displayMs;
+      const suffix = cdState.isStretched
+        ? ` · 暗延(实${formatClockMMSS(cdState.realMs)})`
+        : (cd?.visible ? ' · 画面中' : ' · 后台');
+      setTelemetry(
+        telCountdown,
+        `${formatClockMMSS(cdState.displayMs)}${suffix}`,
+        cdState.isStretched ? 'accent' : (cd?.visible ? 'live' : 'warn'),
+        cdState.isStretched
+          ? `屏幕剩 ${formatClockMMSS(cdState.displayMs)} / 真实剩 ${formatClockMMSS(cdState.realMs)}`
+          : `${cd?.label || '倒计时'} · 目标 ${cd?.target || ''}`,
+        false,
+        { roll: !cdState.isStretched },
+      );
     }
 
     // 2. 歌词输出源状态
