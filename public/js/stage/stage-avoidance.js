@@ -294,7 +294,23 @@ export function createAvoidance(renderers, getState, { animate = true, fixedElem
   }
   return {
     schedule,
-    freeze(value) { frozen = value; if (!value) schedule(); },
+    freeze(value, { flush = false, stillElement = null } = {}) {
+      frozen = value;
+      if (!value) {
+        if (flush) {
+          cancelAnimationFrame(frame);
+          frame = 0;
+          if (stillElement) stillElement.classList.add('avoid-still');
+          run();
+          if (stillElement) {
+            void stillElement.offsetWidth;
+            stillElement.classList.remove('avoid-still');
+          }
+        } else {
+          schedule();
+        }
+      }
+    },
     offsets: () => offsets,
     dispose() { observer.disconnect(); visibilityObserver.disconnect(); cancelAnimationFrame(frame); },
   };

@@ -422,7 +422,6 @@ export function createResetDotManager() {
       dot.className = 'dawn-reset-dot';
       dot.hidden = true;
       dot.setAttribute('aria-label', `恢复${labelEl.textContent.trim()}默认值`);
-      dot.title = '点击恢复默认值';
       dot.innerHTML = RESET_ICON_SVG;
       labelEl.append(dot);
     }
@@ -459,7 +458,7 @@ export function createResetDotManager() {
     const dirty = !valuesEqual(cur, def, entry.kind);
     const wasHidden = entry.dot.hidden;
     entry.dot.hidden = !dirty;
-    entry.dot.title = dirty ? `已修改（默认：${def}），点击恢复默认` : '点击恢复默认值';
+    entry.dot.setAttribute('aria-label', dirty ? `恢复默认值（${def}）` : '恢复默认值');
     const isVisible = entry.dot.offsetParent !== null && !entry.dot.closest('details:not([open]), [hidden]');
     if (allowPop && dirty && wasHidden && isVisible && !REDUCED_MOTION()) {
       entry.dot.classList.remove('is-pop');
@@ -534,7 +533,6 @@ export function updateSegmentMeter(container, items) {
   if (container.children.length !== items.length) {
     container.replaceChildren(...items.map((item) => {
       const bar = document.createElement('i');
-      bar.title = item.title || '';
       return bar;
     }));
   }
@@ -543,7 +541,6 @@ export function updateSegmentMeter(container, items) {
     if (!bar) return;
     bar.classList.toggle('is-live', Boolean(item.live));
     bar.classList.toggle('is-selected', Boolean(item.selected));
-    if (item.title && bar.title !== item.title) bar.title = item.title;
   });
 }
 

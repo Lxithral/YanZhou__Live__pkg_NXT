@@ -13,13 +13,14 @@
   <link rel="stylesheet" href="/css/dawn-ui.css">
   <link rel="stylesheet" href="/css/control.css">
   <link rel="stylesheet" href="/css/lyrics.css">
+  <link rel="stylesheet" href="/css/lx-music.css">
   <link rel="stylesheet" href="/css/live-deck.css">
   <script type="module" src="/js/lyrics.js"></script>
 </head>
 <body class="lyric-page is-connect-grace is-hydrating">
   <header class="lyric-header">
     <div class="brand">
-      <span class="brand-mark" role="img" aria-label="烟洲直播包装" title="烟洲直播包装"></span>
+      <span class="brand-mark" role="img" aria-label="烟洲直播包装"></span>
     </div>
     <nav class="page-nav" aria-label="页面">
       <a href="/control.html"><span class="page-nav-label" data-nav-label="control">主控台</span></a>
@@ -33,9 +34,9 @@
       </select>
     </div>
     <div class="header-actions">
-      <button type="button" class="button deck-toggle" id="deckToggle" aria-pressed="true" title="隐藏底部导播条"><svg class="deck-toggle-icon" viewBox="0 0 16 16" aria-hidden="true"><rect class="deck-icon-frame" x="1.75" y="2.25" width="12.5" height="11.5" rx="2.25"/><rect class="deck-icon-bar" x="3.5" y="9.6" width="9" height="2.4" rx="1"/></svg><span>导播条</span></button>
+      <button type="button" class="button deck-toggle" id="deckToggle" aria-pressed="true"><svg class="deck-toggle-icon" viewBox="0 0 16 16" aria-hidden="true"><rect class="deck-icon-frame" x="1.75" y="2.25" width="12.5" height="11.5" rx="2.25"/><rect class="deck-icon-bar" x="3.5" y="9.6" width="9" height="2.4" rx="1"/></svg><span>导播条</span></button>
       <div class="theme-switch dawn-theme-ctl" role="group" aria-label="界面主题">
-        <button type="button" class="dawn-auto-btn" data-theme-option="auto" title="跟随系统主题" aria-label="跟随系统主题" aria-pressed="false">自动</button>
+        <button type="button" class="dawn-auto-btn" data-theme-option="auto" aria-label="跟随系统主题" aria-pressed="false">自动</button>
         <span class="dn-wrap">
           <span class="dn" aria-hidden="true">
             <span class="dn-k">
@@ -44,12 +45,12 @@
             </span>
             <i class="st"></i><i class="st"></i><i class="st"></i>
           </span>
-          <button type="button" class="dn-hit dn-hit-light" data-theme-option="light" title="浅色主题" aria-label="浅色主题" aria-pressed="false"></button>
-          <button type="button" class="dn-hit dn-hit-dark" data-theme-option="dark" title="深色主题" aria-label="深色主题" aria-pressed="false"></button>
+          <button type="button" class="dn-hit dn-hit-light" data-theme-option="light" aria-label="浅色主题" aria-pressed="false"></button>
+          <button type="button" class="dn-hit dn-hit-dark" data-theme-option="dark" aria-label="深色主题" aria-pressed="false"></button>
         </span>
       </div>
       <span id="connection" class="connection-status is-pending" role="status"></span>
-      <a class="button github-link" href="https://github.com/Lxithral/YanZhou__Live__pkg_NXT" target="_blank" rel="noopener noreferrer" aria-label="打开 GitHub 仓库（新标签页）" title="GitHub 仓库（新标签页）">
+      <a class="button github-link" href="https://github.com/Lxithral/YanZhou__Live__pkg_NXT" target="_blank" rel="noopener noreferrer" aria-label="打开 GitHub 仓库（新标签页）">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
       </a>
     </div>
@@ -71,7 +72,7 @@
     <div class="skip-notice" id="skip-notice" role="status" hidden>
       <svg class="skip-notice-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v4M8 11.1v.15"/></svg>
       <span class="skip-notice-text" id="skip-notice-text"></span>
-      <button type="button" class="skip-notice-close" id="skip-notice-close" aria-label="关闭提示" title="关闭提示"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button>
+      <button type="button" class="skip-notice-close" id="skip-notice-close" aria-label="关闭提示"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button>
     </div>
 
     <main class="lyric-columns">
@@ -85,24 +86,24 @@
         <div class="column-controls">
           <div class="tool-row">
             <button type="button" id="play" class="primary" data-live disabled>播放</button>
-            <button type="button" id="restart" data-live disabled title="回到开头 00:00">重头</button>
+            <button type="button" id="restart" data-live disabled>重头</button>
             <label for="rate">速率</label><select id="rate" data-live disabled></select>
             <output id="position">00:00.000</output>
           </div>
           <!-- 现场节拍救场垫：一键快调时间轴 + 常用速率胶囊 -->
           <div class="tempo-rescue-pad" aria-label="现场节拍救场微调">
             <div class="tempo-nudge-group" role="group" aria-label="时间轴步进微调">
-              <button type="button" class="tempo-btn" data-nudge="-2000" data-live disabled title="回退 2 秒">−2s</button>
-              <button type="button" class="tempo-btn" id="back" data-nudge="-500" data-live disabled title="回退 0.5 秒">−0.5s</button>
-              <button type="button" class="tempo-btn" data-nudge="-200" data-live disabled title="微调回退 0.2 秒">−0.2s</button>
-              <button type="button" class="tempo-btn" data-nudge="200" data-live disabled title="微调前移 0.2 秒">+0.2s</button>
-              <button type="button" class="tempo-btn" id="forward" data-nudge="500" data-live disabled title="前移 0.5 秒">+0.5s</button>
-              <button type="button" class="tempo-btn" data-nudge="2000" data-live disabled title="前移 2 秒">+2s</button>
+              <button type="button" class="tempo-btn" data-nudge="-2000" data-live disabled>−2s</button>
+              <button type="button" class="tempo-btn" id="back" data-nudge="-500" data-live disabled>−0.5s</button>
+              <button type="button" class="tempo-btn" data-nudge="-200" data-live disabled>−0.2s</button>
+              <button type="button" class="tempo-btn" data-nudge="200" data-live disabled>+0.2s</button>
+              <button type="button" class="tempo-btn" id="forward" data-nudge="500" data-live disabled>+0.5s</button>
+              <button type="button" class="tempo-btn" data-nudge="2000" data-live disabled>+2s</button>
             </div>
             <div class="tempo-rate-pills" role="group" aria-label="快捷速率">
-              <button type="button" class="tempo-rate-btn" data-quick-rate="0.96" data-live disabled title="偏慢 0.96×">0.96×</button>
-              <button type="button" class="tempo-rate-btn active" data-quick-rate="1" data-live disabled title="原速 1.00×">1.00×</button>
-              <button type="button" class="tempo-rate-btn" data-quick-rate="1.04" data-live disabled title="偏快 1.04×">1.04×</button>
+              <button type="button" class="tempo-rate-btn" data-quick-rate="0.96" data-live disabled>0.96×</button>
+              <button type="button" class="tempo-rate-btn active" data-quick-rate="1" data-live disabled>1.00×</button>
+              <button type="button" class="tempo-rate-btn" data-quick-rate="1.04" data-live disabled>1.04×</button>
             </div>
           </div>
         </div>
@@ -130,7 +131,7 @@
             <select id="auto" data-live disabled><option value="5">5 秒</option><option value="10">10 秒</option></select>
             <button type="button" id="manual-play" data-live disabled>自动切句</button>
           </div>
-          <div id="manual-hotkeys" class="hotkey-area" tabindex="0" title="Enter / → / 空格 下一句，← 上一句，Esc 清屏">
+          <div id="manual-hotkeys" class="hotkey-area" tabindex="0">
             <span class="hotkey-title">切句热键</span>
             <span class="hotkey-keys"><kbd>Enter</kbd><kbd>→</kbd><kbd>空格</kbd> 下一句 · <kbd>←</kbd> 上一句 · <kbd>Esc</kbd> 清屏</span>
           </div>
@@ -146,6 +147,10 @@
             <button type="button" role="tab" id="queue-tab-program" data-queue-tab="program" class="active" aria-selected="true">演出节目</button>
             <button type="button" role="tab" id="queue-tab-songs" data-queue-tab="songs" aria-selected="false">全部曲库</button>
           </div>
+          <button type="button" id="open-lxmusic" class="lx-entry-btn" aria-label="多源在线搜词下载 LRC">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 12.2V4.1l6.5-1.4v8.1"/><circle cx="4.5" cy="12.2" r="2"/><circle cx="11" cy="10.8" r="2"/></svg>
+            <span class="lx-entry-long">在线搜词</span><span class="lx-entry-short" aria-hidden="true">搜词</span>
+          </button>
           <button type="button" id="open-import">导入 LRC</button>
         </header>
         <div class="column-controls queue-controls">
@@ -199,6 +204,15 @@
       <label for="song-end">歌曲结束时间</label>
       <input id="song-end" maxlength="13" placeholder="03:45.500（选填）" aria-describedby="import-result">
     </div>
+    <div class="import-clean-strip" aria-label="LRC 智能清洗选项">
+      <span class="import-clean-title">智能清洗</span>
+      <div class="import-clean-checks">
+        <label class="lx-check"><input type="checkbox" id="imp-opt-cantonese"><span>删粤语注音/罗马音</span></label>
+        <label class="lx-check"><input type="checkbox" id="imp-opt-english"><span>删英文翻译行</span></label>
+        <label class="lx-check"><input type="checkbox" id="imp-opt-credits"><span>删词曲制作信息</span></label>
+      </div>
+      <button type="button" id="imp-run-clean">一键清洗 LRC</button>
+    </div>
     <p id="import-result" role="status">解析后可编辑、删除或跳过。</p>
     <ol id="import-list" class="import-list" aria-label="导入逐行预览"></ol>
     <div class="tool-row">
@@ -210,6 +224,180 @@
     </div>
     <div class="tool-row">
       <button type="button" id="load" class="primary" disabled>保存并载入</button>
+    </div>
+  </dialog>
+
+  <dialog id="lx-music-dialog" class="lx-dialog" data-lx-page="search" aria-labelledby="lx-music-title">
+    <div class="lx-view-page is-search-page" id="lx-page-search">
+      <header class="lx-header">
+        <div class="lx-header-top">
+          <div class="lx-brand">
+            <span class="lx-brand-icon" aria-hidden="true">
+              <svg viewBox="0 0 16 16"><path d="M6.5 12.2V4.1l6.5-1.4v8.1"/><circle cx="4.5" cy="12.2" r="2"/><circle cx="11" cy="10.8" r="2"/></svg>
+            </span>
+            <h2 id="lx-music-title">在线音乐搜词</h2>
+            <span class="lx-brand-tag">LX 5 源</span>
+          </div>
+          <form class="lx-search-form" id="lx-search-form" novalidate>
+            <div class="lx-search-box">
+              <svg class="lx-search-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.8"/><path d="M10.7 10.7L14 14"/></svg>
+              <input id="lx-search-input" class="lx-search-input" type="search" maxlength="100" autocomplete="off" placeholder="输入歌名或歌手，如「海阔天空 Beyond」「绿光 孙燕姿」…" aria-label="搜索歌曲与歌词">
+              <button type="button" id="lx-search-clear" class="lx-clear-btn" aria-label="清空关键词" hidden>
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>
+              </button>
+            </div>
+            <button type="submit" id="lx-search-btn" class="lx-btn is-dawn">搜索</button>
+          </form>
+          <button type="button" id="close-lxmusic" class="lx-close-btn" aria-label="关闭在线搜词窗口">关闭 <kbd>Esc</kbd></button>
+        </div>
+        <div class="lx-header-sub">
+          <div class="lx-source-tabs" id="lx-source-tabs" role="tablist" aria-label="音乐平台音源">
+            <button type="button" role="tab" class="lx-source-btn active" data-lx-source="all" aria-selected="true">聚合 <span class="lx-source-count"></span></button>
+            <button type="button" role="tab" class="lx-source-btn" data-lx-source="wy" aria-selected="false">网易云 <span class="lx-source-count"></span></button>
+            <button type="button" role="tab" class="lx-source-btn" data-lx-source="tx" aria-selected="false">QQ <span class="lx-source-count"></span></button>
+            <button type="button" role="tab" class="lx-source-btn" data-lx-source="kw" aria-selected="false">酷我 <span class="lx-source-count"></span></button>
+            <button type="button" role="tab" class="lx-source-btn" data-lx-source="kg" aria-selected="false">酷狗 <span class="lx-source-count"></span></button>
+            <button type="button" role="tab" class="lx-source-btn" data-lx-source="mg" aria-selected="false">咪咕 <span class="lx-source-count"></span></button>
+          </div>
+          <div class="lx-program-banner" id="lx-program-banner" hidden>
+            <span class="lx-program-banner-dot" aria-hidden="true"></span>
+            <span class="lx-program-banner-text" id="lx-program-banner-text"></span>
+            <button type="button" class="lx-banner-close" id="lx-program-clear" aria-label="取消关联此节目">×</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="lx-body">
+        <section class="lx-results-pane" aria-label="搜索结果">
+          <div class="lx-pane-bar">
+            <span id="lx-results-summary">输入歌名即可跨平台搜词</span>
+            <span id="lx-source-health"></span>
+          </div>
+          <ol id="lx-track-list" class="lx-track-list" aria-label="候选曲目列表"></ol>
+        </section>
+
+        <section class="lx-detail-pane" aria-label="歌词预览与清洗">
+          <div class="lx-stage-card" id="lx-stage-card">
+            <div class="lx-cover lx-stage-cover" id="lx-stage-cover">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 12.2V4.1l6.5-1.4v8.1"/><circle cx="4.5" cy="12.2" r="2"/><circle cx="11" cy="10.8" r="2"/></svg>
+            </div>
+            <div class="lx-stage-info">
+              <div class="lx-stage-title-row">
+                <h3 class="lx-stage-title" id="lx-stage-title">选择左侧歌曲预览歌词</h3>
+              </div>
+              <div class="lx-stage-sub" id="lx-stage-sub">自动识别逐字时间轴、粤语注音与双语译文</div>
+              <div class="lx-stage-tags" id="lx-stage-tags">
+                <span class="lx-meta-pill">支持 5 源聚合</span>
+                <span class="lx-meta-pill">按需智能清洗</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="lx-cleaner-panel" aria-label="歌词格式与智能清洗选项">
+            <div class="lx-cleaner-row">
+              <label class="lx-check is-unavailable" id="lx-label-word"><input type="checkbox" id="lx-opt-word" disabled><span>逐字时间轴</span></label>
+              <label class="lx-check is-unavailable" id="lx-label-trans"><input type="checkbox" id="lx-opt-trans" disabled><span>保留双语翻译</span></label>
+              <label class="lx-check is-unavailable" id="lx-label-cantonese"><input type="checkbox" id="lx-opt-cantonese" disabled><span>删粤语注音/罗马音</span></label>
+              <label class="lx-check is-unavailable" id="lx-label-english"><input type="checkbox" id="lx-opt-english" disabled><span>删英文翻译行</span></label>
+              <label class="lx-check is-unavailable" id="lx-label-credits"><input type="checkbox" id="lx-opt-credits" disabled><span>删词曲制作信息</span></label>
+            </div>
+            <div class="lx-cleaner-foot">
+              <div class="lx-clean-stat-wrap" id="lx-clean-stat-wrap">
+                <span class="lx-clean-stat" id="lx-clean-stat">勾选清洗选项后将即时刷新预览与导出</span>
+                <div class="lx-cleaned-popover" id="lx-cleaned-popover" role="region" aria-label="已清理歌词内容明细" hidden></div>
+              </div>
+              <div class="lx-view-switch" id="lx-view-switch" role="tablist" aria-label="歌词查看模式">
+                <button type="button" role="tab" class="lx-view-btn active" data-lx-view="preview" aria-selected="true">预览</button>
+                <button type="button" role="tab" class="lx-view-btn" data-lx-view="raw" aria-selected="false">LRC 原文</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="lx-lyric-stage" id="lx-lyric-stage">
+            <ol id="lx-lyric-preview" class="lx-lyric-preview" aria-label="清洗后歌词预览"></ol>
+            <pre id="lx-lyric-raw" class="lx-lyric-raw" hidden></pre>
+            <div id="lx-preview-placeholder" class="lx-preview-placeholder">从左侧搜索并点选任意歌曲，即可实时预览并清洗 LRC 歌词</div>
+            <canvas id="lx-dust-canvas" class="lx-dust-canvas" aria-hidden="true"></canvas>
+          </div>
+        </section>
+      </div>
+
+      <footer class="lx-footer">
+        <span id="lx-action-status" class="lx-action-status" role="status">就绪</span>
+        <div class="lx-actions">
+          <button type="button" id="lx-btn-download" class="lx-btn" disabled>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.5m0 0l-3-3m3 3l3-3M2.5 12.5h11"/></svg>
+            <span>下载 .lrc</span>
+          </button>
+          <button type="button" id="lx-btn-refine" class="lx-btn" disabled>送入精修</button>
+          <button type="button" id="lx-btn-save" class="lx-btn" disabled>仅存曲库</button>
+          <button type="button" id="lx-btn-load" class="lx-btn is-primary" disabled>保存并载入</button>
+        </div>
+      </footer>
+    </div>
+
+    <div class="lx-view-page is-refine-page" id="lx-page-refine" hidden>
+      <header class="lx-header lx-refine-header">
+        <div class="lx-header-top">
+          <button type="button" id="lx-refine-back" class="lx-back-btn">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.2 3.4L5.6 8l4.6 4.6"/></svg>
+            <span>返回上一页</span>
+          </button>
+          <div class="lx-brand lx-refine-brand">
+            <h2 id="lx-refine-heading">歌词精修编辑</h2>
+            <span class="lx-brand-tag" id="lx-refine-source-tag">同窗精修</span>
+          </div>
+          <div class="lx-program-banner" id="lx-refine-program-banner" hidden>
+            <span class="lx-program-banner-dot" aria-hidden="true"></span>
+            <span class="lx-program-banner-text" id="lx-refine-program-text"></span>
+          </div>
+          <button type="button" id="lx-refine-close" class="lx-close-btn" aria-label="关闭窗口">关闭 <kbd>Esc</kbd></button>
+        </div>
+      </header>
+
+      <div class="lx-refine-body">
+        <section class="lx-refine-left" aria-label="LRC 源码与曲目信息">
+          <div class="lx-refine-meta-grid">
+            <label class="lx-refine-field">
+              <span>歌名</span>
+              <input id="lx-refine-title" type="text" maxlength="100" placeholder="必填，用于曲库保存">
+            </label>
+            <label class="lx-refine-field">
+              <span>歌手</span>
+              <input id="lx-refine-artist" type="text" maxlength="100" placeholder="选填">
+            </label>
+            <label class="lx-refine-field">
+              <span>结束时间</span>
+              <input id="lx-refine-end" type="text" maxlength="13" placeholder="03:45.500（选填）">
+            </label>
+            <label class="lx-refine-field" id="lx-refine-replace-field" hidden>
+              <span>同名歌曲</span>
+              <select id="lx-refine-replace"></select>
+            </label>
+          </div>
+          <div class="lx-refine-raw-head">
+            <label for="lx-refine-input">LRC 原文（可手改时间戳与歌词）</label>
+            <button type="button" id="lx-refine-parse" class="lx-btn">重新解析</button>
+          </div>
+          <textarea id="lx-refine-input" class="lx-refine-textarea" spellcheck="false" placeholder="[00:01.00]第一句歌词"></textarea>
+        </section>
+
+        <section class="lx-refine-right" aria-label="逐行精修预览">
+          <div class="lx-pane-bar">
+            <span id="lx-refine-result" role="status">解析后可逐行改字、跳过或删除</span>
+          </div>
+          <ol id="lx-refine-list" class="lx-refine-list" aria-label="精修逐行列表"></ol>
+        </section>
+      </div>
+
+      <footer class="lx-footer">
+        <span id="lx-refine-status" class="lx-action-status" role="status">就绪</span>
+        <div class="lx-actions">
+          <button type="button" id="lx-refine-back-foot" class="lx-btn">返回上一页</button>
+          <button type="button" id="lx-refine-save" class="lx-btn" disabled>仅存曲库</button>
+          <button type="button" id="lx-refine-load" class="lx-btn is-primary" disabled>保存并载入</button>
+        </div>
+      </footer>
     </div>
   </dialog>
 </body>

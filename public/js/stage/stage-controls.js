@@ -1,3 +1,6 @@
+import { attachSlidingSegmented } from '../core/dawn-ui.js';
+import { resolveVisibleHostSlots } from '../render/hosts-renderer.js';
+
 const $ = (id) => document.getElementById(id);
 function node(tag, text, className) {
   const element = document.createElement(tag);
@@ -40,13 +43,15 @@ export function queueManagement(queue, command, limit = 30) {
   const action = command?.payload?.action;
   if (action === 'select') return [command];
   if (action === 'navigate' && queue.length < limit) return [...queue, command];
+  if (command?.kind === 'hosts' && action === 'slot' && queue.length < limit) {
+    const idx = command.payload?.index;
+    const filtered = queue.filter((item) => !(item.kind === 'hosts' && item.payload?.action === 'slot' && item.payload?.index === idx));
+    return [...filtered, command];
+  }
   return queue;
 }
 export function hasVisibleHosts(hosts) {
-  const index = Math.min(3, Math.max(0, Math.trunc(Number(hosts.activeSlot) || 0)));
-  const slot = hosts.slots?.[index];
-  return Boolean(hosts.visible && index < hosts.slotCount && slot && !slot.hidden &&
-    hosts.people?.some(({ id }) => id === slot.personId));
+  return Boolean(hosts?.visible && resolveVisibleHostSlots(hosts).length > 0);
 }
 export function bindStageControls({ send, edit, toast }) {
   let settings;
@@ -128,6 +133,31 @@ export function bindStageControls({ send, edit, toast }) {
     grid.append(area);
     areas[kind] = { area, badge, state, status, top, slots, current, next, quick, library, list, libraryCount };
   }
+
+  // 主持人控制条（取消固定单人/多人模式，按勾选在屏人数动态适配；仅 2 人及以上时显示「多人层次」）
+  const hostModeWrap = node('div', undefined, 'host-mode-bar');
+  const focusRow = node('div', undefined, 'host-mode-row host-focus-row');
+  focusRow.hidden = true;
+  const focusSeg = node('div', undefined, 'host-seg');
+  focusSeg.setAttribute('role', 'group');
+  focusSeg.setAttribute('aria-label', '多人层次模式');
+  const btnEqual = button('全员等亮', () => {
+    if (!ready) return;
+    edit('hosts', { focusMode: 'equal' });
+  }, 'host-focus-equal', 'host-seg-btn');
+  btnEqual.dataset.hostFocus = 'equal';
+  const btnSpot = button('主讲聚焦', () => {
+    if (!ready) return;
+    edit('hosts', { focusMode: 'spotlight' });
+  }, 'host-focus-spotlight', 'host-seg-btn');
+  btnSpot.dataset.hostFocus = 'spotlight';
+  focusSeg.append(btnEqual, btnSpot);
+  focusRow.append(node('span', '多人层次', 'host-mode-label'), focusSeg);
+
+  const hostModeHint = node('p', '', 'host-mode-hint');
+  hostModeWrap.append(focusRow, hostModeHint);
+  areas.hosts.top.append(hostModeWrap);
+  const focusSegCtl = attachSlidingSegmented(focusSeg, { itemSelector: '.host-seg-btn' });
   sortable(areas.program.list);
   const sortTools = node('div', undefined, 'stage-sort-tools');
   const sortLock = button('解锁排序', () => {
@@ -138,36 +168,9 @@ export function bindStageControls({ send, edit, toast }) {
   const sortUndo = button('撤销排序', () => {
     if (canUndo()) sendMove(undoMove.to, undoMove.from, true);
   }, 'sort-undo');
-  const autoMatchBtn = button('按歌名自动匹配歌词', () => {
-    if (!ready || !songCatalog.length) {
-      toast('曲库暂无可匹配的歌曲');
-      return;
-    }
-    const normalize = (v) => String(v ?? '').normalize('NFKC').trim().toLowerCase();
-    const byTitle = new Map();
-    for (const song of songCatalog) {
-      const key = normalize(song.title);
-      if (key && !byTitle.has(key)) byTitle.set(key, song.id);
-    }
-    const links = {};
-    let matched = 0;
-    for (const item of settings?.modules?.program?.items ?? []) {
-      const hit = byTitle.get(normalize(item.title));
-      if (hit && hit !== item.songId) {
-        links[item.id] = hit;
-        matched += 1;
-      }
-    }
-    if (!matched) {
-      toast('没有发现新的同名歌曲可关联');
-      return;
-    }
-    command('program', { action: 'link-songs', links });
-    toast(`已自动关联 ${matched} 个节目的歌词`);
-  }, 'auto-match-lyrics');
   const sortStatus = node('span', '', 'stage-section-note');
   sortStatus.setAttribute('role', 'status');
-  sortTools.append(sortLock, sortUndo, autoMatchBtn, sortStatus);
+  sortTools.append(sortLock, sortUndo, sortStatus);
   areas.program.list.before(sortTools);
 
   const personPicker = node('dialog', undefined, 'stage-person-picker');
@@ -432,12 +435,6 @@ export function bindStageControls({ send, edit, toast }) {
     if (upcoming) cell.dataset.next = 'true';
     cell.append(node('span', item.number || String(index + 1).padStart(2,'0'), 'stage-number'),
       node('strong', item.title, 'stage-quick-title'));
-    if (item.songId) {
-      const mark = node('span', '♪', 'stage-song-link');
-      const linked = songCatalog.find((s) => s.id === item.songId);
-      mark.title = linked ? `已关联歌词：《${linked.title}》` : '已关联歌词';
-      cell.append(mark);
-    }
     if (item.type) cell.append(node('small', item.type, 'stage-quick-type'));
     quickCache.set(item.id, { signature, cell });
     cell.dataset.recordId = item.id;
@@ -488,27 +485,96 @@ export function bindStageControls({ send, edit, toast }) {
       return option;
     }));
   }
+  function toggleHostSlot(index) {
+    const hosts = settings.modules.hosts;
+    const slot = hosts.slots?.[index];
+    if (!slot || !slot.personId) return;
+    const nextHidden = !slot.hidden;
+    if (!nextHidden && (hosts.slotCount ?? 4) < 4) {
+      edit('hosts', { slotCount: 4 });
+    }
+    command('hosts', { action: 'slot', index, patch: { hidden: nextHidden } });
+  }
+
   function renderHostSlots(hosts) {
     const people = hosts.people ?? [];
     const active = Number.isInteger(hosts.activeSlot) ? hosts.activeSlot : 0;
+    const visibleSlots = resolveVisibleHostSlots(hosts);
+    const isMulti = visibleSlots.length > 1;
+    const isSpotlight = isMulti && hosts.focusMode === 'spotlight';
+    const spotlightSlot = isSpotlight
+      ? (visibleSlots.some((e) => e.slotIndex === active) ? active : visibleSlots[0].slotIndex)
+      : null;
+
+    focusRow.hidden = !isMulti;
+    btnEqual.classList.toggle('active', !isSpotlight);
+    btnEqual.setAttribute('aria-pressed', String(!isSpotlight));
+    btnSpot.classList.toggle('active', isSpotlight);
+    btnSpot.setAttribute('aria-pressed', String(isSpotlight));
+    if (visibleSlots.length === 0) {
+      hostModeHint.textContent = '未勾选在屏人物：点击任意卡片内角「未选」即可自动上屏';
+    } else if (visibleSlots.length === 1) {
+      hostModeHint.textContent = '自动单人名牌：已勾选 1 人，再勾选其他人物将自动扩展为多人联名';
+    } else if (isSpotlight) {
+      hostModeHint.textContent = `自动多人联名（${visibleSlots.length} 人 · 主讲聚焦）：点卡片切主讲微光，点中心胶囊开关上下屏`;
+    } else {
+      hostModeHint.textContent = `自动多人联名（${visibleSlots.length} 人同屏）：点击中心胶囊或卡片自由增减（1–4 人）`;
+    }
+    if (isMulti) {
+      requestAnimationFrame(() => focusSegCtl.sync(false));
+    }
+
     areas.hosts.slots.replaceChildren(...(hosts.slots ?? []).slice(0, 4).map((slot, index) => {
       const person = people.find(({ id }) => id === slot.personId);
-      const card = node('div', undefined, 'stage-slot');
+      const isShownSlot = Boolean(person && !slot.hidden);
+      const isFocused = spotlightSlot !== null && index === spotlightSlot;
+      const card = node('div', undefined, `stage-slot is-center-cluster${isFocused ? ' is-spotlight-host' : ''}`);
       card.dataset.slot = index;
-      card.dataset.state = index === active && index < hosts.slotCount && person && !slot.hidden ? (hosts.visible ? 'live' : 'cued') : 'hidden';
+      card.dataset.state = isShownSlot ? (hosts.visible ? 'live' : 'cued') : 'hidden';
       card.style.cursor = person ? 'pointer' : '';
+
+      const info = node('div', undefined, 'stage-slot-info');
       const name = node('div', undefined, 'stage-slot-person');
       name.textContent = person?.name ?? '未选择人物';
       const meta = node('div', undefined, 'stage-slot-meta');
+      if (isFocused) {
+        meta.append(node('span', '主讲', 'stage-slot-focus-tag'));
+      }
       meta.append(node('span', person?.title ?? '', 'stage-slot-title'));
+      info.append(name, meta);
+
+      const bar = node('div', undefined, 'stage-slot-bar');
       const pick = button(person ? '更换人物' : '选择人物', (event) => {
         event.stopPropagation();
         openPersonPicker(index);
       }, `pick-person-${index}`, 'stage-slot-picker');
       pick.setAttribute('aria-haspopup', 'dialog');
       pick.setAttribute('aria-label', `为第 ${index + 1} 个框选择人物`);
-      card.onclick = () => { if (person) selectHostSlot(index); };
-      card.append(name, meta, pick);
+
+      const checkBtn = button(isShownSlot ? '在屏' : '未选', (event) => {
+        event.stopPropagation();
+        if (!person) {
+          openPersonPicker(index);
+          return;
+        }
+        toggleHostSlot(index);
+      }, `toggle-slot-${index}`, `stage-slot-check${isShownSlot ? ' is-on' : ''}`);
+      checkBtn.disabled = !ready || !person;
+      checkBtn.setAttribute('aria-pressed', String(isShownSlot));
+      checkBtn.setAttribute('aria-label', person ? `${isShownSlot ? '移出' : '加入'}画面：${person.name}` : `槽位 ${index + 1} 未指派人物`);
+
+      bar.append(pick, checkBtn);
+
+      card.onclick = () => {
+        if (!person) return;
+        if (isSpotlight) {
+          if (isShownSlot) edit('hosts', { activeSlot: index });
+          else selectHostSlot(index);
+        } else {
+          toggleHostSlot(index);
+        }
+      };
+      card.append(info, bar);
       return card;
     }));
   }
@@ -538,7 +604,6 @@ export function bindStageControls({ send, edit, toast }) {
         const grip = limited(button('', () => {}, `drag-${item.id}`, 'stage-drag-handle'), Boolean(editor) || records.length < 2);
         grip.append(gripIcon());
         grip.setAttribute('aria-label', `拖动调整「${item.title}」的顺序，也可按 ↑ ↓ 移动`);
-        grip.title = '拖动调整顺序（↑ ↓ 也可移动）';
         grip.onkeydown = (event) => {
           if (!['ArrowUp','ArrowDown'].includes(event.key) || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
           event.preventDefault();
@@ -551,11 +616,6 @@ export function bindStageControls({ send, edit, toast }) {
       const heading = node('div', undefined, 'stage-record-title');
       heading.append(node('h4', kind === 'hosts' ? item.name : item.title));
       if (kind === 'program' && item.type) heading.append(node('span', item.type, 'stage-type'));
-      if (kind === 'program' && item.songId) {
-        const linked = songCatalog.find((s) => s.id === item.songId);
-        const tag = node('span', linked ? `♪ ${linked.title}` : '♪ 已关联歌词', 'stage-type stage-song-tag');
-        heading.append(tag);
-      }
       summary.append(head, heading);
       const meta = kind === 'hosts' ? item.title : item.performer;
       if (meta) {
@@ -621,22 +681,6 @@ export function bindStageControls({ send, edit, toast }) {
       input.dataset.focusKey = `edit-${kind}-${item.id}-${name}`;
       l.append(input); fields.append(l);
     }
-    if (kind === 'program') {
-      const l = node('label', '关联歌词（切到此节目自动预载）');
-      const select = node('select', undefined, 'select-input');
-      select.name = 'songId';
-      select.append(new Option('不关联歌词', ''));
-      for (const song of songCatalog) {
-        select.append(new Option(`${song.title}${song.artist ? ` · ${song.artist}` : ''}`, song.id));
-      }
-      if (item.songId && !songCatalog.some((s) => s.id === item.songId)) {
-        select.append(new Option(`缺失曲目 (${item.songId.slice(0, 6)})`, item.songId));
-      }
-      select.value = item.songId ?? '';
-      select.dataset.focusKey = `edit-${kind}-${item.id}-songId`;
-      l.append(select);
-      fields.append(l);
-    }
     const message = node('p', '', 'stage-editor-status');
     message.setAttribute('role','status');
     const actions = node('div', undefined, 'stage-actions');
@@ -663,7 +707,7 @@ export function bindStageControls({ send, edit, toast }) {
     const hosts = settings.modules.hosts;
     const program = settings.modules.program;
     if (undoMove && !sameOrder(undoMove.after, programOrder())) undoMove = undefined;
-    const signature = JSON.stringify([hosts.people,hosts.slots,hosts.slotCount,hosts.activeSlot,hosts.visible,program.items,program.selectedId,program.visible]);
+    const signature = JSON.stringify([hosts.people,hosts.slots,hosts.slotCount,hosts.activeSlot,hosts.displayMode,hosts.focusMode,hosts.visible,program.items,program.selectedId,program.visible]);
     if (signature !== last) {
       last = signature;
       cancelDrag();
@@ -680,19 +724,6 @@ export function bindStageControls({ send, edit, toast }) {
         areas[kind].state.classList.toggle('is-live', on);
         areas[kind].area.dataset.live = String(on);
       }
-      areas.hosts.top.replaceChildren();
-      /* 「显示数量 1–4 位」已去掉：固定四个框，一次只上屏一位。
-      const count = node('div', undefined, 'stage-count');
-      count.append(node('span', '显示数量'));
-      const numbers = node('div', undefined, 'stage-count-buttons');
-      for (let n = 1; n <= 4; n++) {
-        const b = button(`${n} 位`, () => edit('hosts', { slotCount:n }), `count-${n}`);
-        b.setAttribute('aria-pressed', String(hosts.slotCount === n)); numbers.append(b);
-      }
-      count.append(numbers);
-      areas.hosts.top.append(count,hostPosition);
-      */
-      /* 字幕条位置（X/Y）已去掉，位置在预览里拖动或在下方位置段调整。 */
       renderHostSlots(hosts);
       if (personPicker.open) renderPersonPicker();
       const index = items.findIndex((p) => p.id === program.selectedId);

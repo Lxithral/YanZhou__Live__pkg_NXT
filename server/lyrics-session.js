@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks';
-import { documentEnd, isLine, jsonBytes, RATES, validateDocument } from '../public/js/lyrics/lyrics-model.js';
+import { documentEnd, isLine, jsonBytes, RATES, timelineIndex, validateDocument } from '../public/js/lyrics/lyrics-model.js';
 import { indexLyrics, matchLyric } from './asr-match.js';
 
 export const LYRIC_COMMANDS = ['lyrics:load', 'lyrics:transport', 'lyrics:manual', 'lyrics:onair', 'lyrics:correct', 'lyrics:clear-correction-log'];
@@ -81,8 +81,30 @@ export function createLyricsSession(initial, onChange) {
     return manual.index === null ? '' : manualLines()[manual.index + 1] ?? '';
   }
 
+  function syncManualFromTimeline(posMs) {
+    if (manual.lines !== null || !doc.length) return;
+    const idx = timelineIndex(doc, posMs, end);
+    if (idx >= 0 && idx < documentLines.length) {
+      manual = { ...manual, index: idx, current: documentLines[idx] };
+    } else if (posMs < doc[0].start && documentLines.length) {
+      manual = { ...manual, index: 0, current: documentLines[0] };
+    }
+  }
+
+  function syncTimelineFromManual(index) {
+    if (manual.lines !== null || !doc.length) return;
+    if (!Number.isInteger(index) || index < 0 || index >= doc.length) return;
+    const now = performance.now();
+    const targetPos = Math.min(end, Math.max(0, doc[index].start));
+    const playing = startedAt !== null && position(now) < end;
+    transport = { ...transport, position: targetPos };
+    startedAt = playing && targetPos < end ? now : null;
+    adjustment = undefined;
+  }
+
   function selectLine(index) {
     manual = { ...manual, index, current: manualLines()[index] };
+    syncTimelineFromManual(index);
   }
 
   function scheduleAuto() {
@@ -136,6 +158,7 @@ export function createLyricsSession(initial, onChange) {
     transport = { position: nextPosition, rate };
     startedAt = playing && nextPosition < end ? now : null;
     adjustment = undefined;
+    if (action !== 'rate') syncManualFromTimeline(nextPosition);
     return true;
   }
 
@@ -206,6 +229,15 @@ export function createLyricsSession(initial, onChange) {
             return {};
           }
           if (!SOURCES.includes(payload.source)) throw new Error('该歌词输出源不可用。');
+          // 切换输出源前先做双轨对齐，保证时间轴 ↔ 手动无缝交接零跳句（首次启用时间轴保持 00:00 前奏不动）
+          if (payload.source === 'manual' && manual.lines === null && doc.length) {
+            if (source === 'timeline' || startedAt !== null) {
+              syncManualFromTimeline(position(performance.now()));
+            }
+          } else if (payload.source === 'timeline' && source === 'manual' && manual.lines === null && doc.length && manual.index !== null) {
+            const curTlIdx = timelineIndex(doc, position(performance.now()), end);
+            if (curTlIdx !== manual.index) syncTimelineFromManual(manual.index);
+          }
           source = payload.source;
           armed = true;
           return {};

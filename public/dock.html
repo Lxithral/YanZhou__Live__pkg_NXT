@@ -16,17 +16,17 @@
   <header class="dock-header">
     <div class="dock-header-row">
       <div class="dock-status-group">
-        <span class="dock-conn is-pending" id="dockConnection" role="status" title="服务连接状态">
+        <span class="dock-conn is-pending" id="dockConnection" role="status">
           <i aria-hidden="true"></i>
           <span id="dockConnectionText"></span>
         </span>
-        <span class="dock-live-pill" id="dockLiveCount" title="当前画面中显示的包装数量">0 / 9</span>
+        <span class="dock-live-pill" id="dockLiveCount">0 / 9</span>
       </div>
       <div class="dock-header-actions">
-        <button type="button" class="button dock-clear-btn" id="dockEmergencyClear" title="撤下人物、节目、歌词、语音、公告与评分卡，保留角标与倒计时（首击掀开保险盖，3 秒内再点确认）" disabled><span id="dockClearLabel">清屏</span></button>
-        <a class="button dock-icon-link" href="/control.html" target="_blank" rel="noopener" title="在浏览器打开完整主控台">主控</a>
-        <a class="button dock-icon-link" href="/lyrics.html" target="_blank" rel="noopener" title="在浏览器打开歌词台">歌词</a>
-        <button type="button" class="button dock-theme-btn" id="dockThemeBtn" title="切换深浅主题（自动 / 深色 / 浅色）" aria-label="切换界面主题">
+        <button type="button" class="button dock-clear-btn" id="dockEmergencyClear" disabled><span id="dockClearLabel">清屏</span></button>
+        <a class="button dock-icon-link" href="/control.html" target="_blank" rel="noopener">主控</a>
+        <a class="button dock-icon-link" href="/lyrics.html" target="_blank" rel="noopener">歌词</a>
+        <button type="button" class="button dock-theme-btn" id="dockThemeBtn" aria-label="切换界面主题">
           <span class="dn dock-dn" aria-hidden="true">
             <span class="dn-k">
               <svg class="dn-rays" viewBox="0 0 52 52"><path d="M26 3v5"/><path d="M26 3v5" transform="rotate(45 26 26)"/><path d="M26 3v5" transform="rotate(90 26 26)"/><path d="M26 3v5" transform="rotate(135 26 26)"/><path d="M26 3v5" transform="rotate(180 26 26)"/><path d="M26 3v5" transform="rotate(225 26 26)"/><path d="M26 3v5" transform="rotate(270 26 26)"/><path d="M26 3v5" transform="rotate(315 26 26)"/></svg>
@@ -40,7 +40,7 @@
     </div>
 
     <div class="dock-obs-bar" id="obsStatusBar" hidden>
-      <span class="dock-obs-scene" title="当前 OBS 场景">
+      <span class="dock-obs-scene">
         <span class="dock-obs-tag">OBS</span>
         <strong id="obsSceneName">—</strong>
       </span>
@@ -61,11 +61,30 @@
     <!-- ═══════════════ 标签一：现场播控（直播高频一屏直达） ═══════════════ -->
     <div class="dock-pane dock-pane-live" id="dockPaneLive" data-dock-pane="live" role="tabpanel" aria-labelledby="dockTabLive">
       <div class="dock-col">
+        <!-- 0. 顶层幕布（DawnUI「└」形液态玻璃换挡门：仅控显隐） -->
+        <section class="dock-card dock-curtain-card" aria-label="顶层幕布显隐控制">
+          <div class="dock-curtain-head">
+            <span class="dock-curtain-title">顶层幕布</span>
+            <span class="dock-curtain-hint" id="dockCurtainHint">朱红上拨显计时</span>
+          </div>
+          <div class="curtain-slider dawn-liquid-gate dock-curtain-slider" id="dockCurtainSlider" role="radiogroup" aria-label="顶层幕布换挡门（左朱红上拨显计时，中关，右黑幕）" data-mode="off" data-state="off" style="--curtain-x: 1; --curtain-y: 1">
+            <svg class="curtain-gate-shell" viewBox="0 0 198 46" preserveAspectRatio="none" aria-hidden="true">
+              <path class="curtain-gate-body" d="M 11,0 H 59 A 11,11 0 0 1 70,11 V 14 Q 70,21 77,21 H 187 A 11,11 0 0 1 198,32 V 35 A 11,11 0 0 1 187,46 H 11 A 11,11 0 0 1 0,35 V 11 A 11,11 0 0 1 11,0 Z"/>
+              <path class="curtain-gate-rail" d="M 35,13 V 33 H 163"/>
+            </svg>
+            <span class="curtain-thumb" id="dockCurtainThumb" aria-hidden="true"></span>
+            <button type="button" class="curtain-stop is-crimson-cd" data-curtain-state="crimson-cd" data-curtain-mode="crimson" role="radio" aria-checked="false" disabled><svg class="curtain-ico" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7.5" r="4.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7 5.2v2.4l1.7 1.1M5.4 1.8h3.2" fill="none" stroke="currentColor" stroke-width="1.25"/></svg><span>计时</span></button>
+            <button type="button" class="curtain-stop is-crimson" data-curtain-state="crimson" data-curtain-mode="crimson" role="radio" aria-checked="false" disabled><svg class="curtain-ico" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2.6h4.4v8.8H2zM7.6 2.6H12v8.8H7.6z" fill="currentColor" stroke="none"/></svg><span>朱红</span></button>
+            <button type="button" class="curtain-stop is-off is-active" data-curtain-state="off" data-curtain-mode="off" role="radio" aria-checked="true" disabled><svg class="curtain-ico" viewBox="0 0 14 14" aria-hidden="true"><rect x="2.2" y="3.2" width="9.6" height="7.6" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.35"/></svg><span>关</span></button>
+            <button type="button" class="curtain-stop is-black" data-curtain-state="black" data-curtain-mode="black" role="radio" aria-checked="false" disabled><svg class="curtain-ico" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="currentColor" stroke="none"/></svg><span>黑幕</span></button>
+          </div>
+        </section>
+
         <!-- 1. 9 图层 3×3 整块大键矩阵 -->
         <section class="dock-card" aria-label="包装图层开关">
           <div class="dock-section-head">
             <h2>包装图层</h2>
-            <label class="dock-avoid-toggle" title="模块重叠时自动让位，优先保护歌词与语音字幕">
+            <label class="dock-avoid-toggle">
               <input type="checkbox" id="dockAutoAvoid" checked>
               <span>自动避让</span>
             </label>
@@ -77,8 +96,8 @@
             <div class="dock-scene-head">
               <span>自定义场景</span>
               <div class="dock-scene-actions">
-                <button type="button" class="dock-mini-action" id="dockSceneSave" aria-pressed="false" title="点击后再点槽位，覆盖保存当前图层组合">存当前</button>
-                <button type="button" class="dock-mini-action" id="dockSceneClear" hidden title="清空已保存的场景空位">清空</button>
+                <button type="button" class="dock-mini-action" id="dockSceneSave" aria-pressed="false">存当前</button>
+                <button type="button" class="dock-mini-action" id="dockSceneClear" hidden>清空</button>
               </div>
             </div>
             <div class="dock-scene-grid" id="dockSceneGrid"></div>
@@ -93,11 +112,11 @@
           </div>
           <div class="dock-card-body dock-compact-body">
             <div class="dock-prog-row">
-              <button type="button" class="button dock-step-btn" id="dockProgPrev" title="上一节目" aria-label="上一节目" disabled>◀</button>
+              <button type="button" class="button dock-step-btn" id="dockProgPrev" aria-label="上一节目" disabled>◀</button>
               <select class="dock-select" id="dockProgSelect" aria-label="选择当前节目" disabled>
                 <option value="">暂无节目</option>
               </select>
-              <button type="button" class="button dock-step-btn" id="dockProgNext" title="下一节目" aria-label="下一节目" disabled>▶</button>
+              <button type="button" class="button dock-step-btn" id="dockProgNext" aria-label="下一节目" disabled>▶</button>
             </div>
           </div>
         </section>
@@ -137,7 +156,7 @@
               <button type="button" class="button primary" id="dockLyricPlay" disabled>播放</button>
               <button type="button" class="button" id="dockLyricBack" disabled>−0.5s</button>
               <button type="button" class="button" id="dockLyricFwd" disabled>+0.5s</button>
-              <button type="button" class="button dock-caution-btn" id="dockCaptionClear" title="清空语音字幕（手动源时同步清手动句）" disabled>清字幕</button>
+              <button type="button" class="button dock-caution-btn" id="dockCaptionClear" disabled>清字幕</button>
             </div>
           </div>
         </section>
@@ -181,6 +200,26 @@
                 <button type="button" class="button" data-cd-plus="5" disabled>+5 分</button>
                 <button type="button" class="button" data-cd-plus="10" disabled>+10 分</button>
               </div>
+              <div class="dock-cd-stealth" id="dockCdStealth" data-stretched="false">
+                <div class="dock-cd-stealth-head">
+                  <span class="dock-cd-stealth-status" id="dockCdStealthStatus">暗延缓流 · 不回跳</span>
+                  <button type="button" class="button dock-mini-btn dock-cd-resume" id="dockCdResume" hidden disabled>恢复常速</button>
+                </div>
+                <div class="dock-cd-stealth-btns" role="group" aria-label="倒计时暗延分钟（点按叠加，按住左右拖可微调）">
+                  <button type="button" class="button" data-dock-stealth="1" disabled>暗延+1分</button>
+                  <button type="button" class="button" data-dock-stealth="2" disabled>+2分</button>
+                  <button type="button" class="button" data-dock-stealth="3" disabled>+3分</button>
+                  <button type="button" class="button" data-dock-stealth="5" disabled>+5分</button>
+                </div>
+                <div class="dock-cd-slider-wrap">
+                  <div class="cd-stealth-bubble dock-cd-bubble" id="dockCdStealthBubble" hidden></div>
+                  <input type="range" id="dockCdStealthRange" class="cd-stealth-range dock-cd-range" min="0" max="60" step="1" value="0" aria-label="暗延多拖时长（秒）" disabled>
+                  <div class="dock-cd-scale">
+                    <span>常速</span>
+                    <span id="dockCdStealthMax">上限 --:--</span>
+                  </div>
+                </div>
+              </div>
               <div class="dock-quick-row">
                 <input class="dock-input" id="dockCdTarget" maxlength="40" placeholder="目标时间（如 19:30）" aria-label="倒计时目标时间" disabled>
                 <button type="button" class="button primary" id="dockCdApply" disabled>设定</button>
@@ -199,7 +238,7 @@
           <div class="dock-section-head">
             <select class="dock-select dock-tune-select" id="dockTuneModule" aria-label="选择要调校的模块"></select>
             <div class="dock-tune-head-actions">
-              <button type="button" class="button dock-mini-btn" id="dockResetGeo" title="恢复默认位置、大小与透明度" disabled>复位</button>
+              <button type="button" class="button dock-mini-btn" id="dockResetGeo" disabled>复位</button>
               <button type="button" class="button dock-mini-btn dock-active-toggle" id="dockTuneToggle" aria-pressed="false" disabled>显示</button>
             </div>
           </div>
@@ -207,11 +246,11 @@
             <div class="dock-subhead">
               <span>快捷定位</span>
               <div class="dock-corner-bar" role="group" aria-label="快捷定位">
-                <button type="button" class="dock-chip-btn" data-dock-corner="tl" title="移到安全区左上角">左上</button>
-                <button type="button" class="dock-chip-btn" data-dock-corner="tr" title="移到安全区右上角">右上</button>
-                <button type="button" class="dock-chip-btn" data-dock-corner="center" title="移到画面居中">居中</button>
-                <button type="button" class="dock-chip-btn" data-dock-corner="bl" title="移到安全区左下角">左下</button>
-                <button type="button" class="dock-chip-btn" data-dock-corner="br" title="移到安全区右下角">右下</button>
+                <button type="button" class="dock-chip-btn" data-dock-corner="tl">左上</button>
+                <button type="button" class="dock-chip-btn" data-dock-corner="tr">右上</button>
+                <button type="button" class="dock-chip-btn" data-dock-corner="center">居中</button>
+                <button type="button" class="dock-chip-btn" data-dock-corner="bl">左下</button>
+                <button type="button" class="dock-chip-btn" data-dock-corner="br">右下</button>
               </div>
             </div>
 

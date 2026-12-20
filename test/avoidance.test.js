@@ -3,24 +3,33 @@ import assert from 'node:assert/strict';
 import { resolveAvoidance, AVOID_GAP } from '../public/js/stage/stage-avoidance.js';
 import { hasVisibleHosts } from '../public/js/stage/stage-controls.js';
 
-test('host visibility follows the active slot rather than other assigned slots', () => {
+test('host visibility dynamically follows checked (non-hidden) assigned slots across all 4 slots', () => {
   const hosts = {
-    visible:true, slotCount:2, activeSlot:0,
+    visible:true, slotCount:4, activeSlot:0,
     people:[{ id:'first' }, { id:'second' }],
     slots:[
-      { personId:'first', hidden:false }, { personId:'second', hidden:false },
-      { personId:'first', hidden:true }, { personId:'second', hidden:false },
+      { personId:'first', hidden:false }, { personId:'second', hidden:true },
+      { personId:'first', hidden:true }, { personId:'second', hidden:true },
     ],
   };
   assert.equal(hasVisibleHosts(hosts), true);
   assert.equal(hasVisibleHosts({ ...hosts, visible:false }), false);
-  assert.equal(hasVisibleHosts({ ...hosts, activeSlot:2, slotCount:4 }), false, 'hidden current slot stays hidden');
-  assert.equal(hasVisibleHosts({ ...hosts, activeSlot:3 }), false, 'current slot outside the enabled range stays hidden');
-  assert.equal(hasVisibleHosts({ ...hosts, activeSlot:3, slotCount:4 }), true);
-  assert.equal(hasVisibleHosts({ ...hosts, slots:[{ personId:null, hidden:false }, ...hosts.slots.slice(1)] }), false, 'another assigned slot must not make an empty current slot appear live');
-  assert.equal(hasVisibleHosts({ ...hosts, people:[{ id:'second' }] }), false, 'a deleted current person is not visible');
-  const { activeSlot, ...legacy } = hosts;
-  assert.equal(hasVisibleHosts(legacy), true, 'legacy configurations default to the first slot');
+  assert.equal(hasVisibleHosts({
+    ...hosts,
+    slots: hosts.slots.map((s) => ({ ...s, hidden: true })),
+  }), false, 'all hidden slots stay hidden');
+  assert.equal(hasVisibleHosts({
+    ...hosts,
+    slots: [
+      { personId:'first', hidden:true }, { personId:'second', hidden:true },
+      { personId:'first', hidden:true }, { personId:'second', hidden:false },
+    ],
+  }), true, 'any checked slot in 0..3 makes hosts visible');
+  assert.equal(hasVisibleHosts({
+    ...hosts,
+    slots: [{ personId:null, hidden:false }, { personId:null, hidden:false }, { personId:null, hidden:false }, { personId:null, hidden:false }],
+  }), false, 'unassigned slots stay hidden');
+  assert.equal(hasVisibleHosts({ ...hosts, people:[{ id:'second' }] }), false, 'a deleted person is not visible');
 });
 
 const origin = { dx: 0, dy: 0 };

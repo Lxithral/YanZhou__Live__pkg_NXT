@@ -37,21 +37,39 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   await control.fill('#hostsEnter', 'slide-right', 'change');
   await saved((value) => value.settings.modules.hosts.animation.enter === 'slide-right', 'hosts animation');
   check('current animation controls save', true);
-  await patch('hosts', { slotCount: 2, activeSlot: 0 });
+  await patch('hosts', { slotCount: 4, activeSlot: 0 });
+  await command('hosts:manage', { action: 'slot', index: 0, patch: { hidden: false } });
+  await command('hosts:manage', { action: 'slot', index: 1, patch: { hidden: true } });
+  await command('hosts:manage', { action: 'slot', index: 2, patch: { hidden: true } });
   await command('hosts:manage', { action: 'slot', index: 3, patch: { hidden: true } });
-  await control.wait(`document.querySelector('.stage-slot[data-slot="0"]')?.dataset.state === 'live'`, 'initial host slot');
-  await control.click('.stage-slot[data-slot="3"]');
-  await saved((value) => {
-    const hosts = value.settings.modules.hosts;
-    return hosts.activeSlot === 3 && hosts.slotCount === 4 && !hosts.slots[3].hidden;
-  }, 'fourth host enabled and selected');
-  await overlay.wait(`document.querySelector('.solo-name-text')?.textContent === '许清和'`, 'selected host output');
-  check('selecting a previously disabled host slot produces output', true);
-  await control.click('.stage-slot[data-slot="1"]');
-  await overlay.wait(`document.querySelector('.solo-name-text')?.textContent === '陈星河'`, 'second host output');
-  check('host switch reaches output', true);
+  await control.wait(`document.querySelector('.stage-slot[data-slot="0"]')?.dataset.state === 'live' && document.querySelectorAll('[data-host-display]').length === 0`, 'initial dynamic host slot without fixed mode switch');
+  // 校验 4 颗「在屏/未选」按钮聚拢在 2×2 四宫格中心十字交汇处
+  check('hosts panel removes displayMode switch and clusters 4 on-air pills at 2x2 center cross', await control.evaluate(`(() => {
+    if (document.querySelectorAll('[data-host-display]').length !== 0) return false;
+    const grid = document.querySelector('.stage-slots')?.getBoundingClientRect();
+    const btns = [0, 1, 2, 3].map((i) => document.querySelector(\`.stage-slot[data-slot="\${i}"] .stage-slot-check\`)?.getBoundingClientRect());
+    if (!grid || btns.some((b) => !b)) return false;
+    const cx = grid.left + grid.width / 2;
+    const cy = grid.top + grid.height / 2;
+    return btns[0].right <= cx + 2 && btns[0].bottom <= cy + 2
+      && btns[1].left >= cx - 2 && btns[1].bottom <= cy + 2
+      && btns[2].right <= cx + 2 && btns[2].top >= cy - 2
+      && btns[3].left >= cx - 2 && btns[3].top >= cy - 2;
+  })()`));
+  await control.click('.stage-slot[data-slot="3"] .stage-slot-check');
+  await saved((value) => !value.settings.modules.hosts.slots[3].hidden, 'fourth host checked on');
+  await overlay.wait(`document.querySelectorAll('.hosts-solo .solo-member').length === 2`, 'checking second host auto-expands into 2-host ribbon');
+  await control.click('.stage-slot[data-slot="0"] .stage-slot-check');
+  await saved((value) => value.settings.modules.hosts.slots[0].hidden && !value.settings.modules.hosts.slots[3].hidden, 'first host unchecked leaving solo fourth host');
+  await overlay.wait(`document.querySelectorAll('.hosts-solo .solo-member').length === 1 && document.querySelector('.solo-name-text')?.textContent === '许清和'`, 'unchecking back to 1 host auto-switches to solo nameplate');
+  check('dynamic host count auto-adapts between solo nameplate and multi ribbon', true);
+  // 还原仅 0 号槽在屏，保持后续基线一致
+  await control.click('.stage-slot[data-slot="0"] .stage-slot-check');
+  await control.click('.stage-slot[data-slot="3"] .stage-slot-check');
+  await saved((value) => !value.settings.modules.hosts.slots[0].hidden && value.settings.modules.hosts.slots[3].hidden, 'restored single host slot 0');
 
   await control.click('[data-module-button="program"]');
+  check('control panel program section removes lyric binding controls', await control.evaluate(`!document.querySelector('[data-focus-key="auto-match-lyrics"]') && !document.querySelector('[data-module-panel="program"] select[name="songId"]')`));
   await control.click('.stage-quick-cell[data-record-id="demo-program-3"]');
   await saved((value) => value.settings.modules.program.selectedId === 'demo-program-3', 'program switch');
   check('program quick switch saves the selected record', true);
@@ -117,6 +135,111 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   // DawnUI 黑曜石 Hero 提词舞台检查（且已移除快捷指令按钮）
   await lyrics.wait(`document.getElementById('hero-live-line')?.textContent?.includes('新的舞台')`, 'lyric hero live line synced');
   check('lyrics obsidian stage hero syncs live line and removes command trigger', await lyrics.evaluate(`!document.getElementById('cmdTrigger') && Boolean(document.querySelector('.queue-tabs.dawn-seg-ready .dawn-seg-pill'))`));
+
+  // DawnUI 洛雪多源在线音乐搜词工作台端到端检查（默认不勾选清洗、粒子消散、已清理悬停浮卡、同窗精修返回、队列绑定与关闭动画）
+  const activeBeforeLx = (await state()).settings.modules.lyrics.song?.id;
+  await lyrics.click('#open-lxmusic');
+  await lyrics.wait(`document.getElementById('lx-music-dialog')?.open && Boolean(document.querySelector('#lx-source-tabs.dawn-seg-ready .dawn-seg-pill'))`, 'LX music studio opened with elastic source bar');
+  await lyrics.fill('#lx-search-input', '海阔天空');
+  await lyrics.click('#lx-search-btn');
+  await lyrics.wait(`document.querySelectorAll('#lx-track-list .lx-track-card').length >= 1 && document.querySelectorAll('#lx-lyric-preview .lx-lyric-row').length >= 4`, 'LX search preview rendered with cleaners default off');
+  check('LX music strip checkboxes default to unchecked on fresh load', await lyrics.evaluate(`(() => {
+    const heroImg = document.querySelector('#lx-stage-cover img');
+    const coverOk = Boolean(heroImg && heroImg.complete && heroImg.naturalWidth > 0 && heroImg.classList.contains('is-loaded'));
+    const c = document.getElementById('lx-opt-cantonese');
+    const e = document.getElementById('lx-opt-english');
+    const cr = document.getElementById('lx-opt-credits');
+    return coverOk && !c.disabled && !e.disabled && !c.checked && !e.checked && !cr.checked;
+  })()`));
+  // 依次勾选清洗项：触发粒子消散并刷新预览 + 已清理 N 行 DawnUI 悬停浮卡展示具体明细
+  check('LX music shows rlyric phonetic sub-lines when strip-cantonese is unchecked', await lyrics.evaluate(`(() => {
+    const phonetics = [...document.querySelectorAll('#lx-lyric-preview .lx-lyric-phonetic')].map((el) => el.textContent);
+    return phonetics.length >= 2 && phonetics.some((t) => t.includes('waai4 zoek6'));
+  })()`));
+  await lyrics.click('#lx-opt-cantonese');
+  await lyrics.click('#lx-opt-english');
+  if (await lyrics.evaluate(`!document.getElementById('lx-opt-credits').disabled`)) {
+    await lyrics.click('#lx-opt-credits');
+  }
+  await lyrics.wait(`(() => {
+    const txt = document.getElementById('lx-lyric-preview').textContent || '';
+    const pill = document.getElementById('lx-clean-pill');
+    return txt.includes('今天我') && txt.includes('Oh yeah') && !txt.includes('gam1') && !txt.includes('Forgive me') && Boolean(pill && pill.textContent.includes('已清理'));
+  })()`, 'checking LX strip options cleans preview with dust animation and renders cleaned pill');
+  await lyrics.evaluate(`document.getElementById('lx-clean-pill').dispatchEvent(new PointerEvent('pointerenter', { bubbles: true }))`);
+  await lyrics.wait(`!document.getElementById('lx-cleaned-popover').hidden && document.querySelectorAll('#lx-cleaned-popover .lx-cleaned-item').length >= 2`, 'hovering cleaned pill reveals DawnUI cleaned details popover');
+  await lyrics.theme('dark');
+  await lyrics.screenshot(path.join(output, 'lxmusic-dark-1920.png'));
+  await lyrics.evaluate(`document.getElementById('lx-clean-pill').dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }))`);
+  await lyrics.theme('light');
+  await lyrics.screenshot(path.join(output, 'lxmusic-light-1920.png'));
+  await lyrics.theme('dark');
+  // 搜一首不含罗马音和双语翻译的歌《追光》，验证未检测到的选项自动禁用不可勾选
+  await lyrics.fill('#lx-search-input', '追光');
+  await lyrics.click('#lx-search-btn');
+  await lyrics.wait(`document.getElementById('lx-stage-title')?.textContent === '追光' && document.getElementById('lx-opt-cantonese').disabled`, 'song without phonetic/translation disables those checkboxes');
+  check('LX music disables phonetic & translation checkboxes when not detected in song', await lyrics.evaluate(`document.getElementById('lx-opt-cantonese').disabled && document.getElementById('lx-opt-trans').disabled && document.getElementById('lx-opt-english').disabled && !document.getElementById('lx-opt-word').disabled && !document.getElementById('lx-opt-credits').disabled`));
+  // 切回《海阔天空》验证已保存的偏好自动恢复勾选并解锁
+  await lyrics.fill('#lx-search-input', '海阔天空');
+  await lyrics.click('#lx-search-btn');
+  await lyrics.wait(`document.getElementById('lx-stage-title')?.textContent === '海阔天空' && !document.getElementById('lx-opt-english').disabled && document.getElementById('lx-opt-english').checked`, 'switching back unlocks & restores saved clean preferences');
+  // 切换 LRC 原文视角检查逐字标签与清洗开关即时响应
+  await lyrics.click('[data-lx-view="raw"]');
+  await lyrics.wait(`!document.getElementById('lx-lyric-raw').hidden && document.getElementById('lx-lyric-raw').textContent.includes('<00:18.850>今')`, 'LX raw view shows word-level LRC');
+  await lyrics.click('#lx-opt-english');
+  await lyrics.wait(`document.getElementById('lx-lyric-raw').textContent.includes('Forgive me')`, 'unchecking strip English immediately restores English line');
+  await lyrics.click('#lx-opt-english');
+  await lyrics.wait(`!document.getElementById('lx-lyric-raw').textContent.includes('Forgive me')`, 're-checking strip English immediately removes English line');
+  await lyrics.click('[data-lx-view="preview"]');
+  // 仅存曲库：不打断当前在播歌曲《界面检查导入曲》
+  await lyrics.click('#lx-btn-save');
+  await lyrics.wait(`document.getElementById('lx-action-status')?.textContent?.includes('已存入曲库')`, 'LX save-only acknowledged');
+  check('LX save-only adds song to library without interrupting active on-air song', (await state()).settings.modules.lyrics.song?.id === activeBeforeLx && await lyrics.evaluate(`document.getElementById('current-song').textContent === '界面检查导入曲'`));
+  // 送入精修：在同一个 #lx-music-dialog 内滑入精修页（不弹第二个窗口），校验时间戳与歌词内容正确解析、「重新解析」生效，并验证「返回上一页」回到搜词页
+  await lyrics.click('#lx-btn-refine');
+  await lyrics.wait(`document.getElementById('lx-music-dialog').open && !document.getElementById('import-dialog').open && document.getElementById('lx-music-dialog').dataset.lxPage === 'refine' && document.getElementById('lx-refine-title').value === '海阔天空'`, 'LX refine opens inside the same dialog');
+  check('LX refine page parses real timestamps and lyric text (never blank 00:00.000 rows)', await lyrics.evaluate(`(() => {
+    const rows = [...document.querySelectorAll('#lx-refine-list .lx-refine-row')];
+    return rows.length >= 4 && rows[0].querySelector('time')?.textContent === '00:18.850' && rows[0].querySelector('input')?.value.includes('今天我') && document.getElementById('lx-refine-result')?.textContent.includes('共解析 4 句');
+  })()`));
+  await lyrics.fill('#lx-refine-input', '[00:05.000]精修测试首句\n[00:12.500]精修测试次句');
+  await lyrics.click('#lx-refine-parse');
+  await lyrics.wait(`document.querySelectorAll('#lx-refine-list .lx-refine-row').length === 2 && document.querySelector('#lx-refine-list .lx-refine-row time')?.textContent === '00:05.000' && document.querySelector('#lx-refine-list .lx-refine-row input')?.value === '精修测试首句'`, 're-parse button updates refine list immediately');
+  await lyrics.screenshot(path.join(output, 'lxmusic-refine-1920.png'));
+  await lyrics.click('#lx-refine-back');
+  await lyrics.wait(`document.getElementById('lx-music-dialog').open && document.getElementById('lx-music-dialog').dataset.lxPage === 'search'`, 'back button returns seamlessly to search page');
+  check('LX single-window refine editor parses, re-parses, and transitions back to search cleanly', true);
+  // 关闭窗口触发退场动画并干净关闭
+  await lyrics.click('#close-lxmusic');
+  await lyrics.wait(`!document.getElementById('lx-music-dialog').open`, 'LX studio closes cleanly after exit animation');
+  // 歌词台 C 列曲目队列「绑定」面板 + 「在线搜词并绑定」默认绑定校验
+  await lyrics.click('#queue-list .queue-bind-btn');
+  await lyrics.wait(`Boolean(document.querySelector('#queue-list .queue-bind-tray'))`, 'lyrics queue inline bind tray opens');
+  await lyrics.click('#queue-list .queue-bind-choice.is-search-bind');
+  await lyrics.wait(`document.getElementById('lx-music-dialog').open && !document.getElementById('lx-program-banner').hidden && !document.getElementById('lx-btn-save').disabled`, 'queue search-and-bind opens LX dialog with program bound by default');
+  const boundProgramTitle = await lyrics.evaluate(`document.getElementById('lx-program-banner-text').textContent`);
+  await lyrics.click('#lx-btn-save');
+  await saved((value) => value.settings.modules.program.items.some((item) => item.songId && boundProgramTitle.includes(item.title)), 'LX program auto-bind saved');
+  check('lyrics queue binding tray and search-from-queue default binding work without interrupting playback', (await state()).settings.modules.lyrics.song?.id === activeBeforeLx);
+  await lyrics.click('#close-lxmusic');
+  await lyrics.wait(`!document.getElementById('lx-music-dialog').open`, 'LX studio closed after queue bind');
+  // 14 寸 FHD 笔记本视口（1280×610 @ 150% DPI）检查 C 列入口与搜词工作台零溢出
+  await lyrics.resize(1280, 610);
+  await lyrics.settle();
+  const laptopOverflow = await lyrics.evaluate(`document.documentElement.scrollWidth - document.documentElement.clientWidth`);
+  const entryRectOk = await lyrics.evaluate(`(() => {
+    const col = document.getElementById('queue-column').getBoundingClientRect();
+    const imp = document.getElementById('open-import').getBoundingClientRect();
+    const lxm = document.getElementById('open-lxmusic').getBoundingClientRect();
+    return lxm.width > 20 && imp.width > 20 && imp.right <= col.right + 1 && lxm.right <= imp.left + 1;
+  })()`);
+  await lyrics.click('#open-lxmusic');
+  await lyrics.wait(`document.getElementById('lx-music-dialog').open`, 'LX studio reopened at 1280x610');
+  await lyrics.screenshot(path.join(output, 'lxmusic-laptop-1280x610.png'));
+  await lyrics.click('#close-lxmusic');
+  await lyrics.wait(`!document.getElementById('lx-music-dialog').open`, 'LX studio closed after laptop screenshot');
+  await lyrics.resize(1920, 1080);
+  check(`14" laptop 1280x610 lyrics desk fits C-column online search + import with zero clipping (overflow ${laptopOverflow}px)`, laptopOverflow <= 1 && entryRectOk);
 
   await control.click('[data-module-button="logo"]');
   const position = (await state()).settings.modules.logo;
@@ -201,6 +324,78 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   const toSec = (t) => { const [m, s] = t.split(':').map(Number); return m * 60 + s; };
   check(`countdown stays synchronized between PGM (${pgmCd}) and OBS (${obsCd})`, Math.abs(toSec(pgmCd) - toSec(obsCd)) <= 1);
 
+  // 倒计时隐蔽暗延（+2 分防穿帮缓流 + 一体化滑块联动 + 按钮按住横拖微调气泡 + 归零恢复常速）校验
+  await control.click('[data-module-button="countdown"]');
+  await control.click('[data-cd-stealth="2"]');
+  await saved((value) => Boolean(value.settings.modules.countdown.stretch && value.settings.modules.countdown.stretch.pace >= 0.55 && value.settings.modules.countdown.stretch.pace < 1), 'countdown stealth delay saved');
+  await control.wait(`document.getElementById('countdownStealthBox')?.dataset.stretched === 'true' && !document.getElementById('countdownResumeNormal').hidden && document.getElementById('countdownStealthStatus').textContent.includes('真实剩') && Number(document.getElementById('countdownStealthRange').value) > 0`, 'countdown backstage dual readout & synced slider shown');
+  const [pgmStretched, obsStretched] = await Promise.all([
+    control.evaluate(`document.querySelector('#previewCanvas .countdown-board [data-part="minutes"]')?.textContent + ':' + document.querySelector('#previewCanvas .countdown-board [data-part="seconds"]')?.textContent`),
+    overlay.evaluate(`document.querySelector('.countdown-board [data-part="minutes"]')?.textContent + ':' + document.querySelector('.countdown-board [data-part="seconds"]')?.textContent`),
+  ]);
+  check(`countdown stealth delay keeps PGM (${pgmStretched}) and OBS (${obsStretched}) synchronized without backward jump`, Math.abs(toSec(pgmStretched) - toSec(obsStretched)) <= 1 && toSec(pgmStretched) <= 91);
+  // 整键拖起测试：在按钮原地横拖 35px（未拖入下方滑杆）不应触发编辑；拖入下方滑杆后才激活对应分钟区间 [00:00–01:00] 微调
+  await control.evaluate(`(() => {
+    const btn = document.querySelector('[data-cd-stealth="1"]');
+    const r = btn.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 77, pointerType: 'mouse', button: 0, clientX: cx, clientY: cy }));
+    btn.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 77, pointerType: 'mouse', button: 0, clientX: cx + 30, clientY: cy }));
+  })()`);
+  check('lifting stealth chip without entering slider does not prematurely start editing', await control.evaluate(`Boolean(document.querySelector('.cd-stealth-drag-ghost')) && !document.getElementById('countdownStealthBox').classList.contains('is-scrubbing') && document.getElementById('countdownStealthBubble').hidden`));
+  // 将整颗浮起胶囊拖入下方滑杆区域，激活分钟区间微调并高亮区间带
+  await control.evaluate(`(() => {
+    const btn = document.querySelector('[data-cd-stealth="1"]');
+    const slider = document.getElementById('countdownStealthRange').getBoundingClientRect();
+    btn.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 77, pointerType: 'mouse', button: 0, clientX: slider.left + slider.width * 0.45, clientY: slider.top + slider.height / 2 }));
+  })()`);
+  await control.wait(`!document.getElementById('countdownStealthBubble').hidden && document.getElementById('countdownStealthBox').classList.contains('is-scrubbing') && !document.querySelector('#countdownStealthSliderWrap .cd-stealth-bracket').hidden && document.getElementById('countdownStealthBubble').textContent.includes('[00:00–01:00]')`, 'dropping whole button onto slider engages minute-bracket scrub');
+  check('stealth bracket aligns cleanly with range track center and preview bubble stays centered', await control.evaluate(`(() => {
+    const rangeRect = document.getElementById('countdownStealthRange').getBoundingClientRect();
+    const brRect = document.querySelector('#countdownStealthSliderWrap .cd-stealth-bracket').getBoundingClientRect();
+    const wrapRect = document.getElementById('countdownStealthSliderWrap').getBoundingClientRect();
+    const bubRect = document.getElementById('countdownStealthBubble').getBoundingClientRect();
+    const rangeMidY = rangeRect.top + rangeRect.height / 2;
+    const brMidY = brRect.top + brRect.height / 2;
+    const wrapMidX = wrapRect.left + wrapRect.width / 2;
+    const bubMidX = bubRect.left + bubRect.width / 2;
+    return Math.abs(rangeMidY - brMidY) <= 1.5 && brRect.left >= rangeRect.left - 1 && brRect.right <= rangeRect.right + 1 && Math.abs(wrapMidX - bubMidX) <= 3;
+  })()`));
+  await control.screenshot(path.join(output, 'countdown-stealth-1920.png'));
+  await control.evaluate(`(() => {
+    const btn = document.querySelector('[data-cd-stealth="1"]');
+    const slider = document.getElementById('countdownStealthRange').getBoundingClientRect();
+    btn.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 77, pointerType: 'mouse', button: 0, clientX: slider.left + slider.width * 0.45, clientY: slider.top + slider.height / 2 }));
+  })()`);
+  await control.wait(`document.getElementById('countdownStealthBubble').hidden && !document.getElementById('countdownStealthBox').classList.contains('is-scrubbing') && !document.querySelector('.cd-stealth-drag-ghost')`, 'whole-button drag commits and cleans up ghost');
+  // 直接拖动滑块归零（00:00）自动平滑恢复常速
+  await control.fill('#countdownStealthRange', '0', 'change');
+  await saved((value) => value.settings.modules.countdown.stretch === null, 'countdown slider zero resumes normal pace');
+  check('countdown stealth whole-button drag-to-slider bracket + slider zero-resume work cleanly', await control.evaluate(`document.getElementById('countdownStealthBox')?.dataset.stretched === 'false' && document.getElementById('countdownResumeNormal').hidden`));
+
+  // 主持人动态人数长卷（勾选 4 人自动展开 4 人联名 + 自动显现主讲聚焦 + 退回 1 人自动隐藏多人层次）校验
+  await control.click('[data-module-button="hosts"]');
+  await patch('hosts', { visible: true });
+  for (const idx of [0, 1, 2, 3]) {
+    await command('hosts:manage', { action: 'slot', index: idx, patch: { hidden: false } });
+  }
+  await overlay.wait(`document.querySelectorAll('.hosts-solo .solo-member').length === 4 && document.querySelectorAll('.hosts-solo .solo-logo').length === 1 && document.querySelectorAll('.hosts-solo .solo-sep').length === 3`, 'overlay renders unified 4-host royal ribbon with single emblem & 3 diamond dividers');
+  await control.wait(`!document.querySelector('.host-focus-row').hidden`, 'multi-host spotlight selector automatically appears when >= 2 hosts checked');
+  await control.screenshot(path.join(output, 'multi-hosts-equal-1920.png'));
+  await control.click('[data-host-focus="spotlight"]');
+  await saved((value) => value.settings.modules.hosts.focusMode === 'spotlight', 'hosts spotlight mode enabled');
+  await control.click('[data-management="hosts"] .stage-slot[data-slot="1"]');
+  await saved((value) => value.settings.modules.hosts.activeSlot === 1, 'hosts spotlight moved to slot 2');
+  await overlay.wait(`document.querySelector('.hosts-solo .solo-member[data-host-slot="1"]')?.classList.contains('is-focused') && document.querySelector('.hosts-solo .solo-member[data-host-slot="0"]')?.classList.contains('is-dimmed')`, 'overlay highlights focused speaker and gently dims co-hosts');
+  await control.screenshot(path.join(output, 'multi-hosts-spotlight-1920.png'));
+  // 测完还原仅 0 号槽在屏，验证自动退回单人名牌并隐藏多人层次开关
+  for (const idx of [1, 2, 3]) {
+    await command('hosts:manage', { action: 'slot', index: idx, patch: { hidden: true } });
+  }
+  await control.wait(`document.querySelector('.host-focus-row').hidden`, 'spotlight row hides automatically when back to 1 host');
+  check('multi-host unified royal ribbon adapts automatically by checked count with spotlight focus', true);
+
   // 左栏 2 自定义场景空位与三合一切换面板（节目流 / 状态 / 便签）检查
   check('sidebar rack renders two custom empty scene slots', await control.evaluate(`document.querySelectorAll('#sceneGrid .scene-btn').length === 2 && document.querySelectorAll('#sceneGrid .scene-btn.is-empty').length === 2`));
   await patch('program', { visible: true });
@@ -248,6 +443,42 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   await control.click('#liveDeck [data-cap-mode="lyrics"]');
   await saved((value) => value.settings.modules.lyrics.visible === true && value.settings.modules.speech.visible === false, 'deck exclusive caption restored to lyrics');
   check('live deck exclusive caption switch toggles lyrics/speech/off without overlap', await control.evaluate(`document.querySelector('#liveDeck .deck-caption-switch')?.dataset.capState === 'lyrics' && Boolean(document.querySelector('.background-switch.dawn-seg-ready .dawn-seg-pill'))`));
+  // 左侧模块栏右侧 DawnUI 自动悬浮字幕互斥条（归类 05/06 + 悬停模块栏周围展开一列三键 + 离开自动收起）
+  check('sidebar groups 05 lyrics & 06 speech and keeps floating dock tucked at rest', await control.evaluate(`(() => {
+    const grp = document.getElementById('captionModuleGroup');
+    const dock = document.getElementById('captionFloatDock');
+    const btns = [...document.querySelectorAll('#captionFloatRail [data-float-cap]')].map(b => b.dataset.floatCap).join(',');
+    return Boolean(grp?.querySelector('[data-module-button="lyrics"]') && grp?.querySelector('[data-module-button="speech"]')) && dock?.dataset.capState === 'lyrics' && !dock.classList.contains('is-open') && btns === 'lyrics,speech,off';
+  })()`));
+  // 悬停在顶部 01 Logo 区域时不应误触发字幕悬浮舱（触发区已收紧至 05/06 字幕分组右缘）
+  await control.evaluate(`(() => {
+    const logo = document.querySelector('[data-module-button="logo"]').getBoundingClientRect();
+    document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: logo.left + logo.width / 2, clientY: logo.top + logo.height / 2 }));
+  })()`);
+  check('hovering unrelated sidebar module (01 Logo) does not trigger floating caption dock', await control.evaluate(`!document.getElementById('captionFloatDock')?.classList.contains('is-open')`));
+  await control.evaluate(`(() => {
+    const grp = document.getElementById('captionModuleGroup').getBoundingClientRect();
+    document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: grp.right - 6, clientY: grp.top + grp.height / 2 }));
+  })()`);
+  await control.wait(`document.getElementById('captionFloatDock')?.classList.contains('is-open') && document.getElementById('captionFloatPill')?.classList.contains('is-ready')`, 'floating caption dock opens on caption group edge hover');
+  // 校验激活的白色胶囊悬停时文字保持深色高对比，不会消失变白
+  check('active floating caption button preserves dark text contrast on hover', await control.evaluate(`(() => {
+    const rules = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules]; } catch { return []; } });
+    return rules.some((r) => r.selectorText?.includes('.caption-float-btn:hover:not(:disabled):not(.is-active)'));
+  })()`));
+  await control.theme('dark');
+  await control.screenshot(path.join(output, 'caption-float-dark-1920.png'));
+  await control.theme('light');
+  await control.screenshot(path.join(output, 'caption-float-light-1920.png'));
+  await control.theme('dark');
+  await control.click('#captionFloatRail [data-float-cap="speech"]');
+  await saved((value) => value.settings.modules.lyrics.visible === false && value.settings.modules.speech.visible === true, 'floating caption dock -> speech only');
+  await control.click('#captionFloatRail [data-float-cap="off"]');
+  await saved((value) => value.settings.modules.lyrics.visible === false && value.settings.modules.speech.visible === false, 'floating caption dock -> off');
+  await control.click('#captionFloatRail [data-float-cap="lyrics"]');
+  await saved((value) => value.settings.modules.lyrics.visible === true && value.settings.modules.speech.visible === false, 'floating caption dock -> lyrics only');
+  await control.evaluate(`document.activeElement?.blur?.(); document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 1100, clientY: 500 }));`);
+  check('floating caption dock tucks immediately when cursor leaves caption zone', await control.evaluate(`!document.getElementById('captionFloatDock')?.classList.contains('is-open')`));
   check('live deck hotkey pad has no timer or non-visibility keycaps', await control.evaluate(`!document.querySelector('#liveDeck .deck-hotkey-bar, #liveDeck .deck-hotkey-badge, #liveDeck .deck-hotkey-charge') && document.querySelectorAll('#liveDeck .deck-key').length === 9`));
   const cdBefore = (await state()).settings.modules.countdown.visible;
   await control.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '7', code: 'Digit7', text: '7' });
@@ -374,6 +605,90 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
     return style.opacity === '1' && (style.transform === 'none' || style.transform === 'matrix(1, 0, 0, 1, 0, 0)');
   })()`));
 
+  // 切页/重载回主控台后，左侧字幕互斥悬浮条必须精准贴在侧栏右缘外侧，不得偏移压住开关
+  check('caption floating dock stays aligned to sidebar right edge after page transition without overlapping switches', await control.evaluate(`(() => {
+    const sb = document.querySelector('.module-sidebar').getBoundingClientRect();
+    const dockLeft = parseFloat(document.getElementById('captionFloatDock').style.left || '0');
+    return Math.abs(dockLeft - Math.round(sb.right)) <= 2;
+  })()`));
+
+  // 歌词固定大框限宽 + 超长自动水平滚动 + 播放时拖动不掉字且松手无闪位校验
+  await patch('lyrics', { visible: true, boxWidth: 720, x: 180, y: 660, scale: 1 });
+  await command('lyrics:load', {
+    title: '超长滚动测试曲',
+    doc: [
+      { start: 0, text: '这是一句非常非常长用来测试固定歌词大框超长自动水平滚动并且播放拖动不掉字也不闪位的校园直播测试歌词', tokens: [], credit: false, end: 18000 },
+    ],
+  });
+  await command('lyrics:onair', { source: 'timeline' });
+  await command('lyrics:transport', { action: 'seek', value: 0 });
+  await command('lyrics:transport', { action: 'play', value: null });
+  await control.click('[data-module-button="lyrics"]');
+  await control.wait(`(() => {
+    const board = document.querySelector('#previewCanvas .lyrics-board');
+    const clip = board?.querySelector('.lyrics-scroll-clip.is-main');
+    const main = clip?.querySelector('.lyrics-main');
+    return board?.classList.contains('is-selected') && board.dataset.boxWidth === '720' && clip?.classList.contains('is-overflowing') && (main?.textContent || '').includes('非常非常长');
+  })()`, 'lyrics big box renders 720px fixed frame and activates overflow scroll');
+  await new Promise((r) => setTimeout(r, 950));
+  const scrollActive = await control.evaluate(`(() => {
+    const main = document.querySelector('#previewCanvas .lyrics-board .lyrics-main');
+    const t = main?.style.transform || '';
+    const m = /translate3d\\(-([0-9.]+)px/.exec(t);
+    return Boolean(m && Number(m[1]) > 5);
+  })()`);
+  check('overflowing lyric automatically scrolls horizontally inside fixed-width box during playback', scrollActive);
+  // 播放状态下在画布上拖动歌词框：拖动过程中文字保持可见不裁剪，松手后坐标一步到位不回跳闪位
+  const dragResult = await control.evaluate(`(() => {
+    const board = document.querySelector('#previewCanvas .lyrics-board');
+    const r0 = board.getBoundingClientRect();
+    const cx = r0.left + r0.width / 2;
+    const cy = r0.top + r0.height / 2;
+    board.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 31, clientX: cx, clientY: cy }));
+    for (let i = 1; i <= 6; i++) {
+      board.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, buttons: 1, pointerId: 31, clientX: cx + i * 20, clientY: cy - i * 8 }));
+    }
+    const midMain = board.querySelector('.lyrics-main')?.textContent || '';
+    const midBoxW = parseFloat(board.querySelector('.module-body').style.width || '0');
+    board.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 31, clientX: cx + 120, clientY: cy - 48 }));
+    const afterRect = board.getBoundingClientRect();
+    const afterLeft = parseFloat(board.style.left || '0');
+    const afterTop = parseFloat(board.style.top || '0');
+    return {
+      midVisible: midMain.includes('非常非常长') && midBoxW === 720,
+      movedRight: afterLeft > 220,
+      movedUp: afterTop < 655,
+      afterRectLeft: afterRect.left,
+      afterRectTop: afterRect.top,
+      afterLeft,
+      afterTop,
+    };
+  })()`);
+  await new Promise((r) => setTimeout(r, 120));
+  const stableAfterRelease = await control.evaluate(`(() => {
+    const board = document.querySelector('#previewCanvas .lyrics-board');
+    const r = board.getBoundingClientRect();
+    return {
+      left: parseFloat(board.style.left || '0'),
+      top: parseFloat(board.style.top || '0'),
+      rectLeft: r.left,
+      rectTop: r.top,
+      textOk: (board.querySelector('.lyrics-main')?.textContent || '').includes('非常非常长'),
+    };
+  })()`);
+  check(
+    'dragging lyrics during playback keeps text intact and settles with zero post-release position flash',
+    dragResult.midVisible && dragResult.movedRight && dragResult.movedUp &&
+      Math.abs(stableAfterRelease.left - dragResult.afterLeft) <= 1 &&
+      Math.abs(stableAfterRelease.top - dragResult.afterTop) <= 1 &&
+      Math.abs(stableAfterRelease.rectLeft - dragResult.afterRectLeft) <= 2 &&
+      Math.abs(stableAfterRelease.rectTop - dragResult.afterRectTop) <= 2 &&
+      stableAfterRelease.textOk,
+  );
+  await command('lyrics:transport', { action: 'pause', value: null });
+  await patch('lyrics', { boxWidth: 1440, x: 240, y: 678 });
+  await control.click('[data-module-button="logo"]');
+
   const beforeClear = (await state()).settings.modules;
   check('emergency clear button uses DawnUI guarded switch cover', await control.evaluate(`Boolean(document.querySelector('#liveDeck .deck-btn.is-danger.dawn-guard-btn .dawn-guard-lid'))`));
   await control.click('#liveDeck .deck-btn.is-danger');
@@ -382,6 +697,139 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   await saved((value) => ['hosts', 'program', 'lyrics', 'speech', 'ticker', 'scoreboard'].every((id) => !value.settings.modules[id].visible), 'emergency clear');
   const cleared = (await state()).settings.modules;
   check('emergency clear removes temporary modules, closes guard, and preserves corner marks', await control.evaluate(`!document.querySelector('#liveDeck .deck-btn.is-danger').classList.contains('is-confirming')`) && ['logo', 'eventMark', 'countdown'].every((id) => cleared[id].visible === beforeClear[id].visible));
+
+  // 顶栏独立双岔 DawnUI 液态玻璃换挡门（朱红↑计时 · 关↑文案 · 右黑幕）+ 仅滑动防误触点击轻移光轨引导 + 1:1 跟手沿轨拖动 + 弹窗关闭回位动画 + 独立居中幕布倒计时
+  const dragCurtainToStops = async (fromState, stopSeq, pointerId) => {
+    await control.evaluate(`(() => {
+      const slider = document.getElementById('curtainSlider');
+      const centerOf = (st) => {
+        const r = slider.querySelector('[data-curtain-state="' + st + '"]').getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      };
+      const startBtn = slider.querySelector('[data-curtain-state="${fromState}"]');
+      let cur = centerOf('${fromState}');
+      startBtn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: ${pointerId}, clientX: cur.x, clientY: cur.y }));
+      for (const nextSt of ${JSON.stringify(stopSeq)}) {
+        const dst = centerOf(nextSt);
+        const steps = 8;
+        for (let i = 1; i <= steps; i++) {
+          const x = cur.x + ((dst.x - cur.x) * i) / steps;
+          const y = cur.y + ((dst.y - cur.y) * i) / steps;
+          window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, buttons: 1, pointerId: ${pointerId}, clientX: x, clientY: y }));
+        }
+        cur = dst;
+      }
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: ${pointerId}, clientX: cur.x, clientY: cur.y }));
+    })()`);
+  };
+
+  check('top header renders slide-only dual-prong DawnUI Liquid Glass curtain shifter without standalone copy button', await control.evaluate(`(() => {
+    const slider = document.getElementById('curtainSlider');
+    const ctlRect = document.getElementById('curtainControl')?.getBoundingClientRect();
+    const navRect = document.querySelector('.app-header .page-nav')?.getBoundingClientRect();
+    const states = [...document.querySelectorAll('#curtainSlider [data-curtain-state]')].map((b) => b.dataset.curtainState).join(',');
+    const magCells = document.querySelectorAll('#curtainThumb .curtain-lens-mag .curtain-lens-cell').length;
+    const hasGuideTrace = Boolean(slider?.querySelector('.curtain-guide-trace'));
+    const noGuideHint = !document.getElementById('curtainSlideHint');
+    const leftGrouped = Boolean(ctlRect && navRect) && ctlRect.left > navRect.right && ctlRect.left - navRect.right < 48;
+    return !document.getElementById('curtainConfigBtn') && Boolean(slider?.classList.contains('is-dual-gate')) && Boolean(slider?.classList.contains('is-slide-only')) && slider.dataset.state === 'off' && states === 'crimson-cd,off-copy,crimson,off,black' && magCells === 6 && hasGuideTrace && noGuideHint && leftGrouped;
+  })()`));
+
+  // 仅滑动防误触校验：直接点击「朱红」「文案」均不得切幕或弹窗，同时触发滑块轻微试探位移 + 轨道流光引导 + 轻提示胶囊
+  await control.click('#curtainSlider [data-curtain-state="crimson"]');
+  await control.wait(`(() => {
+    const s = document.getElementById('curtainSlider');
+    return Boolean(s?.classList.contains('is-nudge-anim')) && parseFloat(s.style.getPropertyValue('--curtain-x') || '1') < 0.96;
+  })()`, 'curtain tap triggers visible directional nudge');
+  const tapGuideCheck = await control.evaluate(`(() => {
+    const slider = document.getElementById('curtainSlider');
+    const trace = slider?.querySelector('.curtain-guide-trace');
+    const targetBtn = slider?.querySelector('[data-curtain-state="crimson"]');
+    const curX = parseFloat(slider?.style.getPropertyValue('--curtain-x') || '1');
+    return {
+      state: slider?.dataset.state,
+      nudgedLeft: curX < 0.96,
+      nudgeClass: Boolean(slider?.classList.contains('is-nudge-anim')),
+      traceAnimating: Boolean(trace?.classList.contains('is-animating')) && Boolean(trace?.getAttribute('d')),
+      targetBeacon: Boolean(targetBtn?.classList.contains('is-guide-target')),
+    };
+  })()`);
+  await control.screenshot(path.join(output, 'curtain-slide-guide-1920.png'));
+  await control.wait(`(() => {
+    const s = document.getElementById('curtainSlider');
+    return !s?.classList.contains('is-nudge-anim') && s?.dataset.state === 'off' && Math.abs(parseFloat(s.style.getPropertyValue('--curtain-x') || '1') - 1) < 0.01;
+  })()`, 'curtain tap nudge springs cleanly back to off');
+  check('clicking curtain target does not switch mode and plays directional thumb nudge + rail shimmer guide', tapGuideCheck.state === 'off' && tapGuideCheck.nudgedLeft && tapGuideCheck.nudgeClass && tapGuideCheck.traceAnimating && tapGuideCheck.targetBeacon && ((await state()).settings.curtain?.mode || 'off') === 'off');
+  await control.click('#curtainSlider [data-curtain-state="off-copy"]');
+  check('clicking off-copy in slide-only mode does not open copy popover accidentally', await control.evaluate(`document.getElementById('curtainPopover').hidden && document.getElementById('curtainSlider')?.dataset.state === 'off'`));
+
+  // 未过半中途松手弹回校验：从「关」向左轻拖 24px（未过半格 36px）松手应弹回「关」不切幕
+  await control.evaluate(`(() => {
+    const offBtn = document.querySelector('#curtainSlider [data-curtain-state="off"]');
+    const r = offBtn.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    offBtn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 7, clientX: x, clientY: y }));
+    for (let i = 1; i <= 4; i++) {
+      window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, buttons: 1, pointerId: 7, clientX: x - i * 6, clientY: y }));
+    }
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 7, clientX: x - 24, clientY: y }));
+  })()`);
+  check('releasing drag before 50% midpoint snaps back to off without accidental switch', await control.evaluate(`document.getElementById('curtainSlider')?.dataset.state === 'off' && document.getElementById('curtainPopover').hidden`) && ((await state()).settings.curtain?.mode || 'off') === 'off');
+
+  // 1:1 跟手直接上滑（刚好移到「文案」中心，无需过冲）：进入「文案」上岔并弹出文案设置窗口，关闭时平滑回归「关」
+  await dragCurtainToStops('off', ['off-copy'], 8);
+  await control.wait(`document.getElementById('curtainSlider')?.dataset.state === 'off-copy' && !document.getElementById('curtainPopover').hidden`, '1:1 upward drag from off opens copy popover at off-copy prong');
+  await control.click('#curtainPopoverClose');
+  await control.wait(`document.getElementById('curtainPopover').hidden && document.getElementById('curtainSlider')?.dataset.state === 'off'`, 'closing copy popover returns slider smoothly back to off');
+  check('dual-prong off-copy 1:1 upward drag opens copy popover and animates back to off on close', true);
+  // 切到 07 倒计时第二页「幕布倒计时」，校验顶部留白非顶格 + 一键设定 +5 分与暗延 +1 分不污染画面 07 倒计时
+  const prevStageCountdownTarget = (await state()).settings.modules.countdown.target;
+  await control.click('[data-module-button="countdown"]');
+  await control.click('#cdTabCurtain');
+  await control.wait(`!document.getElementById('countdownPaneCurtain').hidden && document.getElementById('countdownPaneStage').hidden`, 'curtain countdown second page opened');
+  check('curtain countdown banner has balanced inset spacing rather than flush edge', await control.evaluate(`parseFloat(getComputedStyle(document.getElementById('curtainCdBanner')).marginLeft) >= 8`));
+  await control.click('[data-curtain-cd-quick="5"]');
+  await saved((value) => Boolean(value.settings.curtain?.countdown?.target) && value.settings.modules.countdown.target === prevStageCountdownTarget, 'independent curtain countdown +5m saved without changing stage countdown');
+  await control.click('[data-curtain-cd-stealth="1"]');
+  await saved((value) => Boolean(value.settings.curtain?.countdown?.stretch?.pace < 1), 'independent curtain countdown stealth delay saved');
+  // 1:1 跟手从「关」滑到「朱红」中心，再顺着左槽 1:1 上滑到「计时」中心
+  await dragCurtainToStops('off', ['crimson'], 9);
+  await saved((value) => value.settings.curtain?.mode === 'crimson' && value.settings.curtain?.showCountdown === false, 'curtain crimson mode saved via 1:1 slide');
+  await control.wait(`document.getElementById('curtainSlider')?.dataset.state === 'crimson'`, 'curtain slider synced to crimson before upward drag');
+  await dragCurtainToStops('crimson', ['crimson-cd'], 10);
+  await saved((value) => value.settings.curtain?.mode === 'crimson' && value.settings.curtain?.showCountdown === true, 'curtain dragged 1:1 upward from crimson into countdown gate');
+  await new Promise((r) => setTimeout(r, 980));
+  const centeredOk = await overlay.evaluate(`(() => {
+    const stage = document.querySelector('#overlay-canvas > .curtain-stage');
+    const card = stage?.querySelector('.curtain-cd-card');
+    if (!stage || !card || !stage.classList.contains('is-crimson-on') || !stage.classList.contains('is-curtain-cd-on')) return false;
+    const rect = card.getBoundingClientRect();
+    const centerDelta = Math.abs((rect.left + rect.right) / 2 - 960);
+    return getComputedStyle(stage).zIndex === '9999' && rect.width > 300 && centerDelta <= 2;
+  })()`);
+  check('standalone curtain countdown renders dead-center beneath crimson title without crooked offset', centeredOk);
+  await overlay.screenshot(path.join(output, 'curtain-crimson-overlay-1920.png'));
+  await control.screenshot(path.join(output, 'curtain-crimson-control-1920.png'));
+  // 顺着机械导槽 1:1 从「计时」→「朱红」→「黑幕」，再从「黑幕」→「关」→「文案」打开双幕弹层（自动聚焦黑幕页且不撤除直播中的黑幕）
+  await dragCurtainToStops('crimson-cd', ['crimson', 'black'], 11);
+  await saved((value) => value.settings.curtain?.mode === 'black' && value.settings.curtain?.showCountdown === false, 'curtain dragged 1:1 along gate to black emergency mode');
+  await overlay.wait(`document.querySelector('.curtain-stage')?.classList.contains('is-black-on') && document.querySelector('.curtain-black-title')?.textContent === '直播信号调试中'`, 'overlay black emergency curtain text visible');
+  await dragCurtainToStops('black', ['off', 'off-copy'], 12);
+  await control.wait(`!document.getElementById('curtainPopover').hidden && !document.querySelector('[data-curtain-pane="black"]').hidden && document.getElementById('curtainSlider').dataset.state === 'off-copy'`, 'copy prong opens popover auto-focused on black emergency tab without dropping live black curtain');
+  await control.click('[data-black-preset="pause"]');
+  await saved((value) => value.settings.curtain?.blackTitle === '画面暂时中断 · 请稍候' && value.settings.curtain?.title === '序幕将启 · 静候华章', 'black emergency copy updated independently of crimson copy');
+  await control.click('[data-black-preset="signal"]');
+  await saved((value) => value.settings.curtain?.blackTitle === '直播信号调试中', 'black emergency copy restored to default');
+  await control.click('#curtainPopoverClose');
+  await control.wait(`document.getElementById('curtainPopover').hidden && document.getElementById('curtainSlider').dataset.state === 'black'`, 'closing copy popover returns slider smoothly back to active black state');
+  await new Promise((r) => setTimeout(r, 420));
+  await overlay.screenshot(path.join(output, 'curtain-black-overlay-1920.png'));
+  await control.screenshot(path.join(output, 'curtain-black-control-1920.png'));
+  await dragCurtainToStops('black', ['off'], 13);
+  await saved((value) => value.settings.curtain?.mode === 'off' && value.settings.curtain?.showCountdown === false, 'curtain dragged 1:1 back to center off');
+  await control.click('#cdTabStage');
+  check('dual-prong slide-only curtain shifter tracks cursor 1:1 across all stops, animates copy return, and supports standalone countdown tab', true);
 
   // OBS 停靠面板（/dock.html）双标签、3×3 大键、窄/宽停靠零溢出与截图校验
   check('control header has copy OBS dock URL button', await control.evaluate(`Boolean(document.getElementById('copyDockUrl'))`));
@@ -397,6 +845,11 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   const tickerBeforeDock = (await state()).settings.modules.ticker.visible;
   await dock.click('#dockLayerGrid [data-dock-layer="ticker"]');
   await saved((value) => value.settings.modules.ticker.visible === !tickerBeforeDock, 'dock single-click toggles ticker');
+  await dock.click('#dockCurtainSlider [data-curtain-state="crimson-cd"]');
+  await saved((value) => value.settings.curtain?.mode === 'crimson' && value.settings.curtain?.showCountdown === true, 'dock L-gate crimson+countdown');
+  await dock.click('#dockCurtainSlider [data-curtain-state="off"]');
+  await saved((value) => value.settings.curtain?.mode === 'off' && value.settings.curtain?.showCountdown === false, 'dock L-gate off');
+  check('OBS dock L-gate curtain visibility shifter stays synced with server', await dock.evaluate(`document.getElementById('dockCurtainSlider')?.dataset.state === 'off'`));
   // OBS 停靠面板「字幕关 | 仅歌词 | 仅主持」三态互斥字幕胶囊校验
   await dock.click('#dockCaptionSwitch [data-dock-cap="speech"]');
   await saved((value) => value.settings.modules.lyrics.visible === false && value.settings.modules.speech.visible === true, 'dock exclusive caption -> speech only');
@@ -460,6 +913,18 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   const flashedOffline = await reloadedControl.evaluate(`Boolean(window.__flashedOffline)`);
   check('reloading control.html with rhythm logo never flashes school text logo', !flashed);
   check('loading control.html within grace window never flashes offline or connecting banner', !flashedOffline);
+
+  // 全局核查：主控台、歌词台、OBS 停靠面板均无多余按钮原生 title 悬停提示
+  const leftoverTitles = await Promise.all([
+    control.evaluate(`document.querySelectorAll('button[title], a[title], [role="button"][title]').length`),
+    lyrics.evaluate(`document.querySelectorAll('button[title], a[title], [role="button"][title]').length`),
+    dock.evaluate(`document.querySelectorAll('button[title], a[title], [role="button"][title]').length`),
+  ]);
+  check(`all three workspaces strip unsolicited native button title tooltips (${leftoverTitles.join('/')})`, leftoverTitles.every((n) => n === 0));
+  check('dark-mode checked checkbox preserves solid high-contrast fill on hover', await control.evaluate(`(() => {
+    const rules = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules]; } catch { return []; } });
+    return rules.some((r) => r.selectorText?.includes('input[type="checkbox"]:hover:not(:disabled):not(:checked)'));
+  })()`));
 
   const pageErrors = [control, reloadedControl, overlay, lyrics, dock].flatMap((client) => client.errors);
   check(`browser pages have no runtime or resource errors${pageErrors.length ? `: ${pageErrors.join('; ')}` : ''}`, !pageErrors.length);

@@ -579,7 +579,7 @@ test('an existing timeline-only import is available in manual without importing 
   assert.deepEqual(clock.lines, demoDoc.map((line) => line.text));
   assert.equal(catalog.songs.length, 1);
   const config = path.join(setup.directory, 'config', 'lyrics');
-  assert.deepEqual(await readdir(config), [`${catalog.activeId}.json`]);
+  assert.deepEqual(await readdir(config), ['旧版歌词.lrc']);
   const persisted = JSON.parse(await readFile(setup.settingsPath, 'utf8'));
   assert.deepEqual(persisted.modules.lyrics.doc, []);
   const backup = JSON.parse(await readFile(`${setup.settingsPath}.pre-library.bak`, 'utf8'));
@@ -606,8 +606,11 @@ test('song files survive restart, same titles coexist, and explicit replacement 
   assert.equal(secondSong.songs.length, 2);
   assert.notEqual(secondSong.activeId, firstSong.activeId);
   const config = path.join(setup.directory, 'config', 'lyrics');
-  const file = (id) => path.join(config, `${id}.json`);
-  assert.deepEqual(JSON.parse(await readFile(file(firstSong.activeId), 'utf8')).doc, demoDoc);
+  const firstFiles = (await readdir(config)).sort();
+  assert.deepEqual(firstFiles, ['校园彩排 (2).lrc', '校园彩排.lrc']);
+  const firstRaw = await readFile(path.join(config, '校园彩排.lrc'), 'utf8');
+  assert.match(firstRaw, /\[ti:校园彩排\]/u);
+  assert.deepEqual(buildLyricDocument(parseLrc(firstRaw), { pairSameScript: true }).doc, demoDoc);
 
   await lyricCommand(client, 'lyrics:load', {
     title: '校园彩排', doc: alternate, replaceId: firstSong.activeId,
@@ -615,7 +618,8 @@ test('song files survive restart, same titles coexist, and explicit replacement 
   const replaced = await catalog();
   assert.equal(replaced.songs.length, 2);
   assert.equal(replaced.activeId, firstSong.activeId);
-  assert.deepEqual(JSON.parse(await readFile(file(secondSong.activeId), 'utf8')).doc, alternate);
+  const secondRaw = await readFile(path.join(config, '校园彩排 (2).lrc'), 'utf8');
+  assert.deepEqual(buildLyricDocument(parseLrc(secondRaw), { pairSameScript: true }).doc, alternate);
   await setup.stop(first.app);
 
   const after = await setup.start();
@@ -680,16 +684,52 @@ test('reopening a replaced active song discards a checkpoint from the previous v
   const { id } = first.app.getState().settings.modules.lyrics.song;
   await setup.stop(first.app);
 
-  const file = path.join(setup.directory, 'config', 'lyrics', `${id}.json`);
-  const song = JSON.parse(await readFile(file, 'utf8'));
-  song.doc = [{ start: 0, text: '短版', tokens: [], credit: false }];
-  await writeFile(file, JSON.stringify(song));
+  const file = path.join(setup.directory, 'config', 'lyrics', '彩排曲.lrc');
+  const editedDoc = [{ start: 0, text: '短版', tokens: [], credit: false }];
+  await writeFile(file, `[ti:彩排曲]\n[id:${id}]\n[00:00.000]短版\n`, 'utf8');
   const { wsUrl } = await setup.start();
   const fresh = await setup.connect(wsUrl);
   const state = await fresh.waitFor((message) => message.type === 'lyrics:state');
   assert.equal(state.transport.position, 0);
   assert.equal(state.manual.index, null);
-  assert.deepEqual(state.doc, song.doc);
+  assert.deepEqual(state.doc, editedDoc);
+});
+
+test('plain drop-in .lrc files and legacy .json songs both load cleanly and migrate to readable .lrc files', async (t) => {
+  const setup = await fixture(t);
+  const config = path.join(setup.directory, 'config', 'lyrics');
+  await mkdir(config, { recursive: true });
+  const legacyId = 'b'.repeat(32);
+  await writeFile(
+    path.join(config, `${legacyId}.json`),
+    JSON.stringify({ title: '旧曲', artist: '老歌手', updatedAt: 1700000000000, doc: demoDoc }),
+  );
+  await writeFile(
+    path.join(config, '晴天 - 周杰伦.lrc'),
+    '[00:02.00]故事的小黄花\n[00:05.50]从出生那年就飘着\n',
+    'utf8',
+  );
+
+  const first = await setup.start();
+  const filesAfter = (await readdir(config)).sort();
+  assert.deepEqual(filesAfter, ['旧曲 - 老歌手.lrc', '晴天 - 周杰伦.lrc']);
+  const client = await setup.connect(first.wsUrl);
+  const catalog = await client.waitFor((message) => message.type === 'lyrics:songs');
+  assert.equal(catalog.songs.length, 2);
+  const dropIn = catalog.songs.find((s) => s.title === '晴天');
+  const migrated = catalog.songs.find((s) => s.id === legacyId);
+  assert.equal(dropIn?.artist, '周杰伦');
+  assert.equal(migrated?.title, '旧曲');
+  assert.equal(migrated?.artist, '老歌手');
+  const loadedDropIn = await lyricCommand(client, 'lyrics:select-song', { id: dropIn.id });
+  assert.deepEqual(loadedDropIn.doc.map((l) => l.text), ['故事的小黄花', '从出生那年就飘着']);
+  await setup.stop(first.app);
+
+  // 重启后手拖入的 .lrc 保持同一编号且无需重新选歌
+  const second = await setup.start();
+  const fresh = await setup.connect(second.wsUrl);
+  const nextCatalog = await fresh.waitFor((message) => message.type === 'lyrics:songs');
+  assert.equal(nextCatalog.activeId, dropIn.id);
 });
 
 test('timeline transport progresses independently of the selected output and sends lightweight deltas', async (t) => {
@@ -1027,7 +1067,7 @@ test('a settings file whose song is missing from the library starts with no song
   assert.equal(saved.skipped, undefined);
   await setup.stop(first.app);
   const config = path.join(setup.directory, 'config', 'lyrics');
-  await unlink(path.join(config, `${saved.activeId}.json`));
+  await unlink(path.join(config, '缺失测试.lrc'));
   await rmdir(config);
   const before = await readFile(setup.settingsPath, 'utf8');
 

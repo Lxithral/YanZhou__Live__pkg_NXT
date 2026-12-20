@@ -46,7 +46,7 @@ export function bindDeckVisibility(toggle, deck) {
 
   const syncButton = () => {
     toggle.setAttribute('aria-pressed', String(visible));
-    toggle.title = visible ? '隐藏底部导播条' : '显示底部导播条';
+    toggle.setAttribute('aria-label', visible ? '隐藏底部导播条' : '显示底部导播条');
   };
 
   const triggerTogglePulse = (showing) => {

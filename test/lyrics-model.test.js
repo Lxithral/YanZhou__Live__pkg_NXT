@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildLyricDocument, documentEnd, parseLrc, timelineIndex, validateDocument } from '../public/js/lyrics/lyrics-model.js';
+import { buildLyricDocument, documentEnd, extractLrcMeta, formatLrcDocument, parseLrc, timelineIndex, validateDocument } from '../public/js/lyrics/lyrics-model.js';
+import { clampLyricsBoxWidth, computeLyricsScrollOffset } from '../public/js/render/lyrics-renderer.js';
 
 const BILINGUAL = [
   '[ti:Rolling in the Deep]',
@@ -114,4 +115,51 @@ test('validateDocument accepts a translated line and rejects a blank translation
   const untouched = [{ ...doc[1] }];
   delete untouched[0].translation;
   assert.deepEqual(validateDocument(untouched), untouched);
+});
+
+test('formatLrcDocument round-trips karaoke word stamps, bilingual translations, and explicit end time losslessly', () => {
+  const original = [
+    { start: 0, text: '词：烟洲广播站', tokens: [], credit: true },
+    {
+      start: 1200,
+      text: '烟洲 live again',
+      tokens: [
+        { start: 1200, text: '烟' },
+        { start: 1550, text: '洲' },
+        { start: 1800, text: ' ' },
+        { start: 2000, text: 'live' },
+        { start: 2300, text: ' ' },
+        { start: 2500, text: 'again' },
+      ],
+      credit: false,
+      translation: 'Yanzhou live again',
+    },
+    { start: 8500, text: 'There is a fire', tokens: [], credit: false, translation: '心中有火', end: 15250 },
+  ];
+  const id = 'a1b2c3d4'.repeat(4);
+  const lrc = formatLrcDocument(original, { title: '星河 [Live]', artist: '烟洲合唱团', id });
+  assert.deepEqual(extractLrcMeta(lrc), { title: '星河 [Live]', artist: '烟洲合唱团', id });
+  const parsed = buildLyricDocument(parseLrc(lrc), { pairSameScript: true });
+  assert.deepEqual(parsed.errors, []);
+  assert.equal(parsed.endError, '');
+  assert.deepEqual(parsed.doc, original);
+});
+
+test('lyrics fixed-width box clamps width cleanly and computes smooth horizontal scroll only on overflow', () => {
+  assert.equal(clampLyricsBoxWidth(undefined), 1440);
+  assert.equal(clampLyricsBoxWidth(200), 480);
+  assert.equal(clampLyricsBoxWidth(9999), 1760);
+  assert.equal(clampLyricsBoxWidth(960), 960);
+
+  // 未超宽不滚动
+  assert.equal(computeLyricsScrollOffset({ overflow: 0, mode: 'timeline', elapsedMs: 2000, lineDurationMs: 4000, playing: true }), 0);
+  // 时间轴模式：首段停顿 -> 中段随播放进度平滑推进 -> 尾段停在句尾
+  assert.equal(computeLyricsScrollOffset({ overflow: 300, mode: 'timeline', elapsedMs: 100, lineDurationMs: 4000, playing: true }), 0);
+  const mid = computeLyricsScrollOffset({ overflow: 300, mode: 'timeline', elapsedMs: 2000, lineDurationMs: 4000, playing: true });
+  assert.ok(mid > 100 && mid < 200, `expected smooth midpoint scroll, got ${mid}`);
+  assert.equal(computeLyricsScrollOffset({ overflow: 300, mode: 'timeline', elapsedMs: 3900, lineDurationMs: 4000, playing: true }), 300);
+  // 手动模式：首停 -> 匀速滚动 -> 尾停
+  assert.equal(computeLyricsScrollOffset({ overflow: 230, mode: 'manual', elapsedMs: 400 }), 0);
+  const manMid = computeLyricsScrollOffset({ overflow: 230, mode: 'manual', elapsedMs: 1800 });
+  assert.ok(manMid > 80 && manMid < 180, `expected manual scroll progress, got ${manMid}`);
 });

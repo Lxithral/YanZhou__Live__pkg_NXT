@@ -1,7 +1,16 @@
 import { stageSafeArea } from './core/stage-area.js';
 import { createLyricsClock, timecode } from './lyrics/lyrics-clock.js';
 import { hasVisibleHosts } from './stage/stage-controls.js';
-import { parseCountdownTarget } from './render/countdown-renderer.js';
+import { bindStealthSlider, computeStealthExtraPatch } from './core/stealth-slider.js';
+import { bindCurtainSlider, curtainToGateState } from './core/curtain-slider.js';
+import {
+  computeCountdownState,
+  computeResumeNormalPatch,
+  computeStealthDelayPatch,
+  formatClockMMSS,
+  MIN_STEALTH_PACE,
+  parseCountdownTarget,
+} from './render/countdown-renderer.js';
 import {
   handleTimeSyncPong,
   onClockSync,
@@ -422,7 +431,7 @@ function initLayerGrid() {
     btn.type = 'button';
     btn.dataset.dockLayer = moduleId;
     btn.setAttribute('aria-pressed', 'false');
-    btn.title = `点击切换「${meta.name}」显隐`;
+    btn.setAttribute('aria-label', `切换「${meta.name}」显隐`);
     btn.innerHTML = `<span class="dock-key-tally" aria-hidden="true"></span><span class="dock-key-ch" aria-hidden="true">${meta.ch}</span><span class="dock-key-name">${meta.short}</span>`;
     btn.addEventListener('click', () => {
       if (!ready || !settings?.modules?.[moduleId]) return;
@@ -559,11 +568,6 @@ function renderSceneSlots() {
     btn.classList.toggle('is-current', matched);
     btn.setAttribute('aria-pressed', String(matched));
     btn.querySelector('.dock-scene-name').textContent = saved ? (saved.name || def.defaultName) : def.emptyLabel;
-    btn.title = !saved
-      ? `点击立即将当前画面组合存入「${def.emptyLabel}」`
-      : sceneSaveArmed
-        ? `点击将当前画面覆盖到「${saved.name || def.defaultName}」`
-        : `点击切换场景「${saved.name || def.defaultName}」`;
   }
 }
 
@@ -683,7 +687,10 @@ function renderHostsCard() {
     const person = people.find(({ id }) => id === slot?.personId);
     if (person) assigned.push({ index: i, slot, person });
   }
-  $('dockHostHint').textContent = visible ? '点击切换在播主持' : '点击预选（点图层上屏）';
+  const shownCount = assigned.filter(({ slot }) => !slot?.hidden).length;
+  $('dockHostHint').textContent = visible
+    ? `已上屏 ${shownCount} 人（点击增减）`
+    : `已预选 ${shownCount} 人（点图层上屏）`;
 
   if (!assigned.length) {
     grid.replaceChildren(el('p', 'dock-muted', '暂无主持人，可在主控台指派'));
@@ -691,24 +698,22 @@ function renderHostsCard() {
   }
 
   grid.replaceChildren(...assigned.map(({ index, slot, person }) => {
-    const isActive = mod?.activeSlot === index && index < (mod?.slotCount ?? 2) && !slot?.hidden;
+    const isActive = !slot?.hidden;
     const isLive = isActive && visible;
     const btn = el('button', `dock-host-btn${isLive ? ' is-live' : isActive ? ' is-cued' : ''}`);
     btn.type = 'button';
     btn.disabled = !ready;
+    btn.setAttribute('aria-pressed', String(isActive));
     btn.append(
       el('strong', '', person.name),
       el('small', '', person.title || `槽位 ${index + 1}`),
     );
     btn.addEventListener('click', () => {
       if (!ready) return;
-      if (slot?.hidden) {
-        sendWs({ type: 'hosts:manage', id: `dock-host-${crypto.randomUUID()}`, payload: { action: 'slot', index, patch: { hidden: false } } });
-      }
-      const patch = { activeSlot: index };
-      if (index + 1 > (mod?.slotCount ?? 2)) patch.slotCount = index + 1;
-      queuePatch('hosts', patch, true);
-      toast(`当前主持人：${person.name}`);
+      const nextHidden = !slot?.hidden;
+      sendWs({ type: 'hosts:manage', id: `dock-host-${crypto.randomUUID()}`, payload: { action: 'slot', index, patch: { hidden: nextHidden } } });
+      if (!nextHidden && (mod?.slotCount ?? 4) < 4) queuePatch('hosts', { slotCount: 4 }, true);
+      toast(`${nextHidden ? '已移出' : '已加入'}主持人：${person.name}`);
     });
     return btn;
   }));
@@ -1058,14 +1063,56 @@ for (const btn of document.querySelectorAll('[data-cd-plus]')) {
     const mins = Number(btn.dataset.cdPlus) || 5;
     const target = new Date(serverNow() + mins * 60 * 1000);
     const val = `${target.getFullYear()}-${pad2(target.getMonth() + 1)}-${pad2(target.getDate())}T${pad2(target.getHours())}:${pad2(target.getMinutes())}:${pad2(target.getSeconds())}`;
-    queuePatch('countdown', { target: val, visible: true }, true);
+    queuePatch('countdown', { target: val, stretch: null, visible: true }, true);
     toast(`已设为 ${mins} 分钟倒计时并上屏`);
   });
 }
 
+const dockStealthSlider = bindStealthSlider({
+  box: $('dockCdStealth'),
+  range: $('dockCdStealthRange'),
+  bubble: $('dockCdStealthBubble'),
+  maxLabel: $('dockCdStealthMax'),
+  buttons: [...document.querySelectorAll('[data-dock-stealth]')],
+  compact: true,
+  getCountdown: () => settings?.modules?.countdown,
+  isReady: () => ready,
+  onQuickAdd(mins) {
+    const res = computeStealthDelayPatch(settings?.modules?.countdown, mins);
+    if (!res.ok) {
+      toast(res.reason);
+      return;
+    }
+    queuePatch('countdown', res.patch, true);
+    toast(res.clamped
+      ? `已达防穿帮上限（真实剩 ${formatClockMMSS(res.realMs)}）`
+      : `已暗延 +${mins} 分（真实剩 ${formatClockMMSS(res.realMs)}）`);
+  },
+  onCommitExtra(extraSec) {
+    const res = computeStealthExtraPatch(settings?.modules?.countdown, extraSec);
+    if (!res.ok) {
+      if (res.reason) toast(res.reason);
+      renderCountdownPanel();
+      return;
+    }
+    queuePatch('countdown', res.patch, true);
+    toast(res.resumed
+      ? '已平滑恢复常速'
+      : `已微调暗延 +${formatClockMMSS(res.extraMs)}（实剩 ${formatClockMMSS(res.realMs)}）`);
+  },
+});
+
+$('dockCdResume')?.addEventListener('click', () => {
+  if (!ready) return;
+  const res = computeResumeNormalPatch(settings?.modules?.countdown);
+  if (!res.ok) return;
+  queuePatch('countdown', res.patch, true);
+  toast('已平滑恢复常速');
+});
+
 function commitCountdownTarget() {
   if (!ready) return;
-  queuePatch('countdown', { target: $('dockCdTarget').value.trim(), visible: true }, true);
+  queuePatch('countdown', { target: $('dockCdTarget').value.trim(), stretch: null, visible: true }, true);
   toast('已更新倒计时目标');
 }
 
@@ -1084,20 +1131,40 @@ function renderCountdownPanel() {
   setFieldValue($('dockCdTarget'), cd?.target ?? '');
   $('dockCdLabel').textContent = cd?.label || '倒计时';
 
-  const target = parseCountdownTarget(cd?.target);
+  const st = computeCountdownState(cd);
+  const canDelay = Boolean(ready && st.hasTarget && st.displayMs > 1000);
+  for (const btn of document.querySelectorAll('[data-dock-stealth]')) btn.disabled = !canDelay;
+  const stealthBox = $('dockCdStealth');
+  const stealthStatus = $('dockCdStealthStatus');
+  const resumeBtn = $('dockCdResume');
+  if (stealthBox) stealthBox.dataset.stretched = String(st.isStretched);
+  if (resumeBtn) {
+    resumeBtn.hidden = !st.isStretched;
+    resumeBtn.disabled = !ready || !st.isStretched;
+  }
+  if (stealthStatus) {
+    if (st.isStretched) {
+      const cap = st.pace <= MIN_STEALTH_PACE + 0.002 ? '·上限' : '';
+      stealthStatus.textContent = `暗延中 · 真实剩 ${formatClockMMSS(st.realMs)}${cap}`;
+    } else {
+      stealthStatus.textContent = '暗延缓流 · 不回跳';
+    }
+  }
+  dockStealthSlider.sync();
+
   const clockEl = $('dockCdClock');
-  if (!target) {
+  if (!st.hasTarget) {
     clockEl.textContent = '--:--';
     clockEl.classList.remove('is-live');
     return;
   }
-  const remMs = target.getTime() - serverNow();
-  const totalSec = Math.max(0, Math.ceil(remMs / 1000));
+  const totalSec = Math.max(0, Math.ceil(st.displayMs / 1000));
   rollValue(clockEl, `${pad2(Math.floor(totalSec / 60))}:${pad2(totalSec % 60)}`);
-  clockEl.classList.toggle('is-live', Boolean(cd?.visible && remMs > 0));
-  if (quickTab === 'countdown' && remMs > 0) {
-    const nextFlip = (remMs % 1000) || 1000;
-    countdownTimer = setTimeout(renderCountdownPanel, Math.min(1050, nextFlip + 15));
+  clockEl.classList.toggle('is-live', Boolean(cd?.visible && st.displayMs > 0));
+  if (quickTab === 'countdown' && st.displayMs > 0) {
+    const nextFlip = (st.displayMs % 1000) || 1000;
+    const waitMs = Math.min(st.isStretched ? 500 : 1050, Math.ceil(nextFlip / Math.max(MIN_STEALTH_PACE, st.pace)) + 15);
+    countdownTimer = setTimeout(renderCountdownPanel, waitMs);
   }
 }
 
@@ -1457,7 +1524,7 @@ function renderObsUi(obsState) {
     applyBtn.addEventListener('click', () => applyRuleByScene(sceneName));
     const delBtn = el('button', 'button dock-mini-btn', '删');
     delBtn.type = 'button';
-    delBtn.title = `删除「${sceneName}」规则`;
+    delBtn.setAttribute('aria-label', `删除「${sceneName}」规则`);
     delBtn.addEventListener('click', () => {
       delete sceneRules[sceneName];
       sceneRules = saveSceneRules(localStorage, sceneRules, MODULE_ORDER);
@@ -1492,10 +1559,43 @@ $('dockObsBindBtn').addEventListener('click', () => {
   toast(`已绑定当前图层组合到「${scene}」`);
 });
 
+const dockCurtainSlider = bindCurtainSlider({
+  root: $('dockCurtainSlider'),
+  thumb: $('dockCurtainThumb'),
+  buttons: [...document.querySelectorAll('#dockCurtainSlider [data-curtain-state]')],
+  onSelect(patch, gateState) {
+    if (!ready || !settings) return;
+    settings.curtain = { ...(settings.curtain ?? {}), ...patch };
+    sendWs({ type: 'patch', id: `dock-curtain-${crypto.randomUUID()}`, patch: { curtain: patch } });
+    render();
+    toast(gateState === 'crimson-cd'
+      ? '已合拢朱红绒幕 · 显示幕布倒计时'
+      : gateState === 'crimson'
+        ? '已合拢朱红剧场绒幕'
+        : gateState === 'black'
+          ? '已切入纯黑紧急事故遮幕'
+          : '已撤除顶层幕布');
+  },
+});
+
 /* ─────────────── 总渲染与 WebSocket 同步 ─────────────── */
 function render() {
   const modules = settings?.modules;
   let liveCount = 0;
+
+  dockCurtainSlider.setDisabled(!ready);
+  dockCurtainSlider.sync(settings?.curtain);
+  const hint = $('dockCurtainHint');
+  if (hint) {
+    const st = curtainToGateState(settings?.curtain);
+    hint.textContent = st === 'crimson-cd'
+      ? '朱红 + 倒计时'
+      : st === 'crimson'
+        ? '朱红合幕中'
+        : st === 'black'
+          ? '黑幕应急中'
+          : '朱红上拨显计时';
+  }
 
   for (const id of MODULE_ORDER) {
     const btn = layerButtons.get(id);

@@ -13,10 +13,10 @@
 }
 
 /* DawnUI 触感控件 */
-.lyric-page button:not([data-theme-option], .lyric-row, .select-display, .deck-btn, .deck-cap-btn, .deck-toggle, .deck-hotkey-pad, .dawn-reset-dot, .dawn-cmd-trigger, .dawn-cmd-esc, .dawn-cmd-item, [data-queue-tab], .queue-item-btn, .tempo-rate-btn, .tempo-btn),
+.lyric-page button:not([data-theme-option], .lyric-row, .select-display, .deck-btn, .deck-cap-btn, .deck-toggle, .deck-hotkey-pad, .dawn-reset-dot, .dawn-cmd-trigger, .dawn-cmd-esc, .dawn-cmd-item, [data-queue-tab], .queue-item-btn, .queue-bind-btn, .queue-bind-choice, .tempo-rate-btn, .tempo-btn, .lx-entry-btn, .lx-btn, .lx-close-btn, .lx-clear-btn, .lx-source-btn, .lx-banner-close, .lx-track-card, .lx-chip, .lx-view-btn, .lx-clean-pill, .lx-back-btn, .lx-refine-row button),
 .lyric-page select,
-.lyric-page input:not([type=checkbox], [type=file], .dawn-cmd-input),
-.lyric-page textarea {
+.lyric-page input:not([type=checkbox], [type=file], .dawn-cmd-input, .lx-search-input, .lx-refine-field input, .lx-refine-row input),
+.lyric-page textarea:not(.lx-refine-textarea) {
   font: inherit;
   font-size: 12.5px;
   height: 30px;
@@ -28,17 +28,17 @@
   box-shadow: var(--inset-well);
   transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease), color 140ms var(--ease), transform 140ms var(--pop);
 }
-.lyric-page button:not([data-theme-option], .lyric-row, .select-display, .deck-btn, .deck-cap-btn, .deck-toggle, .deck-hotkey-pad, .dawn-reset-dot, .dawn-cmd-trigger, .dawn-cmd-esc, .dawn-cmd-item, [data-queue-tab], .queue-item-btn, .tempo-rate-btn, .tempo-btn) {
+.lyric-page button:not([data-theme-option], .lyric-row, .select-display, .deck-btn, .deck-cap-btn, .deck-toggle, .deck-hotkey-pad, .dawn-reset-dot, .dawn-cmd-trigger, .dawn-cmd-esc, .dawn-cmd-item, [data-queue-tab], .queue-item-btn, .queue-bind-btn, .queue-bind-choice, .tempo-rate-btn, .tempo-btn, .lx-entry-btn, .lx-btn, .lx-close-btn, .lx-clear-btn, .lx-source-btn, .lx-banner-close, .lx-track-card, .lx-chip, .lx-view-btn, .lx-clean-pill, .lx-back-btn, .lx-refine-row button) {
   background: var(--raised);
   box-shadow: var(--bevel);
   font-weight: 500;
   white-space: nowrap;
 }
-.lyric-page button:hover:not(:disabled, [data-theme-option], .lyric-row, .select-display, .deck-btn, .deck-cap-btn, .deck-toggle, .deck-hotkey-pad, .dawn-reset-dot, .dawn-cmd-trigger, .dawn-cmd-esc, .dawn-cmd-item, [data-queue-tab], .queue-item-btn, .tempo-rate-btn, .tempo-btn) {
+.lyric-page button:hover:not(:disabled, [data-theme-option], .lyric-row, .select-display, .deck-btn, .deck-cap-btn, .deck-toggle, .deck-hotkey-pad, .dawn-reset-dot, .dawn-cmd-trigger, .dawn-cmd-esc, .dawn-cmd-item, [data-queue-tab], .queue-item-btn, .queue-bind-btn, .queue-bind-choice, .tempo-rate-btn, .tempo-btn, .lx-entry-btn, .lx-btn, .lx-close-btn, .lx-clear-btn, .lx-source-btn, .lx-banner-close, .lx-track-card, .lx-chip, .lx-view-btn, .lx-clean-pill, .lx-back-btn, .lx-refine-row button) {
   background: var(--hover);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), inset 0 0 0 1px var(--line-3);
 }
-.lyric-page button:active:not(:disabled, [data-theme-option], .lyric-row, .select-display, .deck-btn, .deck-cap-btn, .deck-toggle, .deck-hotkey-pad, .dawn-reset-dot, .dawn-cmd-trigger, .dawn-cmd-esc, .dawn-cmd-item, [data-queue-tab], .queue-item-btn, .tempo-rate-btn, .tempo-btn) {
+.lyric-page button:active:not(:disabled, [data-theme-option], .lyric-row, .select-display, .deck-btn, .deck-cap-btn, .deck-toggle, .deck-hotkey-pad, .dawn-reset-dot, .dawn-cmd-trigger, .dawn-cmd-esc, .dawn-cmd-item, [data-queue-tab], .queue-item-btn, .queue-bind-btn, .queue-bind-choice, .tempo-rate-btn, .tempo-btn, .lx-entry-btn, .lx-btn, .lx-close-btn, .lx-clear-btn, .lx-source-btn, .lx-banner-close, .lx-track-card, .lx-chip, .lx-view-btn, .lx-clean-pill, .lx-back-btn, .lx-refine-row button) {
   background: var(--active);
   transform: scale(.96);
 }
@@ -686,6 +686,123 @@ html[data-theme=light] .lyric-column:has(.on-air:not([hidden])) { box-shadow: 0 
 .queue-item-btn:active:not(:disabled) { transform: scale(.93); }
 .queue-item-btn:disabled { opacity: .4; cursor: not-allowed; }
 
+/* 演出节目队列内联歌词绑定面板 */
+.queue-item.is-program-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.queue-item-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.queue-item-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.queue-bind-btn {
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--muted);
+  font: 600 11px/1 var(--font);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 140ms var(--ease), background-color 140ms var(--ease), box-shadow 140ms var(--ease), transform 140ms var(--pop);
+}
+.queue-bind-btn:hover:not(:disabled),
+.queue-bind-btn.is-active {
+  color: var(--text);
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line-3);
+}
+.queue-bind-btn.is-bound {
+  color: var(--dawn);
+  box-shadow: inset 0 0 0 1px var(--dawn-line);
+  background: var(--dawn-soft);
+}
+.queue-bind-btn:active:not(:disabled) { transform: scale(.93); }
+.queue-bind-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+.queue-bind-tray {
+  display: grid;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: var(--field);
+  border: 1px solid var(--line-2);
+  animation: queue-tray-in 180ms var(--pop) both;
+}
+@keyframes queue-tray-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.queue-bind-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.queue-bind-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 112px;
+  overflow: auto;
+}
+.queue-bind-choice {
+  height: 23px;
+  max-width: 100%;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--text);
+  font: 550 11px/1 var(--font);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background-color 130ms var(--ease), color 130ms var(--ease), transform 130ms var(--pop);
+}
+.queue-bind-choice:hover { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line-3); }
+.queue-bind-choice:active { transform: scale(.94); }
+.queue-bind-choice.is-selected {
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: none;
+  font-weight: 650;
+}
+.queue-bind-choice.is-search-bind {
+  background: var(--dawn-soft);
+  color: var(--dawn);
+  box-shadow: inset 0 0 0 1px var(--dawn-line);
+  font-weight: 650;
+}
+.queue-bind-choice.is-search-bind:hover {
+  background: var(--dawn);
+  color: #ffffff;
+  box-shadow: none;
+}
+.queue-bind-choice.is-unbind {
+  color: var(--danger);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 36%, transparent);
+}
+.queue-bind-empty {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 2px 0;
+}
+
 /* B 列独立切句热键区 */
 .hotkey-area {
   display: grid;
@@ -837,7 +954,8 @@ html[data-theme=light] .lyric-list .lyric-row[aria-current=true] { background: #
   color: var(--text);
   box-shadow: var(--shadow-pop);
 }
-.lyric-page #import-dialog[open] { display: grid; grid-template-rows: auto auto auto auto auto minmax(0, 1fr) auto; gap: 10px; animation: dawn-cmd-in 200ms var(--pop) both; }
+.lyric-page #import-dialog[open] { display: flex; flex-direction: column; gap: 9px; animation: dawn-cmd-in 200ms var(--pop) both; }
+.lyric-page #import-dialog .import-list { flex: 1 1 160px; min-height: 110px; }
 .lyric-page #import-dialog::backdrop { background: rgba(0, 0, 0, .54); backdrop-filter: blur(5px); }
 .lyric-page #import-dialog > label { color: var(--muted); font-size: 12.5px; }
 .dialog-head { justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid var(--line); }

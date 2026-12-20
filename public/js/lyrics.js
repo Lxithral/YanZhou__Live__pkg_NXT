@@ -1,6 +1,8 @@
 import { buildLyricDocument, documentEnd, LYRIC_BYTES, jsonBytes, parseLrc, RATES, timelineIndex } from './lyrics/lyrics-model.js';
 import { createLyricsClock, timecode } from './lyrics/lyrics-clock.js';
 import { createLyricsRenderer } from './render/lyrics-renderer.js';
+import { composeCleanedLrc } from './lyrics/lrc-cleaner.js';
+import { createLxMusicStudio } from './lyrics/lx-music-ui.js';
 
 import { initThemedSelects } from './core/themed-select.js';
 import { createLiveDeck } from './core/live-deck.js';
@@ -16,8 +18,11 @@ const nudgeButtons = [...document.querySelectorAll('[data-nudge]')];
 const quickRateButtons = [...document.querySelectorAll('[data-quick-rate]')];
 const queueTabButtons = [...document.querySelectorAll('[data-queue-tab]')];
 const pending = new Map();
+const pendingReject = new Map();
 const instance = crypto.randomUUID();
 const dialog = $('import-dialog');
+let importProgramId = null;
+let lxMusicStudio = null;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const QUEUE_TAB_KEY = 'yzb:lyrics-queue-tab-v1';
 
@@ -81,15 +86,35 @@ function updateControls() {
   $('song-select').disabled = !ready || !songCatalog.length;
   $('song-load').disabled = !ready || !$('song-select').value;
   if ($('load-next')) $('load-next').disabled = !ready || !nextCueSong;
-  for (const button of document.querySelectorAll('.lyric-list button, .queue-item-btn')) button.disabled = !ready;
+  for (const button of document.querySelectorAll('.lyric-list button, .queue-item-btn:not(.is-search)')) button.disabled = !ready;
+  lxMusicStudio?.syncConnection();
 }
 
-function send(type, payload, onAccepted) {
+function send(type, payload, onAccepted, onRejected) {
   if (!ready || socket.readyState !== WebSocket.OPEN) return;
   const id = `${instance}-${++requestNumber}`;
   if (onAccepted) pending.set(id, onAccepted);
+  if (onRejected) pendingReject.set(id, onRejected);
   socket.send(JSON.stringify({ type, id, payload }));
   return id;
+}
+
+function sendAsync(type, payload) {
+  return new Promise((resolve, reject) => {
+    const id = send(
+      type,
+      payload,
+      (res) => {
+        pendingReject.delete(id);
+        resolve(res);
+      },
+      (err) => {
+        pending.delete(id);
+        reject(new Error(err || '操作失败'));
+      },
+    );
+    if (!id) reject(new Error('服务未连接，请稍后重试'));
+  });
 }
 
 const transport = (action, value = null) => send('lyrics:transport', { action, value });
@@ -225,10 +250,17 @@ function drawTimeline(position, state) {
     timelineRow = index;
     if (!timelineFollowTimer) centerRow(timelineList, index);
   }
-  const manualIndex = state.manual.index;
+  const linkedPlaying = state.manual.lines === null && clock.doc.length > 0 && state.transport.playing && index >= 0;
+  const manualIndex = linkedPlaying ? index : state.manual.index;
   if (manualRow !== manualIndex) {
     markRow('manual-list', manualRow, manualIndex, true);
     manualRow = manualIndex;
+  }
+  if (linkedPlaying) {
+    const curText = clock.doc[index]?.text || '未选择歌词';
+    const nextText = clock.doc[index + 1]?.text || '没有下一句';
+    if ($('manual-current').textContent !== curText) $('manual-current').textContent = curText;
+    if ($('manual-next').textContent !== nextText) $('manual-next').textContent = nextText;
   }
   const metaEl = $('current-line-meta');
   if (metaEl) {
@@ -384,8 +416,9 @@ const songVersionLabel = (song) => `${new Date(song.updatedAt).toLocaleString()}
 
 function matchProgramSong(item) {
   if (!item || !songCatalog.length) return null;
-  if (item.lyricsSongId) {
-    const direct = songCatalog.find((s) => s.id === item.lyricsSongId);
+  const linkedId = item.songId || item.lyricsSongId;
+  if (linkedId) {
+    const direct = songCatalog.find((s) => s.id === linkedId);
     if (direct) return direct;
   }
   const key = songNameKey(item.title);
@@ -442,6 +475,28 @@ function setQueueTab(nextTab) {
   renderQueueList();
 }
 
+let bindingProgramId = null;
+
+function linkProgramSong(programItem, songId, songTitle = '') {
+  if (!ready || !programItem?.id) return;
+  const ok = sendRaw({
+    type: 'program:manage',
+    id: `link-song-${crypto.randomUUID()}`,
+    payload: { action: 'link-songs', links: { [programItem.id]: songId || '' } },
+  });
+  if (!ok) {
+    message('未连接到服务器，暂时无法保存绑定');
+    return;
+  }
+  bindingProgramId = null;
+  if (songId) {
+    message(`已将节目《${programItem.title || '未命名'}》绑定歌词《${songTitle || '所选歌曲'}》`);
+  } else {
+    message(`已解除节目《${programItem.title || '未命名'}》的歌词绑定`);
+  }
+  renderQueueList();
+}
+
 function renderQueueList() {
   const list = $('queue-list');
   if (!list) return;
@@ -470,10 +525,16 @@ function renderQueueList() {
     } else {
       filtered.forEach((item, idx) => {
         const matched = matchProgramSong(item);
+        const explicitBound = Boolean(item.songId && songCatalog.some((s) => s.id === item.songId));
         const isCurrentProg = item.id === program?.selectedId;
         const isLoaded = Boolean(matched && matched.id === selectedSong);
+        const isBinding = bindingProgramId === item.id;
         const li = document.createElement('li');
-        li.className = `queue-item${isLoaded ? ' is-loaded' : ''}${isCurrentProg ? ' is-live-program' : ''}`;
+        li.className = `queue-item is-program-item${isLoaded ? ' is-loaded' : ''}${isCurrentProg ? ' is-live-program' : ''}${isBinding ? ' is-binding' : ''}`;
+        li.dataset.programId = item.id;
+
+        const mainRow = document.createElement('div');
+        mainRow.className = 'queue-item-main';
 
         const num = document.createElement('span');
         num.className = 'queue-num';
@@ -486,30 +547,105 @@ function renderQueueList() {
         title.textContent = item.title || '未命名节目';
         const sub = document.createElement('span');
         sub.className = 'queue-sub';
-        sub.textContent = [item.performer, matched ? `词：${matched.title}` : ''].filter(Boolean).join(' · ') || item.type || '节目';
+        const lyricTag = matched ? (explicitBound ? `已绑：${matched.title}` : `同名：${matched.title}`) : '未绑歌词';
+        sub.textContent = [item.performer, lyricTag].filter(Boolean).join(' · ') || item.type || '节目';
         info.append(title, sub);
-        li.append(num, info);
+
+        const actions = document.createElement('div');
+        actions.className = 'queue-item-actions';
+
+        const bindBtn = document.createElement('button');
+        bindBtn.type = 'button';
+        bindBtn.className = `queue-bind-btn${isBinding ? ' is-active' : ''}${explicitBound ? ' is-bound' : ''}`;
+        bindBtn.textContent = explicitBound ? '换词' : '绑定';
+        bindBtn.disabled = !ready;
+        bindBtn.setAttribute('aria-expanded', String(isBinding));
+        bindBtn.onclick = () => {
+          bindingProgramId = isBinding ? null : item.id;
+          renderQueueList();
+        };
+        actions.append(bindBtn);
 
         if (isLoaded) {
           const badge = document.createElement('span');
           badge.className = 'queue-badge is-loaded';
           badge.textContent = '已载入';
-          li.append(badge);
+          actions.append(badge);
         } else if (matched) {
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'queue-item-btn';
           btn.textContent = '载入';
           btn.disabled = !ready;
-          btn.title = `载入歌词《${matched.title}》`;
           btn.onclick = () => loadSong(matched.id);
-          li.append(btn);
+          actions.append(btn);
         } else {
-          const badge = document.createElement('span');
-          badge.className = 'queue-badge';
-          badge.textContent = '无歌词';
-          li.append(badge);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'queue-item-btn is-search';
+          btn.textContent = '搜词';
+          btn.onclick = () => lxMusicStudio?.open({
+            query: item.title || '',
+            program: item,
+          });
+          actions.append(btn);
         }
+
+        mainRow.append(num, info, actions);
+        li.append(mainRow);
+
+        if (isBinding) {
+          const tray = document.createElement('div');
+          tray.className = 'queue-bind-tray';
+
+          const trayTop = document.createElement('div');
+          trayTop.className = 'queue-bind-head';
+          const searchBindBtn = document.createElement('button');
+          searchBindBtn.type = 'button';
+          searchBindBtn.className = 'queue-bind-choice is-search-bind';
+          searchBindBtn.textContent = '在线搜词并绑定';
+          searchBindBtn.onclick = () => {
+            bindingProgramId = null;
+            renderQueueList();
+            lxMusicStudio?.open({
+              query: item.title || '',
+              program: item,
+            });
+          };
+          trayTop.append(searchBindBtn);
+
+          if (item.songId) {
+            const unbindBtn = document.createElement('button');
+            unbindBtn.type = 'button';
+            unbindBtn.className = 'queue-bind-choice is-unbind';
+            unbindBtn.textContent = '解除绑定';
+            unbindBtn.onclick = () => linkProgramSong(item, '');
+            trayTop.append(unbindBtn);
+          }
+          tray.append(trayTop);
+
+          const picker = document.createElement('div');
+          picker.className = 'queue-bind-list';
+          if (!songCatalog.length) {
+            const emptySong = document.createElement('span');
+            emptySong.className = 'queue-bind-empty';
+            emptySong.textContent = '本地曲库为空，点击上方「在线搜词并绑定」即可直接配词';
+            picker.append(emptySong);
+          } else {
+            for (const song of songCatalog) {
+              const choice = document.createElement('button');
+              choice.type = 'button';
+              const selected = item.songId === song.id;
+              choice.className = `queue-bind-choice${selected ? ' is-selected' : ''}`;
+              choice.textContent = song.artist ? `${song.title} · ${song.artist}` : song.title;
+              choice.onclick = () => linkProgramSong(item, song.id, song.title);
+              picker.append(choice);
+            }
+          }
+          tray.append(picker);
+          li.append(tray);
+        }
+
         frag.append(li);
       });
     }
@@ -608,11 +744,18 @@ function connect() {
       clock.apply(state);
       preview.updateLyrics(clock);
       if (pending.has(state.id)) {
-        pending.get(state.id)();
+        pending.get(state.id)(state);
         pending.delete(state.id);
+        pendingReject.delete(state.id);
       }
       renderState(state);
       liveDeck.update({ connected: ready, settings: fullSettings, stage: stageState, lyricClock: clock, speechState });
+    } else if (state.type === 'lyrics:saved') {
+      if (pending.has(state.id)) {
+        pending.get(state.id)(state);
+        pending.delete(state.id);
+        pendingReject.delete(state.id);
+      }
     } else if (state.type === 'lyrics:songs') {
       songCatalog = state.songs;
       selectedSong = state.activeId;
@@ -624,6 +767,10 @@ function connect() {
       updateControls();
     } else if (state.type === 'error') {
       pending.delete(state.id);
+      if (pendingReject.has(state.id)) {
+        pendingReject.get(state.id)(state.message);
+        pendingReject.delete(state.id);
+      }
       if (state.id === clearRequest) clearRequest = undefined;
       if (seekRequest && state.id === seekRequest) cancelSeekPreview();
       if (state.id && state.id === importRequest) {
@@ -647,6 +794,8 @@ function connect() {
     liveDeck.update({ connected: false, speechState });
     if (pending.size) message('部分操作未收到确认。重连后请核对当前状态。');
     pending.clear();
+    for (const rejectFn of pendingReject.values()) rejectFn('连接已断开，请重连后重试');
+    pendingReject.clear();
     if (importRequest) {
       importRequest = undefined;
       $('import-result').textContent = '已断线，重连后重试。';
@@ -875,8 +1024,82 @@ $('playback-progress').addEventListener('blur', () => {
   if (seekPreview !== null && !seekRequest) cancelSeekPreview();
 });
 
-$('open-import').onclick = () => dialog.showModal();
-$('close-import').onclick = () => dialog.close();
+$('open-import').onclick = () => {
+  importProgramId = null;
+  dialog.showModal();
+};
+$('close-import').onclick = () => {
+  importProgramId = null;
+  dialog.close();
+};
+if ($('imp-run-clean')) {
+  $('imp-run-clean').onclick = () => {
+    const raw = $('lrc-input').value;
+    if (!raw.trim()) {
+      $('import-result').textContent = '请先粘贴或选择 LRC 文本后再清洗。';
+      return;
+    }
+    const hasWord = /<\d{1,4}:[0-5]\d/.test(raw);
+    const cleaned = composeCleanedLrc({
+      rawLrc: raw,
+      wordLrc: hasWord ? raw : '',
+      title: $('song-title').value.trim(),
+      artist: $('song-artist').value.trim(),
+      options: {
+        includeWord: hasWord,
+        includeTranslation: true,
+        stripCantonesePhonetic: Boolean($('imp-opt-cantonese')?.checked),
+        stripEnglishTranslation: Boolean($('imp-opt-english')?.checked),
+        stripCredits: Boolean($('imp-opt-credits')?.checked),
+      },
+    });
+    if (!cleaned.text.trim()) {
+      $('import-result').textContent = '未检测到可清洗的时间轴行，请核对 LRC 格式。';
+      return;
+    }
+    $('lrc-input').value = cleaned.text;
+    prepareImport();
+    if (cleaned.removed.total > 0) {
+      $('import-result').textContent = `${$('import-result').textContent} · 已自动清理 ${cleaned.removed.total} 行`;
+    } else {
+      $('import-result').textContent = `${$('import-result').textContent} · 无需清理`;
+    }
+  };
+}
+
+if ($('lx-music-dialog')) {
+  lxMusicStudio = createLxMusicStudio({
+    dialog: $('lx-music-dialog'),
+    getMissingPrograms: () => {
+      const items = fullSettings?.modules?.program?.items ?? [];
+      return items.filter((item) => item?.title && !matchProgramSong(item));
+    },
+    getExistingSongs: () => songCatalog,
+    isConnected: () => ready && socket?.readyState === WebSocket.OPEN,
+    onSaveOnly: ({ doc, title, artist, programId, replaceId }) =>
+      sendAsync('lyrics:save', {
+        doc,
+        title,
+        artist,
+        saveKey: crypto.randomUUID().replaceAll('-', ''),
+        ...(replaceId && { replaceId }),
+        ...(programId && { programId }),
+      }),
+    onSaveAndLoad: ({ doc, title, artist, programId, replaceId }) =>
+      sendAsync('lyrics:load', {
+        doc,
+        title,
+        artist,
+        saveKey: crypto.randomUUID().replaceAll('-', ''),
+        ...(replaceId && { replaceId }),
+        ...(programId && { programId }),
+      }),
+    onToast: (txt) => message(txt),
+  });
+}
+if ($('open-lxmusic')) {
+  $('open-lxmusic').onclick = () => lxMusicStudio?.open();
+}
 $('lrc-input').oninput = invalidateImport;
 $('song-title').oninput = () => {
   importKey = undefined;
@@ -920,8 +1143,17 @@ $('load').onclick = () => {
   const replaceId = $('replace-song').value;
   const count = importDoc.length;
   importKey ??= crypto.randomUUID().replaceAll('-', '');
-  importRequest = send('lyrics:load', { doc: importDoc, title, artist, saveKey: importKey, ...(replaceId && { replaceId }) }, () => {
+  const boundPid = importProgramId;
+  importRequest = send('lyrics:load', {
+    doc: importDoc,
+    title,
+    artist,
+    saveKey: importKey,
+    ...(replaceId && { replaceId }),
+    ...(boundPid && { programId: boundPid }),
+  }, () => {
     importRequest = undefined;
+    importProgramId = null;
     dialog.close();
     message(`已保存并载入《${title}》 · ${count} 句`);
     $('song-title').value = '';

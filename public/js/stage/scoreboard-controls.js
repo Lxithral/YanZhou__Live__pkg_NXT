@@ -170,7 +170,6 @@ export function bindScoreboardControls({ send, edit, toast }) {
   expandBtn.type = 'button';
   expandBtn.id = 'awardsExpandBtn';
   expandBtn.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9"/></svg><span>展开大看板</span>';
-  expandBtn.title = '打开居中宽屏双栏工作台：左侧固定待分配池，右侧并排展示全部奖项，横拖更轻松';
   titleRow.append(titleLabel, titleInput, expandBtn);
 
   const revealBar = el('div', 'aw-reveal-bar');
@@ -183,7 +182,6 @@ export function bindScoreboardControls({ send, edit, toast }) {
   const poolCount = el('span', 'aw-count', '0');
   const clearPoolBtn = el('button', 'button aw-mini-btn', '清空');
   clearPoolBtn.type = 'button';
-  clearPoolBtn.title = '清空待分配候选池（不影响已分配进奖项的班级）';
   clearPoolBtn.onclick = () => {
     sendSb({ action: 'awards-clear-pool' });
     toast('已清空待分配池');
@@ -327,7 +325,7 @@ export function bindScoreboardControls({ send, edit, toast }) {
       ${STYLE_OPTIONS.map((o) => `<option value="${o.value}">${o.label}</option>`).join('')}
     </select>
     <button type="submit" class="button aw-mini-btn">+ 加奖项</button>
-    <button type="button" class="button aw-mini-btn" data-reset title="把所有奖项里的班级退回待分配池">全部退回</button>
+    <button type="button" class="button aw-mini-btn" data-reset>全部退回</button>
   `;
   addTierBox.onsubmit = (e) => {
     e.preventDefault();
@@ -629,8 +627,6 @@ export function bindScoreboardControls({ send, edit, toast }) {
     }
     chip.draggable = connected;
     chip.dataset.itemId = item.id;
-    chip.title = inPool ? '拖动到任意奖项框，或点击一键快选奖项' : '可拖动调顺序/换奖项，或点击快选改奖';
-
     const textWrap = el('span', 'aw-chip-text');
     textWrap.append(el('b', '', item.name));
     if (item.meta) textWrap.append(el('small', '', item.meta));
@@ -638,8 +634,7 @@ export function bindScoreboardControls({ send, edit, toast }) {
     const rmBtn = el('button', 'aw-chip-x', '×');
     rmBtn.type = 'button';
     rmBtn.disabled = !connected;
-    rmBtn.title = inPool ? `从候选池删除「${item.name}」` : `将「${item.name}」退回待分配池`;
-    rmBtn.setAttribute('aria-label', rmBtn.title);
+    rmBtn.setAttribute('aria-label', inPool ? `从候选池删除「${item.name}」` : `将「${item.name}」退回待分配池`);
     rmBtn.addEventListener('mousedown', (e) => e.stopPropagation());
     rmBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -738,7 +733,7 @@ export function bindScoreboardControls({ send, edit, toast }) {
 
       const delBtn = el('button', 'button sb-del-btn', '×');
       delBtn.type = 'button';
-      delBtn.title = `删除 ${entry.name}`;
+      delBtn.setAttribute('aria-label', `删除 ${entry.name}`);
       delBtn.disabled = !ready;
       delBtn.onclick = () => sendSb({ action: 'delete', id: entry.id });
 
@@ -816,24 +811,24 @@ export function bindScoreboardControls({ send, edit, toast }) {
       const actions = el('div', 'aw-tier-actions');
       const upBtn = el('button', 'button aw-icon-btn', '↑');
       upBtn.type = 'button';
-      upBtn.title = '上移奖项顺序';
+      upBtn.setAttribute('aria-label', '上移奖项顺序');
       upBtn.disabled = !ready || index === 0;
       upBtn.onclick = () => sendSb({ action: 'awards-move-tier', tierId: tier.id, direction: -1 });
 
       const downBtn = el('button', 'button aw-icon-btn', '↓');
       downBtn.type = 'button';
-      downBtn.title = '下移奖项顺序';
+      downBtn.setAttribute('aria-label', '下移奖项顺序');
       downBtn.disabled = !ready || index === tiers.length - 1;
       downBtn.onclick = () => sendSb({ action: 'awards-move-tier', tierId: tier.id, direction: 1 });
 
       const editBtn = el('button', 'button aw-icon-btn', '改');
       editBtn.type = 'button';
-      editBtn.title = '修改奖项名称与徽色';
+      editBtn.setAttribute('aria-label', '修改奖项名称与徽色');
       editBtn.disabled = !ready;
 
       const delBtn = el('button', 'button aw-icon-btn', '×');
       delBtn.type = 'button';
-      delBtn.title = '删除此奖项（内含卡片自动退回待分配池）';
+      delBtn.setAttribute('aria-label', '删除此奖项');
       delBtn.disabled = !ready || tiers.length <= 1;
       delBtn.onclick = () => sendSb({ action: 'awards-delete-tier', tierId: tier.id });
 

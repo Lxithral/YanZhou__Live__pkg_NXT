@@ -95,3 +95,42 @@ test('audio worklet downmixes and streams 40 ms PCM frames from common browser r
     assert.equal(new DataView(packets[0]).getInt16(0, true), 12288);
   }
 });
+
+test('lyrics session keeps manual and timeline seamlessly synchronized across step, seek, and onair handoff', () => {
+  const session = createLyricsSession(DEFAULT_LYRICS, () => {});
+  session.apply('lyrics:load', {
+    doc: [
+      line(1000, '第一句歌词'),
+      line(5000, '第二句歌词'),
+      line(9000, '第三句歌词'),
+    ],
+  });
+
+  // 1) 时间轴 seek 自动同步手动游标
+  session.apply('lyrics:transport', { action: 'seek', value: 5400 });
+  let snap = session.snapshot();
+  assert.equal(snap.manual.index, 1);
+  assert.equal(snap.manual.current, '第二句歌词');
+
+  // 2) 手动切句自动同步时间轴起点
+  session.apply('lyrics:manual', { action: 'select', value: 2 });
+  snap = session.snapshot();
+  assert.equal(snap.transport.position, 9000);
+  assert.equal(snap.manual.index, 2);
+
+  // 3) 从时间轴切到手动，无缝衔接当前句
+  session.apply('lyrics:onair', { source: 'timeline' });
+  session.apply('lyrics:transport', { action: 'seek', value: 1200 });
+  session.apply('lyrics:onair', { source: 'manual' });
+  snap = session.snapshot();
+  assert.equal(snap.source, 'manual');
+  assert.equal(snap.manual.index, 0);
+  assert.equal(snap.manual.current, '第一句歌词');
+
+  // 4) 手动推进下一句后切回时间轴，时间轴无缝对准新句起点
+  session.apply('lyrics:manual', { action: 'step', value: 1 });
+  session.apply('lyrics:onair', { source: 'timeline' });
+  snap = session.snapshot();
+  assert.equal(snap.source, 'timeline');
+  assert.equal(snap.transport.position, 5000);
+});

@@ -283,6 +283,39 @@ body.dock-page.is-connect-grace .dock-layer-key:disabled { opacity: 1; }
   gap: 8px;
 }
 
+.dock-curtain-card {
+  padding: 8px 9px 9px;
+  gap: 6px;
+  overflow: visible;
+}
+.dock-curtain-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dock-curtain-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.dock-curtain-hint {
+  font-size: 10.5px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+.dock-curtain-slider.dawn-liquid-gate {
+  width: 100%;
+  height: 48px;
+  padding: 3px;
+}
+.dock-curtain-slider .curtain-stop,
+.dock-curtain-slider .curtain-lens-cell {
+  font-size: 11px;
+  gap: 3px;
+}
+
 @media (min-width: 620px) {
   .dock-pane {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -865,6 +898,157 @@ html[data-theme=light] .dock-host-btn.is-live { box-shadow: inset 0 0 0 1px var(
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
+}
+.dock-cd-stealth {
+  display: grid;
+  gap: 5px;
+  padding: 6px 7px;
+  border-radius: 9px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  transition: border-color 160ms var(--ease), background-color 160ms var(--ease);
+}
+.dock-cd-stealth[data-stretched=true] {
+  border-color: var(--dawn-line);
+  background: color-mix(in srgb, var(--dawn-soft) 52%, var(--field));
+}
+.dock-cd-stealth-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.dock-cd-stealth-status {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dock-cd-stealth[data-stretched=true] .dock-cd-stealth-status {
+  color: var(--dawn);
+}
+.dock-cd-resume {
+  height: 20px !important;
+  padding: 0 7px !important;
+  font-size: 10px !important;
+  color: var(--dawn) !important;
+  box-shadow: inset 0 0 0 1px var(--dawn-line) !important;
+}
+.dock-cd-stealth-btns {
+  display: grid;
+  grid-template-columns: 1.35fr repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.dock-cd-stealth-btns button {
+  height: 26px;
+  padding: 0 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.dock-cd-stealth-btns button.is-drag-origin {
+  opacity: .34;
+  border-style: dashed !important;
+}
+.dock-cd-stealth-btns button.is-scrubbing {
+  background: var(--dawn) !important;
+  color: #ffffff !important;
+  opacity: .55;
+  box-shadow: none !important;
+  cursor: grabbing;
+}
+.dock-cd-slider-wrap {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 3px 4px 2px;
+  margin: 0 -4px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.dock-cd-stealth.is-drop-ready .dock-cd-slider-wrap {
+  border-color: var(--dawn-line);
+  background: color-mix(in srgb, var(--dawn-soft) 50%, transparent);
+}
+.dock-cd-stealth.is-scrubbing .dock-cd-slider-wrap {
+  border-color: var(--dawn);
+}
+.dock-cd-slider-wrap .cd-stealth-track-box {
+  --stealth-thumb: 13px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 16px;
+}
+.dock-cd-slider-wrap .cd-stealth-bracket {
+  position: absolute;
+  top: 50%;
+  left: calc((100% - var(--stealth-thumb)) * var(--br-lo, 0));
+  width: calc((100% - var(--stealth-thumb)) * (var(--br-hi, 0) - var(--br-lo, 0)) + var(--stealth-thumb));
+  height: 8px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dawn) 26%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dawn) 74%, transparent);
+  pointer-events: none;
+  z-index: 1;
+}
+.dock-cd-slider-wrap .cd-stealth-bracket[hidden] { display: none; }
+.dock-cd-slider-wrap .cd-stealth-range {
+  --stealth-thumb: 13px;
+  position: relative;
+  z-index: 2;
+}
+.cd-stealth-drag-ghost {
+  position: fixed;
+  z-index: 260;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1.5px solid var(--dawn);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .38), 0 0 0 3px var(--dawn-soft);
+  font: 650 11px/1 var(--mono);
+  pointer-events: none;
+  transform: scale(1.06) rotate(-1.5deg);
+  transition: transform 160ms var(--pop), background-color 140ms ease, color 140ms ease, opacity 160ms ease;
+}
+.cd-stealth-drag-ghost.is-docked {
+  background: var(--dawn);
+  color: #ffffff;
+  transform: scale(.55);
+  opacity: 0;
+}
+.cd-stealth-drag-ghost.is-returning {
+  transition: left 190ms var(--pop), top 190ms var(--pop), transform 190ms var(--pop), opacity 180ms ease;
+}
+.dock-cd-bubble {
+  font-size: 10px;
+  padding: 3px 8px;
+}
+.dock-cd-range {
+  height: 16px;
+}
+.dock-cd-range::-webkit-slider-thumb {
+  width: 13px;
+  height: 13px;
+  margin-top: -4px;
+}
+.dock-cd-scale {
+  display: flex;
+  justify-content: space-between;
+  font: 500 9.5px/1.1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
 }
 
 /* ─────────────── 标签二：参数调校 & OBS 场景联动 ─────────────── */

@@ -64,7 +64,6 @@ export function bindTickerControls({ edit, toast }) {
       useBtn.type = 'button';
       useBtn.className = 'ticker-preset-text';
       useBtn.textContent = line;
-      useBtn.title = '点击立即推上屏';
       useBtn.onclick = () => {
         edit('ticker', { text: line, visible: true });
         toast('已切换并上屏公告');
