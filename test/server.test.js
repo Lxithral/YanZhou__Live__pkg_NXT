@@ -1474,3 +1474,50 @@ test('single programme moves and their undo reject a stale order without overwri
   await client.waitFor((message) => message.type === 'management:result' && message.id === 'undo');
   assert.deepEqual(programme().items.map(({ id }) => id), original);
 });
+
+test('manual auto-advance cancels cleanly when timeline seeks to the last line and settings reboot safely', async (t) => {
+  const setup = await fixture(t);
+  const first = await setup.start();
+  const client = await setup.connect(first.wsUrl);
+  await client.waitFor((m) => m.type === 'state');
+  const line = (start, text) => ({ start, text, tokens: [], credit: false });
+  client.send({ type: 'lyrics:onair', id: 'on-tl', payload: { source: 'timeline' } });
+  await client.waitFor((m) => m.type === 'lyrics:state' && m.id === 'on-tl');
+  client.send({ type: 'lyrics:load', id: 'load-2', payload: { title: 'TwoLine', doc: [line(1000, 'Line 1'), line(3000, 'Line 2')] } });
+  await client.waitFor((m) => m.type === 'lyrics:state' && m.id === 'load-2');
+  client.send({ type: 'lyrics:manual', id: 'auto-5', payload: { action: 'auto', value: 5 } });
+  await client.waitFor((m) => m.type === 'lyrics:state' && m.id === 'auto-5');
+  client.send({ type: 'lyrics:transport', id: 'seek-last', payload: { action: 'seek', value: 3100 } });
+  const synced = await client.waitFor((m) => m.type === 'lyrics:state' && m.id === 'seek-last');
+  assert.equal(synced.manual.index, 1);
+  assert.equal(synced.manual.current, 'Line 2');
+  assert.equal(synced.manual.autoSeconds, 0);
+  client.send({ type: 'lyrics:onair', id: 'on-man', payload: { source: 'manual' } });
+  const manState = await client.waitFor((m) => m.type === 'lyrics:state' && m.id === 'on-man');
+  assert.equal(manState.manual.index, 1);
+  assert.equal(manState.manual.current, 'Line 2');
+  client.close();
+  await first.app.close();
+  const rebooted = await createPackagingServer({ settingsPath: setup.settingsPath, saveDelayMs: 30 });
+  await rebooted.close();
+});
+
+test('program auto-cue reports missing when a linked .lrc file is deleted externally', async (t) => {
+  const setup = await fixture(t);
+  const { app, wsUrl } = await setup.start();
+  const client = await setup.connect(wsUrl);
+  await client.waitFor((m) => m.type === 'state');
+  const line = (start, text) => ({ start, text, tokens: [], credit: false });
+  client.send({ type: 'lyrics:save', id: 'save-b', payload: { title: 'Song Missing', doc: [line(1000, 'B1')] } });
+  const songsMsg = await client.waitFor((m) => m.type === 'lyrics:songs' && m.songs.some((s) => s.title === 'Song Missing'));
+  const songB = songsMsg.songs.find((s) => s.title === 'Song Missing');
+  client.send({ type: 'program:manage', id: 'prog-b', payload: { action: 'save', item: { id: 'prog-missing', number: '99', title: 'MissingProg', songId: songB.id } } });
+  await client.waitFor((m) => m.type === 'management:result' && m.id === 'prog-b');
+  const { unlink } = await import('node:fs/promises');
+  await unlink(path.join(path.dirname(setup.settingsPath), 'config', 'lyrics', 'Song Missing.lrc'));
+  client.send({ type: 'program:manage', id: 'sel-b', payload: { action: 'select', id: 'prog-missing' } });
+  const cue = await client.waitFor((m) => m.type === 'program:lyric-cue' && m.songId === songB.id);
+  assert.equal(cue.status, 'missing');
+  client.close();
+  await app.close();
+});

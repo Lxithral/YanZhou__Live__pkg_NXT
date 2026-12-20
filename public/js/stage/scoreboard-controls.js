@@ -402,6 +402,12 @@ export function bindScoreboardControls({ send, edit, toast }) {
   workbenchDialog.addEventListener('close', () => {
     if (workbenchOpen) closeWorkbench();
   });
+  workbenchDialog.addEventListener('cancel', (event) => {
+    if (!quickMenu.hidden) {
+      event.preventDefault();
+      closeQuickMenu();
+    }
+  });
   workbenchDialog.addEventListener('click', (event) => {
     if (event.target === workbenchDialog) closeWorkbench();
   });
@@ -558,8 +564,10 @@ export function bindScoreboardControls({ send, edit, toast }) {
 
   // ─────────────── 统一 HTML5 拖拽引擎（支持跨框换奖 + 同框精准插序） ───────────────
   function clearDropHints() {
-    for (const node of awardsPane.querySelectorAll('.is-over, .is-drop-before, .is-drop-after')) {
-      node.classList.remove('is-over', 'is-drop-before', 'is-drop-after');
+    for (const root of [awardsPane, workbenchDialog]) {
+      for (const node of root.querySelectorAll('.is-over, .is-drop-before, .is-drop-after')) {
+        node.classList.remove('is-over', 'is-drop-before', 'is-drop-after');
+      }
     }
   }
 
@@ -706,17 +714,17 @@ export function bindScoreboardControls({ send, edit, toast }) {
       scoreInput.setAttribute('aria-label', `${entry.name} 总分`);
 
       const commitScore = () => {
-        if (!connected) return;
+        if (!connected) return false;
         const raw = scoreInput.value.trim();
         const parsed = raw === '' ? null : Number(raw);
         if (parsed !== null && (!Number.isFinite(parsed) || parsed < 0 || parsed > 1000)) {
           toast('总分需为 0–1000 的数字');
           scoreInput.value = formatScore(entry.score);
-          return;
+          return false;
         }
         const rounded = parsed === null ? null : Math.round(parsed * 100) / 100;
-        if (rounded === entry.score) return;
-        sendSb({ action: 'set-score', id: entry.id, score: rounded });
+        if (rounded !== entry.score) sendSb({ action: 'set-score', id: entry.id, score: rounded });
+        return true;
       };
       scoreInput.addEventListener('change', commitScore);
       scoreInput.addEventListener('keydown', (event) => {
@@ -727,7 +735,7 @@ export function bindScoreboardControls({ send, edit, toast }) {
       showBtn.type = 'button';
       showBtn.disabled = !ready;
       showBtn.onclick = () => {
-        commitScore();
+        if (!commitScore()) return;
         sendSb({ action: 'select', id: entry.id, viewMode: 'single', visible: true });
       };
 
@@ -877,6 +885,7 @@ export function bindScoreboardControls({ send, edit, toast }) {
   function render(nextSettings, ready) {
     settings = nextSettings;
     connected = ready;
+    if (!ready && !quickMenu.hidden) closeQuickMenu();
     const sb = settings?.modules?.scoreboard;
     if (!userPickedTab && sb?.viewMode === 'awards' && activeTab !== 'awards') {
       setTab('awards', { manual: false });

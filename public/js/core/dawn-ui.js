@@ -190,7 +190,8 @@ export function attachVernierSliders(root = document) {
   }
 
   function endDrag(event) {
-    if (!active || (event && event.pointerId !== active.pointerId)) return;
+    if (!active) return;
+    if (event && event.type !== 'blur' && event.pointerId !== active.pointerId) return;
     const { input, engaged } = active;
     active = null;
     input.classList.remove('is-vernier-fine');
@@ -198,18 +199,20 @@ export function attachVernierSliders(root = document) {
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('pointerup', endDrag);
     window.removeEventListener('pointercancel', endDrag);
+    window.removeEventListener('blur', endDrag);
     if (engaged) dispatchInputEvents(input, true);
   }
 
   root.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
+    if (active) endDrag();
     const input = event.target instanceof HTMLElement ? event.target.closest('input.range-input[type="range"]') : null;
     if (!input || input.disabled) return;
     const rect = input.getBoundingClientRect();
     if (rect.width < 20) return;
     const min = Number(input.min || 0);
     const max = Number(input.max || 100);
-    const step = Number(input.step || 1);
+    const step = Number(input.step) || 1;
     const unitEl = input.closest('.slider-line, .field, .dock-param-row')?.querySelector('.number-unit span, .dock-unit');
     const unit = unitEl?.textContent?.trim() || '';
 
@@ -234,6 +237,7 @@ export function attachVernierSliders(root = document) {
     window.addEventListener('pointermove', onPointerMove, { passive: false });
     window.addEventListener('pointerup', endDrag);
     window.addEventListener('pointercancel', endDrag);
+    window.addEventListener('blur', endDrag);
   });
 }
 
@@ -309,7 +313,8 @@ export function attachNumberScrubs(root = document) {
   }
 
   function onUp(event) {
-    if (!drag || (event && event.pointerId !== drag.pointerId)) return;
+    if (!drag) return;
+    if (event && event.type !== 'blur' && event.pointerId !== drag.pointerId) return;
     const { box, input, moved } = drag;
     drag = null;
     box.classList.remove('is-scrubbing');
@@ -318,6 +323,7 @@ export function attachNumberScrubs(root = document) {
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
     window.removeEventListener('pointercancel', onUp);
+    window.removeEventListener('blur', onUp);
     if (moved) {
       dispatchInputEvents(input, true);
       // 阻止拖拽抬起后的默认点击聚焦
@@ -329,6 +335,7 @@ export function attachNumberScrubs(root = document) {
 
   root.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
+    if (drag) onUp();
     const box = event.target instanceof HTMLElement ? event.target.closest('.number-unit, .dock-num-wrap') : null;
     if (!box) return;
     const input = box.querySelector('input[type="number"]');
@@ -338,7 +345,7 @@ export function attachNumberScrubs(root = document) {
 
     const min = input.min !== '' ? Number(input.min) : -9999;
     const max = input.max !== '' ? Number(input.max) : 9999;
-    const step = Number(input.step || 1);
+    const step = Number(input.step) || 1;
     const v0 = Number(input.value);
     if (!Number.isFinite(v0)) return;
     const unit = box.querySelector('span:not(.dawn-scrub-ruler)')?.textContent?.trim() || '';
@@ -359,6 +366,7 @@ export function attachNumberScrubs(root = document) {
     window.addEventListener('pointermove', onMove, { passive: false });
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
+    window.addEventListener('blur', onUp);
   });
 }
 
@@ -583,7 +591,10 @@ export function createCommandPalette({ triggerBtn, getItems, placeholder = '搜�
     selectedIndex = Math.min(selectedIndex, Math.max(0, filtered.length - 1));
 
     if (!filtered.length) {
-      listEl.innerHTML = `<div class="dawn-cmd-empty">未找到匹配「${input.value.trim()}」的指令</div>`;
+      const empty = document.createElement('div');
+      empty.className = 'dawn-cmd-empty';
+      empty.textContent = `未找到匹配「${input.value.trim()}」的指令`;
+      listEl.replaceChildren(empty);
       return;
     }
 

@@ -134,3 +134,14 @@ test('lyrics session keeps manual and timeline seamlessly synchronized across st
   assert.equal(snap.source, 'timeline');
   assert.equal(snap.transport.position, 5000);
 });
+
+test('lyric correction tolerates 1ms wall-clock quantization right after play while rejecting older events', () => {
+  const session = running(2000);
+  const startedAt = performance.now();
+  const wall = Date.now();
+  assert.equal(session.correct({ text: '照亮我的青春', at: wall - 1, estimated: true }, wall, startedAt + 0.2), true);
+
+  const older = running(2000);
+  const olderStart = performance.now();
+  assert.equal(older.correct({ text: '照亮我的青春', at: wall - 50, estimated: true }, wall, olderStart + 0.2), false);
+});

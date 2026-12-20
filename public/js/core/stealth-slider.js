@@ -246,6 +246,12 @@ export function bindStealthSlider({
     else if (!range.disabled && isReady()) onCommitExtra(Math.round(Number(range.value) || 0));
   });
   range.addEventListener('pointercancel', () => finishScrub(false));
+  range.addEventListener('pointerup', () => {
+    setTimeout(() => { if (scrubbing) finishScrub(false); }, 0);
+  });
+  range.addEventListener('blur', () => {
+    if (scrubbing) finishScrub(false);
+  });
   range.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && scrubbing) {
       event.preventDefault();
@@ -380,8 +386,17 @@ export function bindStealthSlider({
       }
     };
 
-    btn.addEventListener('pointerup', () => endDrag(true));
-    btn.addEventListener('pointercancel', () => endDrag(false));
+    btn.addEventListener('pointerup', (event) => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      endDrag(true);
+    });
+    btn.addEventListener('pointercancel', (event) => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      endDrag(false);
+    });
+    btn.addEventListener('lostpointercapture', (event) => {
+      if (drag && event.pointerId === drag.pointerId) endDrag(false);
+    });
 
     btn.addEventListener('click', () => {
       if (suppressNextClickBtn === btn) {

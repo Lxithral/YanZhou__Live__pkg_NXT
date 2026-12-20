@@ -77,7 +77,13 @@ export function createDeviceMeter({ select, list, constraints = {}, media = navi
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = '重试';
-      button.onclick = () => { problem = ''; stop(); start(); };
+      button.onclick = () => {
+        probed = false;
+        problem = '';
+        stop();
+        if (onDevicesChanged) onDevicesChanged();
+        else start();
+      };
       hint.append(button);
     }
   }
@@ -117,6 +123,7 @@ export function createDeviceMeter({ select, list, constraints = {}, media = navi
     frame = undefined;
     for (const meter of meters.values()) {
       meter.stream.getTracks().forEach((track) => track.stop());
+      meter.source?.disconnect();
       meter.analyser.disconnect();
       meter.mute.disconnect();
     }
@@ -134,7 +141,7 @@ export function createDeviceMeter({ select, list, constraints = {}, media = navi
     const mute = ctx.createGain();
     mute.gain.value = 0;
     source.connect(analyser).connect(mute).connect(ctx.destination);
-    meters.set(deviceId, { stream, analyser, mute, data: new Float32Array(analyser.fftSize), level: 0 });
+    meters.set(deviceId, { stream, source, analyser, mute, data: new Float32Array(analyser.fftSize), level: 0 });
   }
 
   function ready() {
@@ -280,6 +287,14 @@ export function createDeviceMeter({ select, list, constraints = {}, media = navi
     if (context?.state === 'suspended') context.resume().catch(() => {});
     if (visible && !paused && !meters.size) start();
   }, { passive: true });
+  window.addEventListener('pagehide', () => {
+    stop();
+    if (context) {
+      const closing = context;
+      context = undefined;
+      closing.close().catch(() => {});
+    }
+  });
   render();
   return { render, refresh, setPaused, setTab, stop };
 }

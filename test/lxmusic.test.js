@@ -8,11 +8,13 @@ import WebSocket from 'ws';
 import { composeCleanedLrc, DEFAULT_CLEAN_OPTIONS, detectLyricFeatures, isCantoneseOrRomanLine, isCreditText, isEnglishLine } from '../public/js/lyrics/lrc-cleaner.js';
 import { buildLyricDocument, parseLrc } from '../public/js/lyrics/lyrics-model.js';
 import {
+  decodeHtmlEntities,
   decodeKugouKrc,
   parseKugouKrc,
   parseKuwoLyric,
   parseMiguMrc,
   parseNeteaseLyric,
+  parseNeteaseYrc,
   parseQqLyric,
 } from '../server/lxmusic-format.js';
 import { createLxMusicService } from '../server/lxmusic-service.js';
@@ -481,6 +483,89 @@ test('server integration: /api/lxmusic/* validation + WS lyrics:save non-interru
 
     ws.close();
   } finally {
+    await app.close();
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test('regression: entity bounds, YRC inline parens, negative offset length, and cover proxy hardening', async () => {
+  // 1. Out-of-range numeric HTML entities must not throw RangeError
+  assert.equal(decodeHtmlEntities('&#xFFFFFFFF;&#999999999;ok&#65;'), '&#xFFFFFFFF;&#999999999;okA');
+
+  // 2. NetEase YRC preserves literal parentheses within token text
+  const yrc = parseNeteaseYrc('[0,3000](0,500,0)你(500,500,0)(合唱)(1000,500,0)好');
+  assert.equal(yrc.rawLrc, '[00:00.000]你(合唱)好');
+  assert.ok(yrc.wordLrc.includes('(合唱)'));
+
+  // 3. Negative offset + durationMs must not emit a [length:] that fails buildLyricDocument
+  const negOffset = composeCleanedLrc({
+    rawLrc: '[offset:-5000]\n[00:10.000]末句',
+    durationMs: 12000,
+    options: { includeWord: false, includeTranslation: false, stripCantonesePhonetic: false, stripEnglishTranslation: false, stripCredits: false },
+  });
+  assert.ok(!negOffset.text.includes('[length:'));
+  assert.equal(buildLyricDocument(parseLrc(negOffset.text)).endError, '');
+
+  // 4. Cover proxy blocks SVG XSS, blocks off-allowlist redirects, limits size, and adds sandbox CSP
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yanzhou-cover-sec-'));
+  const settingsPath = path.join(dir, 'settings.json');
+  await fs.writeFile(settingsPath, JSON.stringify(DEFAULT_SETTINGS, null, 2));
+  const originalFetch = globalThis.fetch;
+  const app = await createPackagingServer({ settingsPath, asr: { apiKey: '' } });
+  const { port } = await app.listen(0, '127.0.0.1');
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    globalThis.fetch = async (url, init) => {
+      const href = String(url);
+      if (href.startsWith(base)) return originalFetch(url, init);
+      if (href.includes('svg.png')) {
+        return new Response('<svg xmlns="http://www.w3.org/2000/svg"></svg>', {
+          status: 200,
+          headers: { 'content-type': 'image/svg+xml' },
+        });
+      }
+      if (href.includes('redir-bad.png')) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'http://127.0.0.1:9/internal.png' },
+        });
+      }
+      if (href.includes('redir-ok.png')) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://y.gtimg.cn/final.png' },
+        });
+      }
+      if (href.includes('final.png')) {
+        return new Response(Uint8Array.from([0x89, 0x50, 0x4e, 0x47]), {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        });
+      }
+      if (href.includes('huge.png')) {
+        return new Response(Uint8Array.from([1, 2, 3]), {
+          status: 200,
+          headers: { 'content-type': 'image/png', 'content-length': String(3 * 1024 * 1024) },
+        });
+      }
+      throw new Error(`unexpected fetch: ${href}`);
+    };
+
+    const svgRes = await originalFetch(`${base}/api/lxmusic/cover?url=${encodeURIComponent('https://y.gtimg.cn/svg.png')}`);
+    assert.equal(svgRes.status, 404);
+
+    const badRedirRes = await originalFetch(`${base}/api/lxmusic/cover?url=${encodeURIComponent('https://y.gtimg.cn/redir-bad.png')}`);
+    assert.equal(badRedirRes.status, 400);
+
+    const okRes = await originalFetch(`${base}/api/lxmusic/cover?url=${encodeURIComponent('https://y.gtimg.cn/redir-ok.png')}`);
+    assert.equal(okRes.status, 200);
+    assert.equal(okRes.headers.get('content-type'), 'image/png');
+    assert.equal(okRes.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+
+    const hugeRes = await originalFetch(`${base}/api/lxmusic/cover?url=${encodeURIComponent('https://y.gtimg.cn/huge.png')}`);
+    assert.equal(hugeRes.status, 413);
+  } finally {
+    globalThis.fetch = originalFetch;
     await app.close();
     await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }

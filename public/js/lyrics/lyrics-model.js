@@ -18,6 +18,7 @@ const TOKEN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Ha
 export const jsonBytes = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
 export const isTime = (value) => Number.isSafeInteger(value) && value >= 0 && value <= MAX_TIME;
 export const isLine = (value) => typeof value === 'string' && value.length <= MAX_LINE && TEXT.test(value);
+export const hasLrcSyntaxHazard = (value) => typeof value === 'string' && (LINE_STAMP.test(value.trim()) || /<\d+:/.test(value));
 
 function stampMs(match) {
   return Number(match[1]) * 60_000 + Number(match[2]) * 1000 + Number((match[3] || '').padEnd(3, '0'));
@@ -252,13 +253,13 @@ function validLine(line) {
   if (translated) fields.push('translation');
   if (timedEnd) fields.push('end');
   if (!hasFields(line, fields) || !isTime(line.start) ||
-      !isLine(line.text) || !line.text.trim() || typeof line.credit !== 'boolean' ||
+      !isLine(line.text) || !line.text.trim() || hasLrcSyntaxHazard(line.text) || typeof line.credit !== 'boolean' ||
       !Array.isArray(line.tokens) || line.tokens.length > MAX_LINE) return false;
-  if (translated && (!isLine(line.translation) || !line.translation.trim())) return false;
+  if (translated && (!isLine(line.translation) || !line.translation.trim() || hasLrcSyntaxHazard(line.translation))) return false;
   let start = line.start;
   for (const token of line.tokens) {
     if (!hasFields(token, ['start', 'text']) || !isTime(token.start) || token.start < start ||
-        !isLine(token.text) || !token.text) return false;
+        !isLine(token.text) || !token.text || /<\d+:/.test(token.text)) return false;
     start = token.start;
   }
   if (timedEnd && (!isTime(line.end) || line.end <= start)) return false;

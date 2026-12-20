@@ -285,7 +285,7 @@ document.body.append(measureStage);
 for (const moduleId of MODULE_ORDER) previewRenderers[moduleId] = MODULES[moduleId].create($('previewCanvas'));
 const previewCurtain = createCurtainRenderer($('previewCanvas'));
 let curtainHydrated = false;
-let curtainTextTimer = 0;
+const curtainTextClearers = [];
 // 上屏先后顺序由服务端维护（只在内存里），预览与 OBS 输出用同一顺序计算自动避让。
 let showOrder = null;
 let ticketState;
@@ -1491,8 +1491,7 @@ for (const chip of document.querySelectorAll('[data-curtain-preset]')) {
   chip.addEventListener('click', () => {
     const preset = CURTAIN_PRESETS[chip.dataset.curtainPreset];
     if (!preset || !ready) return;
-    clearTimeout(curtainTextTimer);
-    curtainTextTimer = 0;
+    for (const clear of curtainTextClearers) clear();
     sendCurtainPatch({ title: preset.title, subtitle: preset.subtitle }, { toastText: `已填入朱红幕「${preset.label}」文案，可随时自由微调` });
   });
 }
@@ -1500,8 +1499,7 @@ for (const chip of document.querySelectorAll('[data-black-preset]')) {
   chip.addEventListener('click', () => {
     const preset = BLACK_CURTAIN_PRESETS[chip.dataset.blackPreset];
     if (!preset || !ready) return;
-    clearTimeout(curtainTextTimer);
-    curtainTextTimer = 0;
+    for (const clear of curtainTextClearers) clear();
     sendCurtainPatch({ blackTitle: preset.title, blackSubtitle: preset.subtitle, blackShowText: true }, { toastText: `已填入黑幕「${preset.label}」应急文案` });
   });
 }
@@ -1509,16 +1507,21 @@ for (const chip of document.querySelectorAll('[data-black-preset]')) {
 function bindCurtainTextInput(id, key) {
   const el = $(id);
   if (!el) return;
+  let timer = 0;
+  const clear = () => {
+    clearTimeout(timer);
+    timer = 0;
+  };
+  curtainTextClearers.push(clear);
   const push = () => {
-    clearTimeout(curtainTextTimer);
-    curtainTextTimer = 0;
+    clear();
     sendCurtainPatch({ [key]: el.value });
   };
   el.addEventListener('input', () => {
     settings.curtain = { ...getCurtainState(), [key]: el.value };
     previewCurtain.update(settings.curtain);
-    clearTimeout(curtainTextTimer);
-    curtainTextTimer = setTimeout(push, 140);
+    clear();
+    timer = setTimeout(push, 140);
   });
   el.addEventListener('change', push);
 }
@@ -1814,6 +1817,7 @@ function connect() {
       if (message.status === 'loaded') toast(`已为《${message.programTitle}》预载歌词《${message.songTitle}》（00:00 待命）`);
       else if (message.status === 'playing') toast(`歌词播放中未打断，可手动载入《${message.songTitle}》`);
       else if (message.status === 'missing') toast(`《${message.programTitle}》关联的歌词不在曲库中`);
+      else if (message.status === 'error') toast(`《${message.programTitle}》自动预载歌词失败：${message.message || '请检查歌词文件'}`);
     } else if (message.type === 'lyrics:state') {
       lyricsClock.apply(message);
       previewRenderers.lyrics.updateLyrics(lyricsClock);

@@ -8,6 +8,7 @@ import { initThemedSelects } from './core/themed-select.js';
 import { createLiveDeck } from './core/live-deck.js';
 import { bindDeckVisibility } from './core/deck-visibility.js';
 import { attachSlidingSegmented } from './core/dawn-ui.js';
+import { handleTimeSyncPong, startClockSync, syncFromServerTime } from './core/server-clock.js';
 
 const $ = (id) => document.getElementById(id);
 initThemedSelects();
@@ -121,8 +122,9 @@ const transport = (action, value = null) => send('lyrics:transport', { action, v
 const manual = (action, value = null) => send('lyrics:manual', { action, value });
 const push = (source) => send('lyrics:onair', { source });
 const sendRaw = (packet) => {
-  if (!ready || socket?.readyState !== WebSocket.OPEN) return;
+  if (!ready || socket?.readyState !== WebSocket.OPEN) return false;
   socket.send(JSON.stringify(packet));
+  return true;
 };
 
 function applyExclusiveCaption(mode) {
@@ -481,7 +483,7 @@ function linkProgramSong(programItem, songId, songTitle = '') {
   if (!ready || !programItem?.id) return;
   const ok = sendRaw({
     type: 'program:manage',
-    id: `link-song-${crypto.randomUUID()}`,
+    id: `${instance}-${++requestNumber}`,
     payload: { action: 'link-songs', links: { [programItem.id]: songId || '' } },
   });
   if (!ok) {
@@ -701,11 +703,28 @@ function renderQueueList() {
   list.replaceChildren(frag);
 }
 
+let stopClockSync = () => {};
+
 function connect() {
+  stopClockSync();
   socket = new WebSocket(new URL('/ws', location.href.replace(/^http/, 'ws')));
+  const sendClockPacket = (packet) => {
+    if (socket?.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify(packet));
+    return true;
+  };
+  socket.addEventListener('open', () => {
+    stopClockSync();
+    stopClockSync = startClockSync(sendClockPacket);
+  });
   socket.addEventListener('message', ({ data }) => {
     const state = JSON.parse(data);
+    if (state.type === 'time:sync') {
+      handleTimeSyncPong(state);
+      return;
+    }
     if (state.type === 'state') {
+      if (state.serverNow !== undefined) syncFromServerTime(state.serverNow);
       fullSettings = state.settings;
       if (state.stage) stageState = state.stage;
       const module = state.settings.modules.lyrics;
@@ -728,6 +747,7 @@ function connect() {
       if (state.status === 'loaded') message(`已随节目《${state.programTitle}》自动预载《${state.songTitle}》（00:00 待命）`);
       else if (state.status === 'playing') message(`播放中未打断：节目《${state.programTitle}》关联《${state.songTitle}》`);
       else if (state.status === 'missing') message(`节目《${state.programTitle}》关联的歌词不在曲库中`);
+      else if (state.status === 'error') message(`节目《${state.programTitle}》自动预载歌词失败：${state.message || '请检查歌词文件'}`);
     } else if (state.type === 'speech:state') {
       speechState = state;
       liveDeck.update({ speechState });
@@ -786,6 +806,7 @@ function connect() {
     }
   });
   socket.addEventListener('close', () => {
+    stopClockSync();
     ready = false;
     endConnectGrace();
     clearRequest = undefined;
@@ -809,6 +830,8 @@ function connect() {
   });
   socket.addEventListener('error', () => socket.close());
 }
+
+window.addEventListener('pagehide', () => stopClockSync());
 
 function renderReplaceChoices() {
   const select = $('replace-song');

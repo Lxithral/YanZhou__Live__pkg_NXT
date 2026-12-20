@@ -1,4 +1,5 @@
 import { enhanceGuardedButton } from './dawn-ui.js';
+import { resolveVisibleHostSlots } from '../render/hosts-renderer.js';
 
 const LAYER_ITEMS = [
   { id: 'logo', label: 'Logo', key: '1' },
@@ -34,24 +35,11 @@ function isEditableElement(target) {
 }
 
 function hasVisibleHosts(hosts) {
-  const index = Math.min(3, Math.max(0, Math.trunc(Number(hosts?.activeSlot) || 0)));
-  const slot = hosts?.slots?.[index];
-  return Boolean(hosts?.visible && index < (hosts.slotCount ?? 0) && slot && !slot.hidden &&
-    hosts.people?.some(({ id }) => id === slot.personId));
+  return Boolean(hosts?.visible && resolveVisibleHostSlots(hosts).length > 0);
 }
 
 function activeHostList(hosts) {
-  if (!hosts) return [];
-  const people = hosts.people ?? [];
-  const limit = Math.max(1, Math.min(4, hosts.slotCount ?? 4));
-  const result = [];
-  for (let index = 0; index < limit; index += 1) {
-    const slot = hosts.slots?.[index];
-    if (!slot || slot.hidden || !slot.personId) continue;
-    const person = people.find(({ id }) => id === slot.personId);
-    if (person) result.push({ index, person });
-  }
-  return result;
+  return resolveVisibleHostSlots(hosts).map(({ index, person }) => ({ index, person }));
 }
 
 /**

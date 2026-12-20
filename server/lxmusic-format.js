@@ -16,11 +16,11 @@ export function decodeHtmlEntities(input) {
     .replace(/&(amp|lt|gt|quot|apos|nbsp|#39);/gi, (m) => HTML_ENTITY_MAP[m.toLowerCase()] ?? m)
     .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
       const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : _;
+      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : _;
     })
     .replace(/&#(\d+);/g, (_, dec) => {
       const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : _;
+      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : _;
     });
 }
 
@@ -203,7 +203,7 @@ export function parseNeteaseYrc(yrcStr) {
     const body = lineMatch[3];
     const lineStamp = formatLrcTime(startMs);
 
-    const tokenRe = /\((\d+),(\d+),\d+\)([^(]*)/g;
+    const tokenRe = /\((\d+),(\d+),\d+\)((?:(?!\(\d+,\d+,\d+\)).)*)/g;
     let m;
     let plainText = '';
     const wordParts = [];
@@ -299,7 +299,7 @@ export function decodeKugouKrc(base64Content) {
   for (let i = 0; i < payload.length; i++) {
     payload[i] ^= KRC_XOR_KEY[i % 16];
   }
-  return inflateSync(payload).toString('utf8');
+  return inflateSync(payload, { maxOutputLength: 2 * 1024 * 1024 }).toString('utf8');
 }
 
 export function parseKugouKrc(krcText) {

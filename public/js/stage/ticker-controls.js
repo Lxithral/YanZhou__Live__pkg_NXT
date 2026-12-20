@@ -28,6 +28,10 @@ export function bindTickerControls({ edit, toast }) {
       toast('请先输入要保存的公告内容');
       return;
     }
+    if ([...value].length > 240) {
+      toast('常用公告单条最多 240 字，请精简后再保存');
+      return;
+    }
     const existing = settings?.modules?.ticker?.presets ?? [];
     if (existing.includes(value)) {
       toast('该公告已在常用列表中');

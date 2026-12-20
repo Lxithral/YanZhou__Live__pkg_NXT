@@ -1,6 +1,6 @@
 import { attachSlidingSegmented } from '../core/dawn-ui.js';
 import { composeCleanedLrc, DEFAULT_CLEAN_OPTIONS, detectLyricFeatures, formatStamp } from './lrc-cleaner.js';
-import { buildLyricDocument, jsonBytes, LYRIC_BYTES, parseLrc } from './lyrics-model.js';
+import { buildLyricDocument, hasLrcSyntaxHazard, isLine, jsonBytes, LYRIC_BYTES, parseLrc } from './lyrics-model.js';
 
 // 升级版本号：重置旧缓存，让歌词去除三项默认全部不勾选
 const CLEAN_OPTS_KEY = 'yanzhou.lxCleanOpts.v2';
@@ -189,6 +189,7 @@ export function createLxMusicStudio({
   // 同窗精修页状态
   let refineEntries = [];
   let refineBuiltDoc = [];
+  let refineRowErrors = new Map();
   let refineValid = false;
 
   let searchSeq = 0;
@@ -223,6 +224,11 @@ export function createLxMusicStudio({
   /* ─────────────── 弹窗带退场动画关闭 ─────────────── */
   function closeWithAnimation() {
     if (!dialog.open || dialog.classList.contains('is-closing')) return;
+    if (searchAbort) { searchAbort.abort(); searchAbort = null; }
+    if (lyricAbort) { lyricAbort.abort(); lyricAbort = null; }
+    searchSeq += 1;
+    lyricSeq += 1;
+    searchBtn.disabled = false;
     cancelDustAnim();
     hideCleanedPopover(true);
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
@@ -638,20 +644,25 @@ export function createLxMusicStudio({
     stageTitle.textContent = selectedTrack.title || '未命名歌曲';
     stageSub.textContent = [selectedTrack.artist, selectedTrack.album, selectedTrack.durationText].filter(Boolean).join(' · ') || selectedTrack.sourceLabel;
 
-    const pills = [];
-    pills.push(`<span class="lx-meta-pill">${selectedTrack.sourceLabel || selectedTrack.source}</span>`);
+    const makePill = (text, extraClass = '') => {
+      const span = document.createElement('span');
+      span.className = `lx-meta-pill${extraClass ? ` ${extraClass}` : ''}`;
+      span.textContent = text;
+      return span;
+    };
+    const pills = [makePill(selectedTrack.sourceLabel || selectedTrack.source)];
     if (currentLyricPayload) {
       if (currentFeatures?.hasWordTiming || currentLyricPayload.hasWordTiming) {
-        pills.push('<span class="lx-meta-pill is-accent">逐字时间轴</span>');
+        pills.push(makePill('逐字时间轴', 'is-accent'));
       }
       if (currentFeatures?.hasTranslation || currentLyricPayload.hasTranslation) {
-        pills.push('<span class="lx-meta-pill is-ok">含双语译文</span>');
+        pills.push(makePill('含双语译文', 'is-ok'));
       }
       if (currentFeatures?.hasPhonetic || currentLyricPayload.hasPhonetic) {
-        pills.push('<span class="lx-meta-pill">含注音/罗马音</span>');
+        pills.push(makePill('含注音/罗马音'));
       }
     }
-    stageTags.innerHTML = pills.join('');
+    stageTags.replaceChildren(...pills);
   }
 
   function buildPreviewFragment(lines, { restoringKeys = null, inlineCleanedStamps = null } = {}) {
@@ -906,11 +917,20 @@ export function createLxMusicStudio({
     refineBuiltDoc = built.doc || [];
     const bytes = jsonBytes(refineBuiltDoc);
     const rowErrs = new Map((built.errors || []).map(({ line, message: detail }) => [line, detail]));
+    refineRowErrors = rowErrs;
     let invalidCount = 0;
     for (const entry of refineEntries) {
       if (entry.skip) continue;
       const err = entry.error || (entry.lines || []).map((l) => rowErrs.get(l)).find(Boolean);
       if (err) invalidCount += 1;
+    }
+    if (refineList) {
+      for (const li of refineList.querySelectorAll('.lx-refine-row')) {
+        const entry = refineEntries[Number(li.dataset.refineIdx)];
+        if (!entry) continue;
+        const rowHasError = Boolean(!entry.skip && (entry.error || (entry.lines || []).some((l) => rowErrs.has(l))));
+        li.classList.toggle('is-error', rowHasError);
+      }
     }
 
     if (built.endError) {
@@ -944,8 +964,9 @@ export function createLxMusicStudio({
       // [length:...] / [offset:...] 等纯时间标记不占歌词编辑框，保留在条目中以生效
       if (entry.timing) return;
       const li = document.createElement('li');
+      li.dataset.refineIdx = String(idx);
       const primary = entry.lines?.[0] || null;
-      const hasError = Boolean(entry.error && !entry.skip);
+      const hasError = Boolean(!entry.skip && (entry.error || (entry.lines || []).some((l) => refineRowErrors.has(l))));
       li.className = `lx-refine-row${entry.skip ? ' is-skipped' : ''}${hasError ? ' is-error' : ''}`;
 
       const tm = document.createElement('time');
@@ -963,14 +984,24 @@ export function createLxMusicStudio({
             line.text = val;
             line.tokens = [];
           }
-          entry.error = val.trim() ? '' : '歌词内容不能为空';
+          entry.error = !val.trim()
+            ? '歌词内容不能为空'
+            : !isLine(val)
+              ? '歌词过长或含无效控制字符'
+              : hasLrcSyntaxHazard(val)
+                ? '歌词不能包含行首时间戳或 <分:秒> 标记'
+                : '';
         } else {
           const reparsed = parseLrc(val)[0];
           entry.raw = val;
           entry.lines = reparsed?.lines ?? [];
           entry.timing = reparsed?.timing;
-          entry.error = reparsed?.error || (entry.lines.length ? '' : '格式无效');
-          if (entry.lines[0]) tm.textContent = formatStamp(entry.lines[0].start).slice(1, -1);
+          entry.error = reparsed?.error || (entry.lines.length || entry.timing ? '' : '格式无效');
+          tm.textContent = entry.lines[0]
+            ? formatStamp(entry.lines[0].start).slice(1, -1)
+            : entry.timing
+              ? '时间标记'
+              : '格式异常';
         }
         li.classList.toggle('is-error', Boolean(entry.error && !entry.skip));
         rebuildRefinePreview();
@@ -1013,7 +1044,11 @@ export function createLxMusicStudio({
 
   function enterRefinePage() {
     if (!currentCleaned?.text || !selectedTrack) return;
-    const endTime = selectedTrack.durationMs > 0 ? formatStamp(selectedTrack.durationMs).slice(1, -1) : '';
+    const lastLine = currentDoc.at(-1);
+    const lastStampMs = lastLine ? Math.max(lastLine.end ?? 0, lastLine.tokens?.at(-1)?.start ?? 0, lastLine.start ?? 0) : 0;
+    const endTime = selectedTrack.durationMs > lastStampMs && selectedTrack.durationMs <= 24 * 60 * 60 * 1000
+      ? formatStamp(selectedTrack.durationMs).slice(1, -1)
+      : '';
     refineTitleInput.value = selectedTrack.title || '';
     refineArtistInput.value = selectedTrack.artist || '';
     refineEndInput.value = endTime;
@@ -1178,15 +1213,16 @@ export function createLxMusicStudio({
     renderStageHero();
     updateActionButtons();
 
+    if (lyricAbort) { lyricAbort.abort(); lyricAbort = null; }
+    const mySeq = ++lyricSeq;
+
     if (lyricCache.has(key)) {
       currentLyricPayload = lyricCache.get(key);
       recomputeCleanedLyric({ animateDiff: false });
       return;
     }
 
-    if (lyricAbort) lyricAbort.abort();
     lyricAbort = new AbortController();
-    const mySeq = ++lyricSeq;
 
     lyricPreviewEl.hidden = true;
     lyricRawEl.hidden = true;
@@ -1234,6 +1270,11 @@ export function createLxMusicStudio({
     const query = String(rawQuery ?? searchInput.value).trim();
     searchClear.hidden = !query;
     if (!query) {
+      if (searchAbort) { searchAbort.abort(); searchAbort = null; }
+      if (lyricAbort) { lyricAbort.abort(); lyricAbort = null; }
+      searchSeq += 1;
+      lyricSeq += 1;
+      searchBtn.disabled = false;
       tracks = [];
       selectedTrackKey = '';
       selectedTrack = null;
@@ -1290,7 +1331,11 @@ export function createLxMusicStudio({
       resultsSummary.textContent = '搜索请求失败';
       const box = document.createElement('li');
       box.className = 'lx-empty-box';
-      box.innerHTML = `<strong>搜索失败</strong><span>${err?.message || '请检查网络连接后重试'}</span>`;
+      const titleEl = document.createElement('strong');
+      titleEl.textContent = '搜索失败';
+      const msgEl = document.createElement('span');
+      msgEl.textContent = err?.message || '请检查网络连接后重试';
+      box.append(titleEl, msgEl);
       trackListEl.replaceChildren(box);
       setStatus(`搜索失败：${err?.message || '网络异常'}`, 'error');
     } finally {
@@ -1414,7 +1459,7 @@ export function createLxMusicStudio({
         programId: boundProgram?.id || null,
         replaceId: replaceId || null,
       });
-      const bindNote = result?.boundProgram || boundProgram
+      const bindNote = result?.boundProgram === true || (result?.boundProgram === undefined && boundProgram)
         ? `并已绑定《${boundProgram?.title || '当前节目'}》`
         : (mode === 'save' ? '（不影响当前播放）' : '');
       if (mode === 'save') {

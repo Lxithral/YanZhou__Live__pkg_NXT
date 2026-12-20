@@ -150,6 +150,8 @@ export function rankScoreboardEntries(entries = []) {
   });
 }
 
+const clipText = (value, max) => [...String(value ?? '')].slice(0, max).join('');
+
 function splitPerformer(raw) {
   const value = String(raw ?? '').trim();
   if (!value) return { name: '', subtitle: '' };
@@ -254,15 +256,15 @@ export function applyScoreboardManagement(module, payload, { programItems = [] }
       if (!performer && !title) continue;
       if (!performer && /互动|游戏|开场|闭幕/u.test(item.type || title)) continue;
       const { name, subtitle } = splitPerformer(performer);
-      const displayName = (name || title).slice(0, 80);
-      const song = name ? title.slice(0, 80) : '';
+      const displayName = clipText(name || title, 80);
+      const song = name ? clipText(title, 80) : '';
       const key = `${displayName}\u0000${song}`;
       if (existingKeys.has(key)) continue;
       existingKeys.add(key);
       seq += 1;
       let candidateId = `score-${item.id}`.slice(0, 64);
       if (base.some(({ id }) => id === candidateId)) candidateId = `score-${seq}-${Date.now().toString(36)}`.slice(0, 64);
-      base.push({ id: candidateId, name: displayName, subtitle: subtitle.slice(0, 120), song, score: null, note: '' });
+      base.push({ id: candidateId, name: displayName, subtitle: clipText(subtitle, 120), song, score: null, note: '' });
       if (base.length >= 200) break;
     }
     next.entries = base;
@@ -313,8 +315,8 @@ export function applyScoreboardManagement(module, payload, { programItems = [] }
       if (!performer && !title) continue;
       if (!performer && /互动|游戏|开场|闭幕/u.test(item.type || title)) continue;
       const { name, subtitle } = splitPerformer(performer);
-      const displayName = (subtitle ? `${subtitle} ${name}` : (name || title)).slice(0, 80);
-      const meta = (name && title ? `《${title}》` : '').slice(0, 120);
+      const displayName = clipText(subtitle ? `${subtitle} ${name}` : (name || title), 80);
+      const meta = clipText(name && title ? `《${title}》` : '', 120);
       const key = `${displayName}\u0000${meta}`;
       if (existingKeys.has(key)) continue;
       if (existingIds.size >= 300) break;

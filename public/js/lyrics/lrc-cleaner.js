@@ -448,7 +448,7 @@ export function composeCleanedLrc({
     }
     WORD_STAMP.lastIndex = 0;
   }
-  if (effectiveEndMs && effectiveEndMs > lastStampMs) {
+  if (effectiveEndMs && effectiveEndMs > lastStampMs - baseParsed.offset && effectiveEndMs <= 24 * 60 * 60 * 1000) {
     headerLines.push(`[length:${formatStamp(effectiveEndMs).slice(1, -1)}]`);
   }
 

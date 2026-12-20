@@ -61,6 +61,8 @@ const DEFAULT_ANIMATION = { enter: 'fade-up', exit: 'fade-down', duration: 600 }
 // 与 program-renderer.js 的撕开动画时长一致；撕完后才执行节目单退场。
 const PROGRAM_TEAR_DURATION_MS = 1080;
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/u;
+const ALLOWED_COVER_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif']);
+const MAX_COVER_BYTES = 2 * 1024 * 1024;
 
 const FIELD_RULES = {
   visible: { kind: 'boolean', label: '显示状态' },
@@ -824,8 +826,14 @@ export async function createPackagingServer({
   };
   const lyrics = createLyricsSession(settings.modules.lyrics, () => publishLyrics());
   const activeSongId = () => settings.modules.lyrics.song?.id ?? null;
+  const activeSongMeta = () => {
+    const id = activeSongId();
+    if (!id) return null;
+    const entry = library.list().find((song) => song.id === id);
+    return entry ? { id: entry.id, title: entry.title, artist: entry.artist || '' } : null;
+  };
   const lyricState = (include, id) => ({
-    type: 'lyrics:state', ...lyrics.snapshot(include), songId: activeSongId(), revision, savedRevision, id,
+    type: 'lyrics:state', ...lyrics.snapshot(include), songId: activeSongId(), song: activeSongMeta(), revision, savedRevision, id,
   });
   function orderedSongs() {
     const songs = new Map(library.list().map((song) => [song.id, song]));
@@ -1135,29 +1143,87 @@ export async function createPackagingServer({
           return;
         }
         try {
-          const upstream = await fetch(rawUrl, {
-            signal: AbortSignal.timeout(6000),
-            headers: {
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-            },
-          });
+          const signal = AbortSignal.timeout(6000);
+          const headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          };
+          let currentUrl = rawUrl;
+          let upstream;
+          for (let hop = 0; hop <= 3; hop += 1) {
+            upstream = await fetch(currentUrl, { signal, headers, redirect: 'manual' });
+            if (upstream.status >= 300 && upstream.status < 400) {
+              const location = upstream.headers.get('location');
+              await upstream.body?.cancel().catch(() => {});
+              if (!location || hop === 3) {
+                res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+                res.end(req.method === 'HEAD' ? undefined : '封面不可用');
+                return;
+              }
+              let nextUrl = '';
+              try { nextUrl = new URL(location, currentUrl).href; } catch {}
+              if (!isAllowedCoverUrl(nextUrl)) {
+                res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+                res.end(req.method === 'HEAD' ? undefined : '不支持的封面地址');
+                return;
+              }
+              currentUrl = nextUrl;
+              continue;
+            }
+            break;
+          }
           const ct = String(upstream.headers.get('content-type') || '');
-          if (!upstream.ok || !ct.toLowerCase().startsWith('image/')) {
+          const mime = ct.split(';')[0].trim().toLowerCase();
+          if (!upstream.ok || !ALLOWED_COVER_MIMES.has(mime)) {
+            await upstream.body?.cancel().catch(() => {});
             res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
             res.end(req.method === 'HEAD' ? undefined : '封面不可用');
             return;
           }
-          const buf = Buffer.from(await upstream.arrayBuffer());
-          if (!buf.length || buf.length > 2 * 1024 * 1024) {
+          const contentLength = Number(upstream.headers.get('content-length'));
+          if (Number.isFinite(contentLength) && contentLength > MAX_COVER_BYTES) {
+            await upstream.body?.cancel().catch(() => {});
             res.writeHead(413, { 'Content-Type': 'text/plain; charset=utf-8' });
             res.end(req.method === 'HEAD' ? undefined : '封面体积超出限制');
             return;
           }
+          const chunks = [];
+          let total = 0;
+          if (upstream.body?.getReader) {
+            const reader = upstream.body.getReader();
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              total += value.byteLength;
+              if (total > MAX_COVER_BYTES) {
+                await reader.cancel().catch(() => {});
+                res.writeHead(413, { 'Content-Type': 'text/plain; charset=utf-8' });
+                res.end(req.method === 'HEAD' ? undefined : '封面体积超出限制');
+                return;
+              }
+              chunks.push(value);
+            }
+          } else {
+            const fallback = Buffer.from(await upstream.arrayBuffer());
+            total = fallback.length;
+            if (total > MAX_COVER_BYTES) {
+              res.writeHead(413, { 'Content-Type': 'text/plain; charset=utf-8' });
+              res.end(req.method === 'HEAD' ? undefined : '封面体积超出限制');
+              return;
+            }
+            chunks.push(fallback);
+          }
+          if (!total) {
+            res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+            res.end(req.method === 'HEAD' ? undefined : '封面不可用');
+            return;
+          }
+          const buf = Buffer.concat(chunks, total);
           res.writeHead(200, {
-            'Content-Type': ct.split(';')[0].trim(),
+            'Content-Type': mime,
             'Content-Length': buf.length,
             'Cache-Control': 'public, max-age=3600',
             'X-Content-Type-Options': 'nosniff',
+            'Content-Security-Policy': "default-src 'none'; sandbox",
           });
           res.end(req.method === 'HEAD' ? undefined : buf);
         } catch {
@@ -1201,7 +1267,8 @@ export async function createPackagingServer({
         const origin = req.headers.origin ? new URL(req.headers.origin) : null;
         const allowedHosts = localHostNames();
         const currentPort = String(server.address()?.port);
-        if (!origin || !allowedHosts.has(origin.hostname) || origin.port !== currentPort) {
+        const originPort = origin ? (origin.port || (origin.protocol === 'https:' ? '443' : origin.protocol === 'http:' ? '80' : '')) : '';
+        if (!origin || !allowedHosts.has(origin.hostname) || originPort !== currentPort) {
           socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
           return;
         }
@@ -1381,8 +1448,14 @@ export async function createPackagingServer({
                         broadcast({ type: 'program:lyric-cue', status: 'playing', programTitle: selectedItem.title, songId: linkedSongId, songTitle: songMeta.title });
                         return;
                       }
-                      await changeSong('lyrics:select-song', { id: linkedSongId });
-                      broadcast({ type: 'program:lyric-cue', status: 'loaded', programTitle: selectedItem.title, songId: linkedSongId, songTitle: songMeta.title });
+                      try {
+                        await changeSong('lyrics:select-song', { id: linkedSongId });
+                        broadcast({ type: 'program:lyric-cue', status: 'loaded', programTitle: selectedItem.title, songId: linkedSongId, songTitle: songMeta.title });
+                      } catch (error) {
+                        console.warn(`自动预载节目《${selectedItem.title}》关联歌词失败：${error.message}`);
+                        const status = error?.code === 'ENOENT' ? 'missing' : 'error';
+                        broadcast({ type: 'program:lyric-cue', status, programTitle: selectedItem.title, songId: linkedSongId, songTitle: songMeta.title, message: error.message });
+                      }
                     });
                     songQueue = cueTask.catch(() => {});
                   }
