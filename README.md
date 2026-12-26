@@ -10,6 +10,8 @@
 
 [![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org/) [![JavaScript ES Modules](https://img.shields.io/badge/JavaScript-ES_Modules-F7DF1E?style=flat-square&logo=javascript&logoColor=black)](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Modules) [![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=flat-square&logo=html5&logoColor=white)](https://developer.mozilla.org/en-US/docs/Web/HTML) [![CSS](https://img.shields.io/badge/CSS-663399?style=flat-square&logo=css&logoColor=white)](https://developer.mozilla.org/en-US/docs/Web/CSS) [![WebSocket](https://img.shields.io/badge/WebSocket-Realtime-4D6BFE?style=flat-square)](https://developer.mozilla.org/en-US/docs/Web/API/WebSocket) [![OBS 1920×1080](https://img.shields.io/badge/OBS-1920%C3%971080-302E31?style=flat-square&logo=obsstudio&logoColor=white)](https://obsproject.com/)
 
+[![License: MIT + NO CLAUDE](https://img.shields.io/badge/License-MIT%20%2B%20NO%20CLAUDE-C4A66A?style=flat-square)](LICENSE)
+
 [功能模块](#features) · [快速开始](#quick-start) · [现场播控](#live-control) · [使用指南](docs/usage.md) · [开发检查](#development)
 
 </div>
@@ -117,6 +119,10 @@ npm run screenshots   # 更新四张文档实机截图
 ## 界面设计致谢
 
 主控台、歌词台与 OBS 停靠面板的黑白纸感 / 深黑曜石视觉语言与精调微交互（日夜变形开关、滚轮数字、游标精调滑块、数值拖拽、参数重置小圆点与机载保险盖开关）改编自非商业开源设计库 [DawnUI](https://github.com/csuyincs-creator/dawnui)（PolyForm Noncommercial License 1.0.0），仅用于校园非商业直播场景。
+
+## 许可
+
+本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 授权：在 MIT 条款基础上，排除 Anthropic 及其关联方对作品的任何使用，包括 Claude、Claude Code、ClaudeBot 等模型、产品与自动化系统的访问、抓取、训练、评估和调用。完整条款以 [LICENSE](LICENSE) 为准。
 
 ## Star 趋势
 
