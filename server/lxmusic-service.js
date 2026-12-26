@@ -633,9 +633,9 @@ export function createLxMusicService({
     mg: lyricMg,
   };
 
-  async function search({ query, source = 'all', page = 1, limit = 20 } = {}) {
+  async function search({ query, source = 'wy', page = 1, limit = 20 } = {}) {
     const q = String(query || '').trim();
-    const src = source === 'all' || LX_SOURCES.includes(source) ? source : 'all';
+    const src = LX_SOURCES.includes(source) ? source : 'wy';
     const safePage = Math.max(1, Math.min(20, Number.parseInt(page, 10) || 1));
     const safeLimit = Math.max(1, Math.min(30, Number.parseInt(limit, 10) || 20));
     if (!q) {
@@ -646,50 +646,30 @@ export function createLxMusicService({
     const cached = searchCache.get(cacheKey);
     if (cached) return cached;
 
-    const targetSources = src === 'all' ? LX_SOURCES : [src];
-    const perSourceLimit = src === 'all' ? Math.min(10, safeLimit) : safeLimit;
     const sourcesMeta = {};
-
-    const settled = await Promise.allSettled(
-      targetSources.map(async (s) => {
-        const started = Date.now();
-        try {
-          const items = await searchHandlers[s](q, safePage, perSourceLimit);
-          sourcesMeta[s] = { ok: true, count: items.length, ms: Date.now() - started };
-          return items;
-        } catch (err) {
-          sourcesMeta[s] = {
-            ok: false,
-            count: 0,
-            ms: Date.now() - started,
-            error: err?.name === 'AbortError' ? 'timeout' : String(err?.message || 'error'),
-          };
-          return [];
-        }
-      })
-    );
-
-    const collected = [];
-    const seenKeys = new Set();
-    for (const outcome of settled) {
-      if (outcome.status !== 'fulfilled') continue;
-      const items = outcome.value;
-      items.forEach((track, idx) => {
-        const key = `${track.source}:${track.id}`;
-        if (seenKeys.has(key)) return;
-        seenKeys.add(key);
-        collected.push({
-          track,
-          score: scoreTrack(track, q, idx),
-        });
-      });
+    const started = Date.now();
+    let items = [];
+    try {
+      items = await searchHandlers[src](q, safePage, safeLimit);
+      sourcesMeta[src] = { ok: true, count: items.length, ms: Date.now() - started };
+    } catch (err) {
+      sourcesMeta[src] = {
+        ok: false,
+        count: 0,
+        ms: Date.now() - started,
+        error: err?.name === 'AbortError' ? 'timeout' : String(err?.message || 'error'),
+      };
+      items = [];
     }
 
-    const maxOut = Math.max(20, safeLimit * 2);
-    const list =
-      src === 'all'
-        ? collected.sort((a, b) => b.score - a.score).map((entry) => entry.track).slice(0, maxOut)
-        : collected.map((entry) => entry.track);
+    const seenKeys = new Set();
+    const list = [];
+    for (const track of items) {
+      const key = `${track.source}:${track.id}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      list.push(track);
+    }
 
     const result = {
       query: q,

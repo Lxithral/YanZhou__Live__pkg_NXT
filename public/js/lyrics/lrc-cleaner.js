@@ -13,7 +13,7 @@ const LINE_STAMP = /^\[(\d{1,4}):([0-5]\d)(?:[.:](\d{1,3}))?\]/;
 const WORD_STAMP = /<(\d{1,4}):([0-5]\d)(?:[.:](\d{1,3}))?>/g;
 const METADATA_LINE = /^\[(ar|al|ti|by|re|ve|offset|length):([^\]]*)\]$/i;
 
-const CREDIT_PREFIX = /^(?:(?:作[词曲]|词|曲|词曲|填词|谱曲|编曲|原唱|演唱|翻唱|歌手|主唱|合唱|制作人?|总制作|联合制作|监制|总策划|策划|出品人?|出品|发行|统筹|企划|宣传|混音师?|混音|录音师?|录音|录音棚|录音室|混音室|混音棚|母带处理|母带工程师|母带|和声编写|和声|伴唱|合音|吉他|木吉他|电吉他|贝斯|鼓|键盘|钢琴|弦乐|提琴|萨克斯|二胡|笛子|古筝|配唱|音频编辑|人声编辑|鸣谢|版权|OP|SP|Artist|Singer|Song|Album|Title|Lyrics?(?:\s+by)?|Music(?:\s+by)?|Composed?(?:\s+by)?|Arrang(?:ed|er|ement)(?:\s+by)?|Produc(?:ed|er)(?:\s+by)?|Mix(?:ed|ing)(?:\s+by)?|Master(?:ed|ing)(?:\s+by)?|Vocals?|Guitar|Bass|Drums?)\s*[:：/\-—]|(?:歌曲名|歌手名|专辑名|词曲|作词|作曲|编曲)\s+\S)/iu;
+const CREDIT_PREFIX = /^(?:(?:作[词曲]|词|曲|词曲|填词|谱曲|编曲|原唱|演唱|翻唱|歌手|主唱|合唱|制作人?|制作行政|总制作|联合制作|监制|总策划|策划|出品人?|出品|发行|统筹|企划|宣传|混音师?|混音|录音师?|录音|录音棚|录音室|混音室|混音棚|母带处理|母带工程师|母带|和声编写|和声|伴唱|合音|吉他|木吉他|电吉他|贝斯|鼓|键盘|钢琴|弦乐|提琴|萨克斯|二胡|笛子|古筝|配唱|音频编辑|人声编辑|鸣谢|版权|词曲版权|录音版权|出版|Rap词?|OP|SP|Original\s+Publisher|Sub-?Publisher|Copyright|Artist|Singer|Song|Album|Title|Lyrics?(?:\s+by)?|Music(?:\s+by)?|Composed?(?:\s+by)?|Arrang(?:ed|er|ement)(?:\s+by)?|Produc(?:ed|er)(?:\s+by)?|Mix(?:ed|ing)(?:\s+by)?|Master(?:ed|ing)(?:\s+by)?|Vocals?|Guitar|Bass|Drums?)\s*[:：/\-—]|(?:歌曲名|歌手名|专辑名|词曲|作词|作曲|编曲)\s+\S|ISRC\b)/iu;
 const VOCAL_ADLIB = /^(?:oh|ooh|ah|aah|eh|uh|yeah|yea|ya|hey|yo|la|na|da|ba|ha|hm|hmm|mm|woah|whoa|wo|wow|ayy|ay)(?:[\s,!?~….\-]+(?:oh|ooh|ah|aah|eh|uh|yeah|yea|ya|hey|yo|la|na|da|ba|ha|hm|hmm|mm|woah|whoa|wo|wow|ayy|ay))*[\s!?~….\-]*$/i;
 const INSTRUMENTAL_NOTICE = /^(?:纯音乐[，,、\s]*(?:请欣赏|敬请欣赏)?|此歌曲为没有填词的纯音乐[，,、\s]*(?:请您?欣赏)?|该歌曲为没有填词的纯音乐|暂无歌词|Instrumental|Pure\s+Music)$/iu;
 
@@ -173,10 +173,17 @@ export function isCantoneseOrRomanLine(text, { adjacentToHan = false } = {}) {
  */
 export function cleanInlineAnnotations(
   body,
-  { stripCantonesePhonetic = true, stripEnglishTranslation = false, onRemoved = null } = {},
+  { stripCantonesePhonetic = true, stripEnglishTranslation = false, onRemoved = null, shouldRemove = null } = {},
 ) {
   const plain = stripWordTags(body);
   if (!HAN.test(plain)) return body;
+
+  const removeFrag = (reason, rawFrag) => {
+    const frag = rawFrag.trim();
+    if (typeof shouldRemove === 'function') return Boolean(shouldRemove(reason, frag));
+    onRemoved?.(reason, frag);
+    return true;
+  };
 
   let next = body;
   const bracketRe = /\s*([(\[（【])([^)\]）】]{2,80})([)\]）】])/gu;
@@ -184,21 +191,18 @@ export function cleanInlineAnnotations(
     const innerPlain = normalizeControl(stripWordTags(inner));
     if (!innerPlain || HAN.test(innerPlain)) {
       if (stripCantonesePhonetic && /^(?:粤拼|注音|拼音|罗马音|读音)\s*[:：]/u.test(innerPlain)) {
-        onRemoved?.('phonetic', full.trim());
-        return '';
+        return removeFrag('phonetic', full) ? '' : full;
       }
       return full;
     }
     if (stripCantonesePhonetic && isCantoneseOrRomanLine(innerPlain, { adjacentToHan: true })) {
-      onRemoved?.('phonetic', full.trim());
-      return '';
+      return removeFrag('phonetic', full) ? '' : full;
     }
     if (stripEnglishTranslation && LATIN_WORD.test(innerPlain)) {
       const words = innerPlain.split(/\s+/).filter((w) => /[a-z]/i.test(w));
       // 至少 2 个英文单词且非演出标记才视为括注英译，避免误删 (Live) / (Solo) / (Chorus)
       if (words.length >= 2 && !/^(?:live|ver|version|remix|acoustic|chorus|solo|rap|feat\.?|ft\.?)\b/i.test(innerPlain)) {
-        onRemoved?.('english', full.trim());
-        return '';
+        return removeFrag('english', full) ? '' : full;
       }
     }
     return full;
@@ -217,6 +221,56 @@ export function isEnglishLine(text, { strictStandalone = false } = {}) {
     if (words.length < 3 && letters < 12) return false;
   }
   return true;
+}
+
+function countHanChars(text) {
+  return (String(text ?? '').match(/\p{Script=Han}/gu) || []).length;
+}
+
+/**
+ * 探测整首歌是否具备明确的双语英译上下文（独立英文 tlyric 轨，或主 LRC 内含同时间戳中英配对行）。
+ */
+function detectBilingualEnglishContext(sortedBase, transRows, { isHanPrimarySong, title, artist }) {
+  if (!isHanPrimarySong) return false;
+  if (transRows.some((trow) => !isCreditText(trow.plain, { title, artist }) && isEnglishLine(trow.plain))) {
+    return true;
+  }
+  for (let i = 1; i < sortedBase.length; i += 1) {
+    const row = sortedBase[i];
+    const prev = sortedBase[i - 1];
+    if (row.startMs === prev.startMs && HAN.test(prev.plain) && !isCreditText(row.plain, { title, artist }) && isEnglishLine(row.plain)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 判断主 LRC 中一条独立时间戳的纯英文行究竟是「错位英文翻译行」还是「中文歌原唱英文副歌/Rap」：
+ * - 必须是中文主唱歌曲且非版权/制作信息行；
+ * - 前一句必须为非制作信息的中文句（至少 4 个汉字），排除连续多句英文 Rap（如《绿光》）；
+ * - 若后一句也是非制作信息的独立纯英文行，说明属于英文段落，予以保护；
+ * - 时间间隔须紧贴前一句中文（通常 <= 1200ms；若整首歌已含明确英文译文上下文，放宽至 <= 2200ms）。
+ */
+function isStandaloneEnglishTranslation(sortedBase, index, { isHanPrimarySong, hasBilingualEnglishContext, title, artist }) {
+  if (!isHanPrimarySong) return false;
+  const row = sortedBase[index];
+  if (!row || isCreditText(row.plain, { title, artist })) return false;
+  if (!isEnglishLine(row.plain, { strictStandalone: true })) return false;
+
+  const prev = sortedBase[index - 1];
+  if (!prev || isCreditText(prev.plain, { title, artist }) || countHanChars(prev.plain) < 4) return false;
+
+  const next = sortedBase[index + 1];
+  if (next && next.startMs !== row.startMs && !isCreditText(next.plain, { title, artist }) && isEnglishLine(next.plain)) {
+    return false;
+  }
+
+  const delta = row.startMs - prev.startMs;
+  if (delta < 0) return false;
+  if (delta <= 1200) return true;
+  if (hasBilingualEnglishContext && delta <= 2200) return true;
+  return false;
 }
 
 /**
@@ -260,8 +314,12 @@ export function composeCleanedLrc({
   artist = '',
   durationMs = 0,
   options = {},
+  restoredKeys = [],
 } = {}) {
   const opts = { ...DEFAULT_CLEAN_OPTIONS, ...options };
+  const restoredSet = restoredKeys instanceof Set
+    ? restoredKeys
+    : new Set(Array.isArray(restoredKeys) ? restoredKeys : []);
   const useWord = Boolean(opts.includeWord && wordLrc && wordLrc.trim());
   const baseParsed = parseRawLrcRows(useWord ? wordLrc : rawLrc);
   const transParsed = parseRawLrcRows(tlyric);
@@ -273,28 +331,60 @@ export function composeCleanedLrc({
     english: 0,
     translation: 0,
     credits: 0,
+    restored: 0,
   };
   const removedItems = [];
-  const pushRemoved = (reason, startMs, text, scope = 'line') => {
-    if (reason && Object.hasOwn(removed, reason)) removed[reason] += 1;
-    removed.total += 1;
+  const keyCounts = new Map();
+  const considerRemoval = (reason, startMs, text, scope = 'line', { restorable = true } = {}) => {
+    const kind = reason || 'other';
     const cleanText = normalizeControl(text);
-    if (cleanText) {
+    const baseKey = `${kind}|${scope}|${startMs}|${cleanText}`;
+    const occ = keyCounts.get(baseKey) || 0;
+    keyCounts.set(baseKey, occ + 1);
+    const key = occ ? `${baseKey}#${occ}` : baseKey;
+
+    if (restorable && cleanText && restoredSet.has(key)) {
+      removed.restored += 1;
       removedItems.push({
+        key,
         startMs,
         timeText: formatStamp(startMs).slice(1, -1),
         text: cleanText,
-        reason: reason || 'other',
+        reason: kind,
         scope,
+        restored: true,
+        restorable: true,
+      });
+      return false;
+    }
+
+    if (kind && Object.hasOwn(removed, kind)) removed[kind] += 1;
+    removed.total += 1;
+    if (cleanText) {
+      removedItems.push({
+        key,
+        startMs,
+        timeText: formatStamp(startMs).slice(1, -1),
+        text: cleanText,
+        reason: kind,
+        scope,
+        restored: false,
+        restorable,
       });
     }
+    return true;
   };
 
-  // 如果独立 rlyric 存在且开启删粤语注音/罗马音，计入已清理统计
+  // 如果独立 rlyric 存在且开启删粤语注音/罗马音，支持按单句还原
+  const keptRomanRows = [];
   if (opts.stripCantonesePhonetic && romanParsed.rows.length) {
     for (const rrow of romanParsed.rows) {
-      pushRemoved('phonetic', rrow.startMs, rrow.plain, 'line');
+      if (!considerRemoval('phonetic', rrow.startMs, rrow.plain, 'rlyric')) {
+        keptRomanRows.push(rrow);
+      }
     }
+  } else if (!opts.stripCantonesePhonetic && romanParsed.rows.length) {
+    keptRomanRows.push(...romanParsed.rows);
   }
 
   // 统计主歌词中的汉字占比，判断是否为中文/粤语主唱歌曲（纯英文原唱歌曲受保护，不会误删英文主句）
@@ -305,8 +395,14 @@ export function composeCleanedLrc({
 
   // 第一步：先按时间戳分组，识别主 LRC 中自带的同时间戳双语/注音行
   const sortedBase = [...baseParsed.rows].sort((a, b) => a.startMs - b.startMs);
+  const hasBilingualEnglishContext = detectBilingualEnglishContext(sortedBase, transParsed.rows, {
+    isHanPrimarySong,
+    title,
+    artist,
+  });
   const keptPrimary = [];
   const inlineTranslations = new Map(); // startMs -> plain text
+  const inlinePhonetics = new Map(); // startMs -> plain text
 
   for (let i = 0; i < sortedBase.length; i += 1) {
     const row = sortedBase[i];
@@ -317,29 +413,51 @@ export function composeCleanedLrc({
       (prev && HAN.test(prev.plain) && Math.abs(row.startMs - prev.startMs) <= 800) ||
       (next && HAN.test(next.plain) && Math.abs(next.startMs - row.startMs) <= 800),
     );
+    const creditRow = isCreditText(row.plain, { title, artist });
 
-    if (opts.stripCredits && isCreditText(row.plain, { title, artist })) {
-      pushRemoved('credits', row.startMs, row.plain, 'line');
+    if (creditRow) {
+      if (opts.stripCredits && considerRemoval('credits', row.startMs, row.plain, 'line')) continue;
+      // 未勾选「删词曲制作信息」或已手动还原的版权/制作行（含 OP / SP / ISRC 等），绝不交由注音或英译规则误删
+      if (sameStampAsPrev && keptPrimary.length && keptPrimary.at(-1).startMs === row.startMs) {
+        considerRemoval('duplicate', row.startMs, row.plain, 'line', { restorable: false });
+        continue;
+      }
+      keptPrimary.push({
+        startMs: row.startMs,
+        body: useWord ? row.body : row.plain,
+        plain: row.plain,
+        hasWordTags: useWord && WORD_STAMP.test(row.body),
+      });
+      WORD_STAMP.lastIndex = 0;
       continue;
     }
 
+    let restoredPrimaryPhonetic = false;
     if (opts.stripCantonesePhonetic && isCantoneseOrRomanLine(row.plain, { adjacentToHan })) {
-      pushRemoved('phonetic', row.startMs, row.plain, 'line');
-      continue;
+      if (considerRemoval('phonetic', row.startMs, row.plain, 'line')) continue;
+      restoredPrimaryPhonetic = true;
     }
 
     // 处理主 LRC 内部自带的同时间戳第二行（常见于酷我/手动合并双语 LRC）
     if (sameStampAsPrev && keptPrimary.length && keptPrimary.at(-1).startMs === row.startMs) {
+      if (restoredPrimaryPhonetic) {
+        if (!inlinePhonetics.has(row.startMs)) {
+          inlinePhonetics.set(row.startMs, row.plain);
+        }
+        continue;
+      }
       const prevKept = keptPrimary.at(-1);
       const isOppositeHan = HAN.test(prevKept.plain) !== HAN.test(row.plain);
       if (isOppositeHan) {
         if (!opts.includeTranslation) {
-          pushRemoved('translation', row.startMs, row.plain, 'line');
+          if (considerRemoval('translation', row.startMs, row.plain, 'line')) continue;
+          if (!inlineTranslations.has(row.startMs)) {
+            inlineTranslations.set(row.startMs, row.plain);
+          }
           continue;
         }
         if (opts.stripEnglishTranslation && isHanPrimarySong && isEnglishLine(row.plain)) {
-          pushRemoved('english', row.startMs, row.plain, 'line');
-          continue;
+          if (considerRemoval('english', row.startMs, row.plain, 'line')) continue;
         }
         if (!inlineTranslations.has(row.startMs)) {
           inlineTranslations.set(row.startMs, row.plain);
@@ -347,24 +465,28 @@ export function composeCleanedLrc({
         continue;
       }
       // 同语种重复时间戳，去重避免 lyrics-model 报时间重复
-      pushRemoved('duplicate', row.startMs, row.plain, 'line');
+      considerRemoval('duplicate', row.startMs, row.plain, 'line', { restorable: false });
       continue;
     }
 
-    // 中文/粤语主唱歌曲中夹杂的纯英文翻译行（保护 Oh yeah / La la la 等短原唱拟声词）
-    if (opts.stripEnglishTranslation && isHanPrimarySong && isEnglishLine(row.plain, { strictStandalone: true })) {
-      pushRemoved('english', row.startMs, row.plain, 'line');
-      continue;
+    // 中文/粤语主唱歌曲中紧邻中文行的错位英文翻译行（保护《绿光》等原唱英文副歌/Rap 与短拟声词）
+    if (opts.stripEnglishTranslation && isStandaloneEnglishTranslation(sortedBase, i, {
+      isHanPrimarySong,
+      hasBilingualEnglishContext,
+      title,
+      artist,
+    })) {
+      if (considerRemoval('english', row.startMs, row.plain, 'line')) continue;
     }
 
     const cleanedBody = cleanInlineAnnotations(row.body, {
       stripCantonesePhonetic: opts.stripCantonesePhonetic,
       stripEnglishTranslation: opts.stripEnglishTranslation && isHanPrimarySong,
-      onRemoved: (reason, fragText) => pushRemoved(reason, row.startMs, fragText, 'inline'),
+      shouldRemove: (reason, fragText) => considerRemoval(reason, row.startMs, fragText, 'inline'),
     });
     const cleanedPlain = normalizeControl(stripWordTags(cleanedBody));
     if (!cleanedPlain) {
-      pushRemoved('other', row.startMs, row.plain, 'line');
+      considerRemoval('other', row.startMs, row.plain, 'line', { restorable: false });
       continue;
     }
 
@@ -379,9 +501,9 @@ export function composeCleanedLrc({
 
   // 第二步：处理独立译文轨 tlyric 与独立注音/罗马音轨 rlyric（±180ms / ±250ms 容差对齐主歌词）
   const pairedTranslations = new Map(inlineTranslations);
-  const pairedPhonetics = new Map();
-  if (!opts.stripCantonesePhonetic && romanParsed.rows.length) {
-    for (const rrow of romanParsed.rows) {
+  const pairedPhonetics = new Map(inlinePhonetics);
+  if (keptRomanRows.length) {
+    for (const rrow of keptRomanRows) {
       let best = null;
       let bestDiff = 251;
       for (const prow of keptPrimary) {
@@ -396,38 +518,40 @@ export function composeCleanedLrc({
       }
     }
   }
+  const pairTranslationRow = (trow) => {
+    // 查找最近的主行时间戳（±180ms 容差，与洛雪对齐逻辑一致）
+    let best = null;
+    let bestDiff = 181;
+    for (const prow of keptPrimary) {
+      const diff = Math.abs(prow.startMs - trow.startMs);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        best = prow;
+      }
+    }
+    if (best && !pairedTranslations.has(best.startMs) && HAN.test(best.plain) !== HAN.test(trow.plain)) {
+      pairedTranslations.set(best.startMs, trow.plain);
+    }
+  };
   if (transParsed.rows.length) {
     if (!opts.includeTranslation) {
       for (const trow of transParsed.rows) {
-        pushRemoved('translation', trow.startMs, trow.plain, 'line');
+        if (!considerRemoval('translation', trow.startMs, trow.plain, 'tlyric')) {
+          pairTranslationRow(trow);
+        }
       }
     } else {
       for (const trow of transParsed.rows) {
         if (opts.stripCredits && isCreditText(trow.plain, { title, artist })) {
-          pushRemoved('credits', trow.startMs, trow.plain, 'line');
-          continue;
+          if (considerRemoval('credits', trow.startMs, trow.plain, 'tlyric')) continue;
         }
         if (opts.stripCantonesePhonetic && isCantoneseOrRomanLine(trow.plain, { adjacentToHan: true })) {
-          pushRemoved('phonetic', trow.startMs, trow.plain, 'line');
-          continue;
+          if (considerRemoval('phonetic', trow.startMs, trow.plain, 'tlyric')) continue;
         }
         if (opts.stripEnglishTranslation && isHanPrimarySong && isEnglishLine(trow.plain)) {
-          pushRemoved('english', trow.startMs, trow.plain, 'line');
-          continue;
+          if (considerRemoval('english', trow.startMs, trow.plain, 'tlyric')) continue;
         }
-        // 查找最近的主行时间戳（±180ms 容差，与洛雪对齐逻辑一致）
-        let best = null;
-        let bestDiff = 181;
-        for (const prow of keptPrimary) {
-          const diff = Math.abs(prow.startMs - trow.startMs);
-          if (diff < bestDiff) {
-            bestDiff = diff;
-            best = prow;
-          }
-        }
-        if (best && !pairedTranslations.has(best.startMs) && HAN.test(best.plain) !== HAN.test(trow.plain)) {
-          pairedTranslations.set(best.startMs, trow.plain);
-        }
+        pairTranslationRow(trow);
       }
     }
   }
@@ -517,6 +641,11 @@ export function detectLyricFeatures({
   let hasEnglishTranslation = false;
 
   const sorted = [...probeBase.rows].sort((a, b) => a.startMs - b.startMs);
+  const hasBilingualEnglishContext = detectBilingualEnglishContext(sorted, probeTrans.rows, {
+    isHanPrimarySong,
+    title,
+    artist,
+  });
   for (let i = 0; i < sorted.length; i += 1) {
     const row = sorted[i];
     const prev = sorted[i - 1];
@@ -545,7 +674,12 @@ export function detectLyricFeatures({
       continue;
     }
 
-    if (isHanPrimarySong && isEnglishLine(row.plain, { strictStandalone: true })) {
+    if (isStandaloneEnglishTranslation(sorted, i, {
+      isHanPrimarySong,
+      hasBilingualEnglishContext,
+      title,
+      artist,
+    })) {
       hasEnglishTranslation = true;
     }
 
@@ -559,6 +693,7 @@ export function detectLyricFeatures({
 
   if (probeTrans.rows.length) {
     for (const trow of probeTrans.rows) {
+      if (isCreditText(trow.plain, { title, artist })) continue;
       if (isCantoneseOrRomanLine(trow.plain, { adjacentToHan: true })) hasPhonetic = true;
       if (isHanPrimarySong && isEnglishLine(trow.plain)) hasEnglishTranslation = true;
     }

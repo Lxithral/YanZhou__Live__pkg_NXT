@@ -67,7 +67,7 @@ export function createAsrCapture({
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(payload));
   }
 
-  function done(session, reason = '', force = false) {
+  function done(session, reason = '', force = false, { silent = false } = {}) {
     if (active !== session) return;
     active = undefined;
     clearTimeout(session.timer);
@@ -77,9 +77,11 @@ export function createAsrCapture({
       if (reason) send(session.socket, { type: 'error', message: reason });
       session.socket.close(1000);
     }
-    message = reason || (session.ready ? '百炼连接正常' : '百炼已配置 · 可测试连接或启动采集');
-    if (session.probe) onService();
-    else onStatus({ phase: reason ? 'error' : 'idle', owner: null, message: reason });
+    if (!silent) {
+      message = reason || (session.ready ? '百炼连接正常' : '百炼已配置 · 可测试连接或启动采集');
+      if (session.probe) onService();
+      else onStatus({ phase: reason ? 'error' : 'idle', owner: null, message: reason });
+    }
     session.resolveFinished();
     if (!force && !reason && session.upstream.readyState === WebSocket.OPEN) session.upstream.close(1000);
   }
@@ -269,19 +271,27 @@ export function createAsrCapture({
       } finally { configuring = false; }
       onService();
     },
-    attach(socket, owner, options) {
-      if (closed || active || configuring || !configured || !['lyrics', 'speech'].includes(owner)) {
+    attach(socket, owner, options, { replace = false } = {}) {
+      const canReplace = Boolean(replace && active && !active.probe && active.owner === owner);
+      if (closed || (active && !canReplace) || configuring || !configured || !['lyrics', 'speech'].includes(owner)) {
         send(socket, { type: 'error', message: configuring ? '正在保存百炼凭证，请稍候。' : invalid || (active?.probe ? '正在测试百炼连接，请稍候。' :
           active ? '已有页面使用共用音源，请先停止当前识别。' : '识别请求无效。') });
         socket.close(1008);
         return;
       }
+      let validated;
       try {
-        start({ socket, owner, ...validateAsrOptions(options) });
+        validated = validateAsrOptions(options);
       } catch (error) {
         send(socket, { type: 'error', message: error.message });
         socket.close(1008);
+        return;
       }
+      if (canReplace) {
+        // 动态热切换 API 模型：静默结束旧百炼连接并立刻用新模型启动，不闪清字幕、不断本地麦。
+        done(active, '', true, { silent: true });
+      }
+      start({ socket, owner, ...validated });
     },
     stop() { if (active && !active.probe) stop(active); },
     async close() {

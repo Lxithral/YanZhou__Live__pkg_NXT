@@ -20,7 +20,7 @@
 <body class="lyric-page is-connect-grace is-hydrating">
   <header class="lyric-header">
     <div class="brand">
-      <span class="brand-mark" role="img" aria-label="烟洲直播包装"></span>
+      <button type="button" class="brand-mark brand-mark-btn" id="brandCenterBtn" aria-label="打开全局设置与调试中心" aria-haspopup="dialog" aria-expanded="false"></button>
     </div>
     <nav class="page-nav" aria-label="页面">
       <a href="/control.html"><span class="page-nav-label" data-nav-label="control">主控台</span></a>
@@ -106,6 +106,16 @@
               <button type="button" class="tempo-rate-btn" data-quick-rate="1.04" data-live disabled>1.04×</button>
             </div>
           </div>
+          <div class="next-cue-card" id="next-cue-card">
+            <div class="next-cue-copy">
+              <div class="next-cue-head">
+                <small id="next-cue-kicker">下一首预告</small>
+                <span id="next-cue-sub"></span>
+              </div>
+              <strong id="next-cue-title">暂无下一首</strong>
+            </div>
+            <button type="button" id="load-next" class="primary" data-live disabled>载入下一首</button>
+          </div>
         </div>
         <ol id="timeline-list" class="lyric-list lyric-follow" aria-label="时间轴歌词列表"></ol>
       </section>
@@ -154,14 +164,6 @@
           <button type="button" id="open-import">导入 LRC</button>
         </header>
         <div class="column-controls queue-controls">
-          <div class="next-cue-card" id="next-cue-card">
-            <div class="next-cue-copy">
-              <small id="next-cue-kicker">下一首预告</small>
-              <strong id="next-cue-title">暂无下一首</strong>
-              <span id="next-cue-sub"></span>
-            </div>
-            <button type="button" id="load-next" class="primary" data-live disabled>载入下一首</button>
-          </div>
           <div class="tool-row queue-search-row">
             <input id="song-filter" type="search" placeholder="搜索歌名、歌手或节目…" aria-label="筛选曲目">
           </div>
@@ -236,7 +238,7 @@
               <svg viewBox="0 0 16 16"><path d="M6.5 12.2V4.1l6.5-1.4v8.1"/><circle cx="4.5" cy="12.2" r="2"/><circle cx="11" cy="10.8" r="2"/></svg>
             </span>
             <h2 id="lx-music-title">在线音乐搜词</h2>
-            <span class="lx-brand-tag">LX 5 源</span>
+            <span class="lx-brand-tag">单源按需</span>
           </div>
           <form class="lx-search-form" id="lx-search-form" novalidate>
             <div class="lx-search-box">
@@ -252,8 +254,7 @@
         </div>
         <div class="lx-header-sub">
           <div class="lx-source-tabs" id="lx-source-tabs" role="tablist" aria-label="音乐平台音源">
-            <button type="button" role="tab" class="lx-source-btn active" data-lx-source="all" aria-selected="true">聚合 <span class="lx-source-count"></span></button>
-            <button type="button" role="tab" class="lx-source-btn" data-lx-source="wy" aria-selected="false">网易云 <span class="lx-source-count"></span></button>
+            <button type="button" role="tab" class="lx-source-btn active" data-lx-source="wy" aria-selected="true">网易云 <span class="lx-source-count"></span></button>
             <button type="button" role="tab" class="lx-source-btn" data-lx-source="tx" aria-selected="false">QQ <span class="lx-source-count"></span></button>
             <button type="button" role="tab" class="lx-source-btn" data-lx-source="kw" aria-selected="false">酷我 <span class="lx-source-count"></span></button>
             <button type="button" role="tab" class="lx-source-btn" data-lx-source="kg" aria-selected="false">酷狗 <span class="lx-source-count"></span></button>
@@ -270,7 +271,7 @@
       <div class="lx-body">
         <section class="lx-results-pane" aria-label="搜索结果">
           <div class="lx-pane-bar">
-            <span id="lx-results-summary">输入歌名即可跨平台搜词</span>
+            <span id="lx-results-summary">输入歌名即可按平台单源搜词</span>
             <span id="lx-source-health"></span>
           </div>
           <ol id="lx-track-list" class="lx-track-list" aria-label="候选曲目列表"></ol>
@@ -287,7 +288,7 @@
               </div>
               <div class="lx-stage-sub" id="lx-stage-sub">自动识别逐字时间轴、粤语注音与双语译文</div>
               <div class="lx-stage-tags" id="lx-stage-tags">
-                <span class="lx-meta-pill">支持 5 源聚合</span>
+                <span class="lx-meta-pill">按平台单源请求</span>
                 <span class="lx-meta-pill">按需智能清洗</span>
               </div>
             </div>
@@ -303,8 +304,7 @@
             </div>
             <div class="lx-cleaner-foot">
               <div class="lx-clean-stat-wrap" id="lx-clean-stat-wrap">
-                <span class="lx-clean-stat" id="lx-clean-stat">勾选清洗选项后将即时刷新预览与导出</span>
-                <div class="lx-cleaned-popover" id="lx-cleaned-popover" role="region" aria-label="已清理歌词内容明细" hidden></div>
+                <span class="lx-clean-stat" id="lx-clean-stat">勾选清洗选项后将在右侧展开清理明细</span>
               </div>
               <div class="lx-view-switch" id="lx-view-switch" role="tablist" aria-label="歌词查看模式">
                 <button type="button" role="tab" class="lx-view-btn active" data-lx-view="preview" aria-selected="true">预览</button>
@@ -320,6 +320,16 @@
             <canvas id="lx-dust-canvas" class="lx-dust-canvas" aria-hidden="true"></canvas>
           </div>
         </section>
+
+        <aside class="lx-cleaned-pane" id="lx-cleaned-pane" aria-label="已清理歌词内容明细" aria-hidden="true">
+          <div class="lx-cleaned-pane-inner">
+            <div class="lx-pane-bar lx-cleaned-pane-head">
+              <span class="lx-cleaned-pane-title">已清理内容</span>
+              <span class="lx-cleaned-pane-count" id="lx-cleaned-pane-count">0 项</span>
+            </div>
+            <ul class="lx-cleaned-list" id="lx-cleaned-list"></ul>
+          </div>
+        </aside>
       </div>
 
       <footer class="lx-footer">

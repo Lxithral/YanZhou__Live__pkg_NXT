@@ -108,11 +108,14 @@ export function createEventMarkRenderer(container) {
   const labelEl = layer.body.querySelector('.event-mark-label');
   const titleEl = layer.body.querySelector('.event-mark-title');
   const lockup = layer.body.querySelector('.event-mark-lockup');
-  let fitted = { label: null, title: null, showMark: null, limit: 0 };
+  let fitted = { label: null, title: null, showMark: null, limit: -1 };
   let lastSettings = null;
+  let lastConstrain = true;
 
   // 文字从角标左边缘排到画面右边缘；字号按可用宽度收缩，保证长标题不会飞出画面。
-  function availableWidth(settings) {
+  // 在控制端局部放大预览（constrain: false）中不做容器宽度截断，由外层 zoom 双向等比缩放并在删字后还原。
+  function availableWidth(settings, constrain = true) {
+    if (!constrain) return 0;
     const stageWidth = container.clientWidth || 0;
     if (!stageWidth) return 0;
     const scale = Number(settings.scale) || 1;
@@ -120,14 +123,18 @@ export function createEventMarkRenderer(container) {
     return Math.max(0, (stageWidth - left - RIGHT_MARGIN) / scale);
   }
 
-  function fitText(settings) {
+  function fitText(settings, constrain = true) {
     lastSettings = settings;
+    lastConstrain = constrain;
     titleEl.style.fontSize = `${TITLE_SIZE}px`;
     labelEl.style.fontSize = `${LABEL_SIZE}px`;
-    fitted = { label: null, title: null, showMark: null, limit: 0 };
+    fitted = { label: null, title: null, showMark: null, limit: -1 };
     if (layer.element.hidden) return;
-    const limit = availableWidth(settings);
-    if (!limit) return;
+    const limit = availableWidth(settings, constrain);
+    if (!limit) {
+      fitted = { label: labelEl.textContent, title: titleEl.textContent, showMark: !emblem.hidden, limit: 0 };
+      return;
+    }
     let factor = 1;
     while (factor > MIN_FACTOR && lockup.offsetWidth > limit) {
       factor = Math.max(MIN_FACTOR, factor - 0.04);
@@ -138,12 +145,12 @@ export function createEventMarkRenderer(container) {
   }
 
   // MiSans 是异步加载的，字体到位后重新量一次宽度。
-  document.fonts?.ready.then(() => { if (lastSettings) fitText(lastSettings); }).catch(() => {});
+  document.fonts?.ready.then(() => { if (lastSettings) fitText(lastSettings, lastConstrain); }).catch(() => {});
 
   return {
     element: layer.element,
     body: layer.body,
-    update(settings) {
+    update(settings, { constrain = true } = {}) {
       const showMark = settings.showMark !== false;
       const label = String(settings.label ?? DEFAULT_LABEL);
       const title = String(settings.title ?? DEFAULT_TITLE);
@@ -162,8 +169,10 @@ export function createEventMarkRenderer(container) {
       layer.element.style.setProperty('--event-mark-color', settings.textColor || '#F5E2BC');
       layer.element.setAttribute('aria-label', [label.trim(), title.trim()].filter(Boolean).join(' · ') || '活动角标');
       layer.update({ ...settings, visible: Boolean(settings.visible) && hasContent });
-      const limit = availableWidth(settings);
-      if (lastSettings?.label !== label || lastSettings?.title !== title || fitted.showMark !== showMark || fitted.limit !== Math.round(limit)) fitText(settings);
+      const limit = availableWidth(settings, constrain);
+      if (fitted.label !== label || fitted.title !== title || fitted.showMark !== showMark || fitted.limit !== Math.round(limit)) {
+        fitText(settings, constrain);
+      }
     },
     getBounds: () => layer.getBounds(),
   };

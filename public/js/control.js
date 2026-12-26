@@ -35,6 +35,9 @@ import { createSidebarRack } from './core/sidebar-rack.js';
 import { handleTimeSyncPong, sendTimeSync, serverNow, startClockSync, syncFromServerTime } from './core/server-clock.js';
 import { bindDeckVisibility } from './core/deck-visibility.js';
 import { createLayerTimers } from './core/layer-timer.js';
+import { createLyricCuePrompt } from './core/cue-prompt.js';
+import { createLocalMicGuard } from './asr/mic-guard.js';
+import { createBrandCenter } from './core/brand-center.js';
 import {
   attachNumberScrubs,
   attachSlidingSegmented,
@@ -69,6 +72,7 @@ const MODULES = {
     create: createSpeechRenderer,
     fields: [
       { key: 'textColor', id: 'speechTextColor', hexId: 'speechTextColorHex', kind: 'color' },
+      { key: 'boxWidth', id: 'speechBoxWidth', numberId: 'speechBoxWidthNumber', kind: 'raw' },
       { key: 'scale', id: 'speechScale', numberId: 'speechScaleNumber', kind: 'percent' },
       { key: 'opacity', id: 'speechOpacity', numberId: 'speechOpacityNumber', kind: 'opacity' },
     ],
@@ -186,6 +190,7 @@ const MODULES = {
       { key: 'accentColor', id: 'tickerAccent', hexId: 'tickerAccentHex', kind: 'color' },
       { key: 'textColor', id: 'tickerTextColor', hexId: 'tickerTextColorHex', kind: 'color' },
       { key: 'speed', id: 'tickerSpeed', numberId: 'tickerSpeedNumber', kind: 'raw' },
+      { key: 'boxWidth', id: 'tickerBoxWidth', numberId: 'tickerBoxWidthNumber', kind: 'raw' },
       { key: 'scale', id: 'tickerScale', numberId: 'tickerScaleNumber', kind: 'percent' },
       { key: 'opacity', id: 'tickerOpacity', numberId: 'tickerOpacityNumber', kind: 'opacity' },
     ],
@@ -231,14 +236,14 @@ const FALLBACK_SETTINGS = {
   canvas: { width: 1920, height: 1080 },
   curtain: { ...DEFAULT_CURTAIN_STATE },
   modules: {
-    speech: { visible: false, textColor: '#F4F0E8', x: 240, y: 848, scale: 1, opacity: 100, animation: { enter: 'fade', exit: 'fade', duration: 200 } },
+    speech: { visible: false, textColor: '#F4F0E8', boxWidth: 1440, x: 240, y: 848, scale: 1, opacity: 100, animation: { enter: 'fade', exit: 'fade', duration: 200 } },
     eventMark: { visible: false, showMark: true, label: '', title: '', textColor: '#F5E2BC', x: 1544, y: 940, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
     countdown: { visible: false, label: '距离开始', target: '', stretch: null, textColor: '#F4F0E8', x: 760, y: 96, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 } },
     logo: { visible: false, variant: 'rhythm', showMark: true, title: '', subtitle: '', textColor: '#F4F0E8', weight: 500, x: 112, y: 70, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
     hosts: { visible: false, label: '主持人', names: '', slotCount: 2, activeSlot: 0, displayMode: 'single', focusMode: 'equal', style: 'h', customColors: false, accentColor: '#71C4DE', textColor: '#2C2C2E', x: 96, y: 912, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
     program: { visible: false, autoHideAfterTear: false, autoLoadLyrics: true, label: '正在演出', current: '', nextLabel: '接下来', next: '', accentColor: '#A69AF5', textColor: '#F4F0E8', x: 1280, y: 770, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
     lyrics: { visible: false, accentColor: '#F4F0E8', textColor: '#F4F0E8', boxWidth: 1440, x: 240, y: 678, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
-    ticker: { visible: false, scrollMode: 'scroll', label: '现场通知', text: '', speed: 90, presets: [], accentColor: '#772B2C', textColor: '#F4F0E8', x: 96, y: 984, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 } },
+    ticker: { visible: false, scrollMode: 'scroll', label: '现场通知', text: '', speed: 90, boxWidth: 1728, presets: [], accentColor: '#772B2C', textColor: '#F4F0E8', x: 96, y: 984, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 } },
     scoreboard: { visible: false, viewMode: 'single', label: '现场得分', boardTitle: '实时得分榜', topCount: 5, entries: [], selectedId: null, awards: { title: '获奖名单', activeTierId: '', tiers: [], pool: [] }, x: 1360, y: 520, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 500 } },
   },
 };
@@ -248,6 +253,18 @@ const CONNECT_GRACE_MS = 600;
 let settings = structuredClone(FALLBACK_SETTINGS);
 let hasServerState = false;
 let socket;
+const lyricCuePrompt = createLyricCuePrompt({
+  onSwitch(cue) {
+    if (!ready || socket?.readyState !== WebSocket.OPEN) {
+      lyricCuePrompt.setBusy(false);
+      toast('当前未连接服务，请稍后重试');
+      return;
+    }
+    sendWs({ type: 'lyrics:select-song', id: crypto.randomUUID(), payload: { id: cue.songId } });
+    toast(`已切换歌词《${cue.songTitle}》`);
+  },
+});
+
 let stopClockSync = () => {};
 let ready = false;
 let connectGrace = true;
@@ -1011,10 +1028,13 @@ function updateSummary() {
 function updateSelection() {
   for (const moduleId of MODULE_ORDER) {
     const selected = moduleId === activeModule && (
-      moduleId === 'lyrics' ? Boolean(settings?.modules?.lyrics?.visible) : moduleIsShowing(moduleId)
+      moduleId === 'lyrics' || moduleId === 'speech'
+        ? Boolean(settings?.modules?.[moduleId]?.visible)
+        : moduleIsShowing(moduleId)
     );
     previewRenderers[moduleId].element.classList.toggle('is-selected', selected);
   }
+  syncTickerTransformBox();
 }
 
 function fitFocus() {
@@ -1608,6 +1628,7 @@ function render() {
   fitFocus();
   $('autoAvoidToggle').checked = settings.layout?.autoAvoid !== false;
   avoidance.schedule();
+  requestAnimationFrame(() => syncTickerTransformBox());
   liveDeck.update({ connected: ready, settings, stage: { ticket: ticketState }, lyricClock: lyricsClock, speechState });
   sidebarRack.update({ connected: ready, settings, lyricClock: lyricsClock, speechState, sharedAsr });
   captionFloatDock.update({ connected: ready, settings });
@@ -1710,7 +1731,7 @@ function applyServerState(message) {
   captionFloatDock.update({ connected: ready, settings });
   // 拖动中收到的回执只更新数据，松手后统一重绘；首次同步立即首帧渲染，避免空白延迟与旧占位闪烁。
   saveSnapshot();
-  if (drag?.moved) return;
+  if (drag?.moved || tickerResize) return;
   if (firstState || !focusRenderer) {
     rebuildFocus();
     render();
@@ -1795,11 +1816,13 @@ function connect() {
   clearTimeout(reconnectTimer);
   stopClockSync();
   updateConnection('connecting');
-  socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=control');
   socket.addEventListener('open', () => {
     stopClockSync = startClockSync((payload) => {
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(payload));
     });
+    brandCenter?.syncConnection();
+    brandCenter?.refreshDiagnostics();
   });
   socket.addEventListener('message', (event) => {
     let message;
@@ -1814,10 +1837,21 @@ function connect() {
       renderTicketControl();
       liveDeck.update({ stage: { ticket: ticketState } });
     } else if (message.type === 'program:lyric-cue') {
-      if (message.status === 'loaded') toast(`已为《${message.programTitle}》预载歌词《${message.songTitle}》（00:00 待命）`);
-      else if (message.status === 'playing') toast(`歌词播放中未打断，可手动载入《${message.songTitle}》`);
-      else if (message.status === 'missing') toast(`《${message.programTitle}》关联的歌词不在曲库中`);
-      else if (message.status === 'error') toast(`《${message.programTitle}》自动预载歌词失败：${message.message || '请检查歌词文件'}`);
+      if (message.status === 'prompt') {
+        lyricCuePrompt.show(message);
+      } else if (message.status === 'dismissed') {
+        lyricCuePrompt.dismiss();
+      } else if (message.status === 'missing') {
+        lyricCuePrompt.dismiss();
+        toast(`《${message.programTitle}》关联的歌词不在曲库中`);
+      } else if (message.status === 'loaded') {
+        lyricCuePrompt.dismiss();
+        toast(`已为《${message.programTitle}》预载歌词《${message.songTitle}》（00:00 待命）`);
+      } else if (message.status === 'playing') {
+        toast(`歌词播放中未打断，可手动载入《${message.songTitle}》`);
+      } else if (message.status === 'error') {
+        toast(`《${message.programTitle}》自动预载歌词失败：${message.message || '请检查歌词文件'}`);
+      }
     } else if (message.type === 'lyrics:state') {
       lyricsClock.apply(message);
       previewRenderers.lyrics.updateLyrics(lyricsClock);
@@ -1828,6 +1862,9 @@ function connect() {
       revision = message.revision ?? revision;
       updateSaveStatus();
     } else if (message.type === 'lyrics:songs') {
+      if (message.activeId && lyricCuePrompt.getCurrent()?.songId === message.activeId) {
+        lyricCuePrompt.dismiss();
+      }
       renderLyricsPlaylist(message);
       renderSkipNotice(message.skipped);
       stageControls.setSongs(message.songs);
@@ -1848,11 +1885,18 @@ function connect() {
       speechAsr.configResult(message);
     } else if (message.type === 'management:result') {
       stageControls.result(message);
+    } else if (message.type === 'settings:result') {
+      if (message.ok) {
+        localIntent.clear();
+        pendingPatches.clear();
+      }
+      brandCenter?.handleResult(message);
     } else if (message.type === 'saved') {
       savedRevision = Math.max(savedRevision, message.revision ?? 0);
       saveError = '';
       updateSaveStatus();
     } else if (message.type === 'error') {
+      if (brandCenter?.handleResult(message)) return;
       if (stageControls.result(message)) return;
       if (pendingClearId && message.id === pendingClearId) {
         pendingClearId = undefined;
@@ -1906,6 +1950,7 @@ function connect() {
     clearTimeout(lyricsProgressTimer);
     for (const intent of localIntent.values()) addPending(intent.module, intent.key, intent.value);
     updateConnection('disconnected');
+    brandCenter?.syncConnection();
     reconnectTimer = setTimeout(connect, reconnectDelay);
     reconnectDelay = Math.min(reconnectDelay * 1.6, 5000);
   });
@@ -1919,13 +1964,19 @@ function toast(message) {
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3000);
 }
 
+let previewCanvasLeft = 0;
+let previewCanvasTop = 0;
+
 function fitCanvas() {
   const stage = $('previewStage');
   previewZoom = Math.min(stage.clientWidth / settings.canvas.width, stage.clientHeight / settings.canvas.height);
+  previewCanvasLeft = (stage.clientWidth - settings.canvas.width * previewZoom) / 2;
+  previewCanvasTop = (stage.clientHeight - settings.canvas.height * previewZoom) / 2;
   $('previewCanvas').style.transform = 'scale(' + previewZoom + ')';
-  $('previewCanvas').style.left = (stage.clientWidth - settings.canvas.width * previewZoom) / 2 + 'px';
-  $('previewCanvas').style.top = (stage.clientHeight - settings.canvas.height * previewZoom) / 2 + 'px';
+  $('previewCanvas').style.left = previewCanvasLeft + 'px';
+  $('previewCanvas').style.top = previewCanvasTop + 'px';
   rollValue($('previewScale'), Math.round(previewZoom * 100) + '%');
+  syncTickerTransformBox();
 }
 
 function sizePreviewToViewport() {
@@ -2288,6 +2339,7 @@ function dragFrame() {
   if (moduleId === activeModule) {
     $('summaryX').textContent = x;
     $('summaryY').textContent = y;
+    if (moduleId === 'ticker') syncTickerTransformBox({ overrideX: drag.offset.dx + x, overrideY: drag.offset.dy + y });
   }
   const wait = DRAG_SEND_MS - (performance.now() - lastDragSend);
   if (wait <= 0) sendDragPosition();
@@ -2300,7 +2352,6 @@ function bindDrag() {
     element.addEventListener('pointerdown', (event) => {
       if (layoutLocked || event.button !== 0 || !settings.modules[moduleId].visible) return;
       if (getCurtainState().mode !== 'off') return;
-      if (moduleId === 'speech' && element.dataset.hasContent !== 'true') return;
       const wasSelected = activeModule === moduleId;
       event.preventDefault();
       selectModule(moduleId);
@@ -2367,12 +2418,239 @@ function bindDrag() {
         element.style.translate = '';
         render();
         avoidance.freeze(false, { flush: true, stillElement: element });
+        syncTickerTransformBox();
       }
     };
     element.addEventListener('pointerup', endDrag);
     element.addEventListener('pointercancel', endDrag);
     element.addEventListener('lostpointercapture', endDrag);
   }
+}
+
+/* ═══════════════ 公告条（现场通知）画布 DawnUI 四角方框 + 左右手柄拖拽缩放 ═══════════════ */
+const TICKER_BASE_HEIGHT = 56;
+let tickerBoxEl = null;
+let tickerHudEl = null;
+let tickerResize = null;
+
+function ensureTickerTransformBox() {
+  if (tickerBoxEl) return tickerBoxEl;
+  const stage = $('previewStage');
+  if (!stage) return null;
+  const box = document.createElement('div');
+  box.id = 'tickerTransformBox';
+  box.className = 'ticker-transform-box';
+  box.hidden = true;
+  box.innerHTML =
+    '<div class="ticker-transform-hud" id="tickerTransformHud" aria-hidden="true"></div>' +
+    '<button type="button" class="ticker-handle is-corner" data-handle="nw" aria-label="拖动左上角等比缩放公告条"></button>' +
+    '<button type="button" class="ticker-handle is-corner" data-handle="ne" aria-label="拖动右上角等比缩放公告条"></button>' +
+    '<button type="button" class="ticker-handle is-corner" data-handle="sw" aria-label="拖动左下角等比缩放公告条"></button>' +
+    '<button type="button" class="ticker-handle is-corner" data-handle="se" aria-label="拖动右下角等比缩放公告条"></button>' +
+    '<button type="button" class="ticker-handle is-edge" data-handle="w" aria-label="拖动左边调整公告条宽度"></button>' +
+    '<button type="button" class="ticker-handle is-edge" data-handle="e" aria-label="拖动右边调整公告条宽度"></button>';
+  stage.append(box);
+  tickerBoxEl = box;
+  tickerHudEl = box.querySelector('#tickerTransformHud');
+
+  for (const btn of box.querySelectorAll('.ticker-handle')) {
+    const handle = btn.dataset.handle;
+    btn.addEventListener('pointerdown', (event) => {
+      if (layoutLocked || event.button !== 0 || !hasServerState) return;
+      if (getCurtainState().mode !== 'off') return;
+      if (activeModule !== 'ticker' || !moduleIsShowing('ticker')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const mod = settings.modules.ticker;
+      const renderer = previewRenderers.ticker;
+      const tickerEl = renderer.element;
+      const baseLeft = parseFloat(tickerEl.style.left) || mod.x || 0;
+      const baseTop = parseFloat(tickerEl.style.top) || mod.y || 0;
+      const off = avoidance.offsets().ticker || { dx: 0, dy: 0 };
+      const startBoxWidth = Math.max(480, Math.min(1920, Math.round(Number(mod.boxWidth) || 1728)));
+      const startScale = Math.max(0.25, Math.min(3, Number(mod.scale) || 1));
+      const startW = startBoxWidth * startScale;
+      const startH = TICKER_BASE_HEIGHT * startScale;
+      const startX = Math.max(0, Math.min(Math.max(0, 1920 - startW), Math.round(baseLeft + off.dx)));
+      const startY = Math.max(0, Math.min(Math.max(0, 1080 - startH), Math.round(baseTop + off.dy)));
+      tickerResize = {
+        handle,
+        button: btn,
+        pointerId: event.pointerId,
+        originClientX: event.clientX,
+        originClientY: event.clientY,
+        clientX: event.clientX,
+        clientY: event.clientY,
+        zoom: previewZoom || 1,
+        startX,
+        startY,
+        startScale,
+        startBoxWidth,
+        startW,
+        startH,
+        startRight: startX + startW,
+        startBottom: startY + startH,
+        frame: 0,
+      };
+      btn.classList.add('is-active');
+      box.classList.add('is-resizing');
+      $('previewStage').classList.add('dragging');
+      avoidance.freeze(true);
+      updateTickerTransformHud(handle, startScale, startBoxWidth);
+      try { btn.setPointerCapture(event.pointerId); } catch {}
+    });
+
+    btn.addEventListener('pointermove', (event) => {
+      if (!tickerResize || tickerResize.pointerId !== event.pointerId) return;
+      tickerResize.clientX = event.clientX;
+      tickerResize.clientY = event.clientY;
+      if (!tickerResize.frame) {
+        tickerResize.frame = requestAnimationFrame(tickerResizeFrame);
+      }
+    });
+
+    const endResize = (event) => {
+      if (!tickerResize || (event && event.pointerId !== undefined && event.pointerId !== tickerResize.pointerId)) return;
+      const finished = tickerResize;
+      if (finished.frame) {
+        cancelAnimationFrame(finished.frame);
+        tickerResizeFrame();
+      }
+      clearTimeout(dragSendTimer);
+      dragSendTimer = 0;
+      tickerResize = null;
+      finished.button.classList.remove('is-active');
+      box.classList.remove('is-resizing');
+      $('previewStage').classList.remove('dragging');
+      flush();
+      const tickerEl = previewRenderers.ticker.element;
+      tickerEl.classList.add('avoid-still');
+      tickerEl.style.translate = '';
+      render();
+      avoidance.freeze(false, { flush: true, stillElement: tickerEl });
+      syncTickerTransformBox();
+    };
+    btn.addEventListener('pointerup', endResize);
+    btn.addEventListener('pointercancel', endResize);
+    btn.addEventListener('lostpointercapture', endResize);
+  }
+  return box;
+}
+
+function updateTickerTransformHud(handle, scale, boxWidth) {
+  if (!tickerHudEl) return;
+  tickerHudEl.textContent = (handle === 'w' || handle === 'e')
+    ? `${Math.round(boxWidth)} px`
+    : `${Math.round(scale * 100)}%`;
+}
+
+function tickerResizeFrame() {
+  if (!tickerResize) return;
+  tickerResize.frame = 0;
+  const r = tickerResize;
+  const dx = (r.clientX - r.originClientX) / r.zoom;
+  const dy = (r.clientY - r.originClientY) / r.zoom;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  let nextX = r.startX;
+  let nextY = r.startY;
+  let nextScale = r.startScale;
+  let nextBoxWidth = r.startBoxWidth;
+
+  if (r.handle === 'e' || r.handle === 'w') {
+    if (r.handle === 'e') {
+      const maxBoxW = Math.min(1920, Math.floor((1920 - r.startX) / r.startScale));
+      nextBoxWidth = Math.round(clamp(r.startBoxWidth + dx / r.startScale, 480, Math.max(480, maxBoxW)));
+      nextX = Math.round(clamp(r.startX, 0, Math.max(0, 1920 - nextBoxWidth * r.startScale)));
+    } else {
+      const maxBoxW = Math.min(1920, Math.floor(r.startRight / r.startScale));
+      nextBoxWidth = Math.round(clamp(r.startBoxWidth - dx / r.startScale, 480, Math.max(480, maxBoxW)));
+      nextX = Math.round(clamp(r.startRight - nextBoxWidth * r.startScale, 0, Math.max(0, 1920 - nextBoxWidth * r.startScale)));
+    }
+  } else {
+    const isLeft = r.handle === 'nw' || r.handle === 'sw';
+    const isTop = r.handle === 'nw' || r.handle === 'ne';
+    const anchorX = isLeft ? r.startRight : r.startX;
+    const anchorY = isTop ? r.startBottom : r.startY;
+    const deltaW = (isLeft ? -dx : dx);
+    const deltaH = (isTop ? -dy : dy);
+    const scaleDelta = (deltaW * 0.6 + deltaH * 1.4) / Math.max(420, r.startW * 0.45);
+    const availW = isLeft ? anchorX : (1920 - anchorX);
+    const availH = isTop ? anchorY : (1080 - anchorY);
+    const maxScale = Math.min(3, availW / r.startBoxWidth, availH / TICKER_BASE_HEIGHT);
+    nextScale = Math.round(clamp(r.startScale * (1 + scaleDelta), 0.25, Math.max(0.25, maxScale)) * 100) / 100;
+    const nextW = r.startBoxWidth * nextScale;
+    const nextH = TICKER_BASE_HEIGHT * nextScale;
+    nextX = Math.round(clamp(isLeft ? anchorX - nextW : anchorX, 0, Math.max(0, 1920 - nextW)));
+    nextY = Math.round(clamp(isTop ? anchorY - nextH : anchorY, 0, Math.max(0, 1080 - nextH)));
+  }
+
+  const changed = [
+    setOne('ticker', 'boxWidth', nextBoxWidth),
+    setOne('ticker', 'scale', nextScale),
+    setOne('ticker', 'x', nextX),
+    setOne('ticker', 'y', nextY),
+  ].some(Boolean);
+  if (!changed) return;
+
+  saveError = '';
+  const mod = settings.modules.ticker;
+  previewRenderers.ticker.update(mod);
+  const pos = MODULES.ticker.position;
+  updateRange(pos.xRange, mod.x);
+  setInput(pos.x, mod.x);
+  updateRange(pos.yRange, mod.y);
+  setInput(pos.y, mod.y);
+  updateRange('tickerScale', Math.round(mod.scale * 100));
+  setInput('tickerScaleNumber', Math.round(mod.scale * 100));
+  updateRange('tickerBoxWidth', mod.boxWidth);
+  setInput('tickerBoxWidthNumber', mod.boxWidth);
+  $('summaryX').textContent = mod.x;
+  $('summaryY').textContent = mod.y;
+  $('summaryScale').textContent = `${Math.round(mod.scale * 100)}%`;
+  updateTickerTransformHud(r.handle, mod.scale, mod.boxWidth);
+  syncTickerTransformBox({ overrideX: mod.x, overrideY: mod.y });
+
+  const wait = DRAG_SEND_MS - (performance.now() - lastDragSend);
+  if (wait <= 0) sendDragPosition();
+  else if (!dragSendTimer) dragSendTimer = setTimeout(sendDragPosition, wait);
+}
+
+function syncTickerTransformBox({ overrideX, overrideY } = {}) {
+  const box = ensureTickerTransformBox();
+  if (!box) return;
+  const visible = Boolean(
+    hasServerState &&
+    !layoutLocked &&
+    getCurtainState().mode === 'off' &&
+    activeModule === 'ticker' &&
+    moduleIsShowing('ticker')
+  );
+  box.hidden = !visible;
+  if (!visible) return;
+  const renderer = previewRenderers.ticker;
+  const tickerEl = renderer.element;
+  const bounds = renderer.getBounds();
+  let visualX;
+  let visualY;
+  if (Number.isFinite(overrideX) && Number.isFinite(overrideY)) {
+    visualX = overrideX;
+    visualY = overrideY;
+  } else {
+    const baseLeft = parseFloat(tickerEl.style.left) || settings.modules.ticker.x || 0;
+    const baseTop = parseFloat(tickerEl.style.top) || settings.modules.ticker.y || 0;
+    const off = avoidance.offsets().ticker || { dx: 0, dy: 0 };
+    visualX = baseLeft + off.dx;
+    visualY = baseTop + off.dy;
+  }
+  const pad = 5;
+  const boxW = Math.max(24, bounds.width * previewZoom) + pad * 2;
+  const boxH = Math.max(16, bounds.height * previewZoom) + pad * 2;
+  box.style.left = `${previewCanvasLeft + visualX * previewZoom - pad}px`;
+  box.style.top = `${previewCanvasTop + visualY * previewZoom - pad}px`;
+  box.style.width = `${boxW}px`;
+  box.style.height = `${boxH}px`;
+  box.classList.toggle('is-compact-h', boxH < 46);
 }
 
 function bindGlobalControls() {
@@ -2455,11 +2733,67 @@ function bindGlobalControls() {
   }
   new MutationObserver(applyBackground).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   applyBackground();
-  $('copyOutputUrl').addEventListener('click', async () => {
+  // 收拢式 OBS 胶囊菜单：支持鼠标悬浮自动展开、移入菜单内保持、移出平滑收起（兼顾点击与 Esc）
+  const obsMenuWrap = $('obsMenuWrap');
+  const obsMenuTrigger = $('obsMenuTrigger');
+  const obsMenuPopover = $('obsMenuPopover');
+  let obsHoverCloseTimer = 0;
+  let obsMenuPinnedByClick = false;
+  const setObsMenuOpen = (open, { pinned = false } = {}) => {
+    if (!obsMenuTrigger || !obsMenuPopover) return;
+    clearTimeout(obsHoverCloseTimer);
+    obsHoverCloseTimer = 0;
+    const wasHidden = obsMenuPopover.hidden;
+    obsMenuPinnedByClick = open ? pinned : false;
+    obsMenuPopover.hidden = !open;
+    obsMenuTrigger.setAttribute('aria-expanded', String(open));
+    if (open && wasHidden) brandCenter?.refreshDiagnostics();
+  };
+  const scheduleObsHoverClose = () => {
+    if (obsMenuPinnedByClick) return;
+    clearTimeout(obsHoverCloseTimer);
+    obsHoverCloseTimer = setTimeout(() => {
+      obsHoverCloseTimer = 0;
+      setObsMenuOpen(false);
+    }, 150);
+  };
+  obsMenuWrap?.addEventListener('pointerenter', (event) => {
+    if (event.pointerType === 'touch') return;
+    clearTimeout(obsHoverCloseTimer);
+    obsHoverCloseTimer = 0;
+    setObsMenuOpen(true, { pinned: obsMenuPinnedByClick });
+  });
+  obsMenuWrap?.addEventListener('pointerleave', (event) => {
+    if (event.pointerType === 'touch') return;
+    obsMenuPinnedByClick = false;
+    scheduleObsHoverClose();
+  });
+  obsMenuTrigger?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const isOpen = !obsMenuPopover?.hidden;
+    if (isOpen && obsMenuPinnedByClick) setObsMenuOpen(false);
+    else setObsMenuOpen(true, { pinned: true });
+  });
+  document.addEventListener('click', (event) => {
+    if (!obsMenuPopover || obsMenuPopover.hidden) return;
+    if (obsMenuWrap && !obsMenuWrap.contains(event.target)) setObsMenuOpen(false);
+  });
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && obsMenuPopover && !obsMenuPopover.hidden) {
+      setObsMenuOpen(false);
+      obsMenuTrigger?.focus({ preventScroll: true });
+    }
+  });
+  $('openObsPreflight')?.addEventListener('click', () => {
+    setObsMenuOpen(false);
+    brandCenter?.open({ tab: 'access' });
+  });
+  $('copyOutputUrl')?.addEventListener('click', async () => {
     const url = `${location.origin}/overlay.html`;
+    const labelTarget = $('copyOutputUrl').querySelector('.obs-menu-item-main') || $('copyOutputUrl');
     try {
       await navigator.clipboard.writeText(url);
-      flashCopyDone($('copyOutputUrl'), '已复制地址');
+      flashCopyDone(labelTarget, '已复制地址');
       toast(`已复制 OBS 输出地址：${url}`);
     } catch {
       toast(`OBS 浏览器来源地址：${url}`);
@@ -2467,9 +2801,10 @@ function bindGlobalControls() {
   });
   $('copyDockUrl')?.addEventListener('click', async () => {
     const url = `${location.origin}/dock.html`;
+    const labelTarget = $('copyDockUrl').querySelector('.obs-menu-item-main') || $('copyDockUrl');
     try {
       await navigator.clipboard.writeText(url);
-      flashCopyDone($('copyDockUrl'), '已复制面板');
+      flashCopyDone(labelTarget, '已复制面板');
       toast(`已复制 OBS 停靠面板地址：${url}`);
     } catch {
       toast(`OBS 停靠面板地址：${url}`);
@@ -2479,6 +2814,7 @@ function bindGlobalControls() {
   $('lockLayoutToggle').addEventListener('change', (event) => {
     layoutLocked = event.target.checked;
     $('previewStage').classList.toggle('is-locked', layoutLocked);
+    syncTickerTransformBox();
   });
   $('autoAvoidToggle').addEventListener('change', (event) => {
     const autoAvoid = event.target.checked;
@@ -2597,12 +2933,38 @@ function initDawnEnhancements() {
   }
 }
 
+const micGuard = createLocalMicGuard({ showBanner: true });
+const brandCenter = createBrandCenter({
+  triggerBtn: $('brandCenterBtn'),
+  pageRole: 'control',
+  getSettings: () => settings,
+  isConnected: () => ready && socket?.readyState === WebSocket.OPEN,
+  sendCommand: (packet) => {
+    if (!ready || socket?.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify(packet));
+    return true;
+  },
+  micGuard,
+  onToast: (msg) => toast(msg),
+  onDiagnostics: (diag) => {
+    const onlineCount = diag?.clients?.overlay ?? 0;
+    const dot = $('obsOnlineDot');
+    const statusEl = $('obsMenuStatus');
+    if (dot) dot.classList.toggle('is-online', onlineCount > 0);
+    if (statusEl) {
+      statusEl.textContent = onlineCount > 0 ? `OBS 已接入 ${onlineCount} 路画面` : '尚未检测到 OBS 画面接入';
+      statusEl.classList.toggle('is-online', onlineCount > 0);
+    }
+  },
+});
+
 populateAnimationSelects();
 bindPicker();
 bindFields();
 initDawnEnhancements();
 bindDrag();
 bindGlobalControls();
+micGuard.start();
 const hydrated = loadSnapshot();
 connectGraceTimer = setTimeout(endConnectGrace, CONNECT_GRACE_MS);
 if (hydrated) {

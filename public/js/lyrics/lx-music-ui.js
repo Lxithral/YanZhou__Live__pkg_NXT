@@ -2,9 +2,15 @@ import { attachSlidingSegmented } from '../core/dawn-ui.js';
 import { composeCleanedLrc, DEFAULT_CLEAN_OPTIONS, detectLyricFeatures, formatStamp } from './lrc-cleaner.js';
 import { buildLyricDocument, hasLrcSyntaxHazard, isLine, jsonBytes, LYRIC_BYTES, parseLrc } from './lyrics-model.js';
 
-// 升级版本号：重置旧缓存，让歌词去除三项默认全部不勾选
-const CLEAN_OPTS_KEY = 'yanzhou.lxCleanOpts.v2';
 const DEMO_QUERIES = ['海阔天空 Beyond', '绿光 孙燕姿', '富士山下 陈奕迅'];
+const DEFAULT_SOURCE = 'wy';
+const SOURCE_NAMES = Object.freeze({
+  wy: '网易云',
+  tx: 'QQ',
+  kw: '酷我',
+  kg: '酷狗',
+  mg: '咪咕',
+});
 
 const NOTE_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 12.2V4.1l6.5-1.4v8.1"/><circle cx="4.5" cy="12.2" r="2"/><circle cx="11" cy="10.8" r="2"/></svg>';
@@ -22,29 +28,8 @@ const REASON_LABELS = Object.freeze({
   other: '清理',
 });
 
-function readSavedCleanOptions() {
-  try {
-    const raw = localStorage.getItem(CLEAN_OPTS_KEY);
-    if (!raw) return { ...DEFAULT_CLEAN_OPTIONS };
-    const parsed = JSON.parse(raw);
-    return {
-      includeWord: parsed.includeWord ?? DEFAULT_CLEAN_OPTIONS.includeWord,
-      includeTranslation: parsed.includeTranslation ?? DEFAULT_CLEAN_OPTIONS.includeTranslation,
-      stripCantonesePhonetic: parsed.stripCantonesePhonetic ?? DEFAULT_CLEAN_OPTIONS.stripCantonesePhonetic,
-      stripEnglishTranslation: parsed.stripEnglishTranslation ?? DEFAULT_CLEAN_OPTIONS.stripEnglishTranslation,
-      stripCredits: parsed.stripCredits ?? DEFAULT_CLEAN_OPTIONS.stripCredits,
-    };
-  } catch {
-    return { ...DEFAULT_CLEAN_OPTIONS };
-  }
-}
-
-function saveCleanOptions(opts) {
-  try {
-    localStorage.setItem(CLEAN_OPTS_KEY, JSON.stringify(opts));
-  } catch {
-    // 隐私模式静默忽略
-  }
+function createDefaultCleanOptions() {
+  return { ...DEFAULT_CLEAN_OPTIONS };
 }
 
 function sanitizeFilename(title, artist) {
@@ -129,9 +114,10 @@ export function createLxMusicStudio({
   const labelCantonese = q('lx-label-cantonese');
   const labelEnglish = q('lx-label-english');
   const labelCredits = q('lx-label-credits');
-  const cleanStatWrap = q('lx-clean-stat-wrap');
   const cleanStat = q('lx-clean-stat');
-  const cleanedPopover = q('lx-cleaned-popover');
+  const cleanedPane = q('lx-cleaned-pane');
+  const cleanedPaneCount = q('lx-cleaned-pane-count');
+  const cleanedListEl = q('lx-cleaned-list');
 
   const viewSwitchEl = q('lx-view-switch');
   const viewBtns = [...dialog.querySelectorAll('[data-lx-view]')];
@@ -171,9 +157,10 @@ export function createLxMusicStudio({
   const viewSeg = attachSlidingSegmented(viewSwitchEl);
 
   let activePage = 'search'; // 'search' | 'refine'
-  let activeSource = 'all';
+  let activeSource = DEFAULT_SOURCE;
   let activeView = 'preview';
-  let cleanOptions = readSavedCleanOptions();
+  let cleanOptions = createDefaultCleanOptions();
+  let restoredCleanKeys = new Set();
   let boundProgram = null; // { id, number, title, performer }
 
   let tracks = [];
@@ -181,10 +168,12 @@ export function createLxMusicStudio({
   let selectedTrack = null;
   let currentLyricPayload = null;
   let currentFeatures = null;
+  let currentEffectiveOptions = createDefaultCleanOptions();
   let currentCleaned = null;
   let currentDoc = [];
   let currentFits = false;
   let busyAction = false;
+  let lastSearchedQuery = '';
 
   // 同窗精修页状态
   let refineEntries = [];
@@ -200,7 +189,7 @@ export function createLxMusicStudio({
   let dustCommitTimer = 0;
   let dustPendingCommit = null;
   let closingTimer = 0;
-  let popoverHideTimer = 0;
+  const searchResultCache = new Map();
   const lyricCache = new Map();
 
   function cancelDustAnim({ flush = false } = {}) {
@@ -230,7 +219,7 @@ export function createLxMusicStudio({
     lyricSeq += 1;
     searchBtn.disabled = false;
     cancelDustAnim();
-    hideCleanedPopover(true);
+    setCleanedPaneOpen(false);
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     if (reduced) {
       dialog.close();
@@ -254,16 +243,21 @@ export function createLxMusicStudio({
       pageSearch.hidden = target !== 'search';
       pageRefine.hidden = target !== 'refine';
       dialog.dataset.lxPage = target;
+      if (target !== 'search') setCleanedPaneOpen(false);
       return;
     }
     cancelDustAnim();
-    hideCleanedPopover(true);
     activePage = target;
     dialog.dataset.lxPage = target;
     pageSearch.hidden = target !== 'search';
     pageRefine.hidden = target !== 'refine';
     pageSearch.classList.remove('is-enter-left', 'is-enter-right');
     pageRefine.classList.remove('is-enter-left', 'is-enter-right');
+    if (target !== 'search') {
+      setCleanedPaneOpen(false);
+    } else {
+      syncCleanedPane(currentCleaned?.removedItems || [], currentEffectiveOptions);
+    }
     if (animate) {
       const entering = target === 'refine' ? pageRefine : pageSearch;
       const cls = target === 'refine' ? 'is-enter-right' : 'is-enter-left';
@@ -278,67 +272,115 @@ export function createLxMusicStudio({
     }
   }
 
-  /* ─────────────── 已清理 DawnUI 悬停浮卡 ─────────────── */
-  function hideCleanedPopover(immediate = false) {
-    clearTimeout(popoverHideTimer);
-    popoverHideTimer = 0;
-    if (!cleanedPopover) return;
-    if (immediate) {
-      cleanedPopover.hidden = true;
-      cleanStatWrap?.classList.remove('is-popover-open');
-      return;
-    }
-    popoverHideTimer = setTimeout(() => {
-      popoverHideTimer = 0;
-      cleanedPopover.hidden = true;
-      cleanStatWrap?.classList.remove('is-popover-open');
-    }, 80);
+  /* ─────────────── 右侧第 3 列：已清理内容 DawnUI 动画侧边窗 ─────────────── */
+  function hasAnyCleanChecked(effective = currentEffectiveOptions) {
+    return Boolean(
+      effective?.stripCantonesePhonetic ||
+      effective?.stripEnglishTranslation ||
+      effective?.stripCredits
+    );
   }
 
-  function showCleanedPopover() {
-    clearTimeout(popoverHideTimer);
-    popoverHideTimer = 0;
-    if (!cleanedPopover || !currentCleaned?.removedItems?.length) return;
-    cleanedPopover.hidden = false;
-    cleanStatWrap?.classList.add('is-popover-open');
+  function setCleanedPaneOpen(open) {
+    const show = Boolean(open && activePage === 'search');
+    dialog.classList.toggle('has-cleaned-pane', show);
+    if (cleanedPane) cleanedPane.setAttribute('aria-hidden', String(!show));
   }
 
-  function populateCleanedPopover(items) {
-    if (!cleanedPopover) return;
-    if (!items?.length) {
-      cleanedPopover.replaceChildren();
-      hideCleanedPopover(true);
+  let lastCleanedKeysSig = '';
+
+  function syncCleanedPane(items, effective = currentEffectiveOptions) {
+    if (!cleanedPane || !cleanedListEl) return;
+    const list = Array.isArray(items) ? items : [];
+    const shouldShow = activePage === 'search' && hasAnyCleanChecked(effective) && list.length > 0;
+    const activeRemovedCount = list.filter((it) => !it.restored).length;
+    const restoredCount = list.length - activeRemovedCount;
+    if (cleanedPaneCount) {
+      cleanedPaneCount.textContent = restoredCount > 0
+        ? `${activeRemovedCount} 删 · ${restoredCount} 还原`
+        : `${activeRemovedCount} 项`;
+    }
+    if (!shouldShow) {
+      setCleanedPaneOpen(false);
+      if (!list.length) {
+        cleanedListEl.replaceChildren();
+        lastCleanedKeysSig = '';
+      }
       return;
     }
-    const head = document.createElement('div');
-    head.className = 'lx-cleaned-pop-head';
-    head.innerHTML = `<span>已清理内容明细</span><small>共 ${items.length} 项</small>`;
 
-    const list = document.createElement('ul');
-    list.className = 'lx-cleaned-list';
+    const wasOpen = dialog.classList.contains('has-cleaned-pane');
+    const keysSig = list.map((it) => it.key || `${it.startMs}:${it.text}`).join('\n');
+
+    // 同批条目仅切换单句还原态时，严格原地更新状态与徽标，不重建 DOM、不重播入场动画、不跳动滚动条
+    if (wasOpen && keysSig === lastCleanedKeysSig && cleanedListEl.children.length === list.length) {
+      list.forEach((item, idx) => {
+        const btn = cleanedListEl.children[idx]?.querySelector('.lx-cleaned-item');
+        if (!btn) return;
+        const nextRestored = Boolean(item.restored);
+        btn.classList.toggle('is-restored', nextRestored);
+        btn.setAttribute('aria-pressed', String(nextRestored));
+        btn.disabled = item.restorable === false;
+        const tag = btn.querySelector('.lx-cleaned-tag');
+        if (tag) {
+          tag.className = `lx-cleaned-tag is-${nextRestored ? 'restored' : (item.reason || 'other')}`;
+          tag.textContent = nextRestored
+            ? '已还原'
+            : `${REASON_LABELS[item.reason] || '清理'}${item.scope === 'inline' ? '·行内' : ''}`;
+        }
+      });
+      return;
+    }
+
+    const existingKeys = new Set(
+      [...cleanedListEl.querySelectorAll('.lx-cleaned-item')].map((el) => el.dataset.cleanKey).filter(Boolean),
+    );
+    const prevScroll = cleanedListEl.scrollTop;
     const frag = document.createDocumentFragment();
-    for (const item of items) {
+    list.forEach((item, idx) => {
       const li = document.createElement('li');
-      li.className = 'lx-cleaned-item';
+      const isNewEntry = !wasOpen || !item.key || !existingKeys.has(item.key);
+      li.className = isNewEntry ? 'lx-cleaned-entry is-entering' : 'lx-cleaned-entry';
+      if (isNewEntry) li.style.setProperty('--stagger-i', String(Math.min(idx, 12)));
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `lx-cleaned-item${item.restored ? ' is-restored' : ''}`;
+      btn.dataset.cleanKey = item.key || '';
+      btn.setAttribute('aria-pressed', String(Boolean(item.restored)));
+      btn.disabled = item.restorable === false;
+
       const tag = document.createElement('span');
-      tag.className = `lx-cleaned-tag is-${item.reason || 'other'}`;
-      tag.textContent = `${REASON_LABELS[item.reason] || '清理'}${item.scope === 'inline' ? '·行内' : ''}`;
+      tag.className = `lx-cleaned-tag is-${item.restored ? 'restored' : (item.reason || 'other')}`;
+      tag.textContent = item.restored
+        ? '已还原'
+        : `${REASON_LABELS[item.reason] || '清理'}${item.scope === 'inline' ? '·行内' : ''}`;
       const time = document.createElement('span');
       time.className = 'lx-cleaned-time';
       time.textContent = item.timeText || '--:--';
       const txt = document.createElement('span');
       txt.className = 'lx-cleaned-text';
       txt.textContent = item.text;
-      li.append(tag, time, txt);
-      frag.append(li);
-    }
-    list.append(frag);
-    cleanedPopover.replaceChildren(head, list);
-  }
+      btn.append(tag, time, txt);
 
-  if (cleanedPopover) {
-    cleanedPopover.addEventListener('pointerenter', () => showCleanedPopover());
-    cleanedPopover.addEventListener('pointerleave', () => hideCleanedPopover(false));
+      if (item.restorable !== false && item.key) {
+        btn.addEventListener('click', () => {
+          if (restoredCleanKeys.has(item.key)) {
+            restoredCleanKeys.delete(item.key);
+          } else {
+            restoredCleanKeys.add(item.key);
+          }
+          recomputeCleanedLyric({ animateDiff: true });
+        });
+      }
+
+      li.append(btn);
+      frag.append(li);
+    });
+    cleanedListEl.replaceChildren(frag);
+    if (wasOpen) cleanedListEl.scrollTop = prevScroll;
+    lastCleanedKeysSig = keysSig;
+    setCleanedPaneOpen(true);
   }
 
   /* ─────────────── Telegram / DawnUI 粒子消散引擎 ─────────────── */
@@ -637,7 +679,7 @@ export function createLxMusicStudio({
       stageTitle.textContent = '选择左侧歌曲预览歌词';
       stageSub.textContent = '自动识别逐字时间轴、粤语注音与双语译文';
       stageTags.innerHTML =
-        '<span class="lx-meta-pill">支持 5 源聚合</span><span class="lx-meta-pill">按需智能清洗</span>';
+        '<span class="lx-meta-pill">按平台单源请求</span><span class="lx-meta-pill">按需智能清洗</span>';
       return;
     }
     fillCoverContainer(stageCover, selectedTrack.cover, selectedTrack.title);
@@ -788,7 +830,7 @@ export function createLxMusicStudio({
   function renderCleanStatSummary() {
     const rem = currentCleaned.removed;
     const items = currentCleaned.removedItems || [];
-    populateCleanedPopover(items);
+    syncCleanedPane(items, currentEffectiveOptions);
 
     const detailParts = [];
     if (rem.phonetic) detailParts.push(`注音 ${rem.phonetic}`);
@@ -797,30 +839,21 @@ export function createLxMusicStudio({
     if (rem.credits) detailParts.push(`制作 ${rem.credits}`);
 
     cleanStat.replaceChildren();
-    if (rem.total > 0) {
+    if ((rem.total > 0 || rem.restored > 0) && hasAnyCleanChecked(currentEffectiveOptions)) {
       cleanStat.append(document.createTextNode(`共 ${currentCleaned.lineCount} 句 · `));
-      const pill = document.createElement('button');
-      pill.type = 'button';
-      pill.className = 'lx-clean-pill';
-      pill.id = 'lx-clean-pill';
-      pill.textContent = `已清理 ${rem.total} 行`;
-      pill.setAttribute('aria-haspopup', 'true');
-      pill.addEventListener('pointerenter', () => showCleanedPopover());
-      pill.addEventListener('pointerleave', () => hideCleanedPopover(false));
-      pill.addEventListener('focus', () => showCleanedPopover());
-      pill.addEventListener('blur', () => hideCleanedPopover(false));
-      pill.addEventListener('click', () => {
-        if (cleanedPopover.hidden) showCleanedPopover();
-        else hideCleanedPopover(true);
-      });
-      cleanStat.append(pill);
+      const badge = document.createElement('span');
+      badge.className = 'lx-clean-badge';
+      badge.textContent = rem.restored > 0
+        ? `已清理 ${rem.total} 项 · 还原 ${rem.restored}`
+        : `已清理 ${rem.total} 项`;
+      cleanStat.append(badge);
       if (detailParts.length) {
         cleanStat.append(document.createTextNode(`（${detailParts.join(' · ')}）`));
       }
-    } else if (!currentCleaned.isHanPrimarySong && cleanOptions.stripEnglishTranslation) {
+    } else if (!currentCleaned.isHanPrimarySong && currentEffectiveOptions.stripEnglishTranslation) {
       cleanStat.textContent = `共 ${currentCleaned.lineCount} 句 · 纯外文原唱自动保护中`;
     } else {
-      cleanStat.textContent = `共 ${currentCleaned.lineCount} 句 · 已就绪`;
+      cleanStat.textContent = `共 ${currentCleaned.lineCount} 句 · 勾选清洗项可在右侧展开清理明细`;
     }
   }
 
@@ -829,14 +862,15 @@ export function createLxMusicStudio({
 
     if (!selectedTrack || !currentLyricPayload || !currentLyricPayload.rawLrc) {
       currentFeatures = null;
+      currentEffectiveOptions = createDefaultCleanOptions();
       currentCleaned = null;
       currentDoc = [];
       currentFits = false;
-      populateCleanedPopover([]);
+      syncCleanedPane([], currentEffectiveOptions);
       applyCheckboxAvailability(null);
-      cleanStat.textContent = selectedTrack ? '该曲目暂无可用时间轴歌词，可尝试切换其他音源' : '勾选清洗选项后将即时刷新预览与导出';
+      cleanStat.textContent = selectedTrack ? '该曲目暂无可用时间轴歌词，可切换上方其他平台音源' : '勾选清洗选项后将在右侧展开清理明细';
       placeholderEl.textContent = selectedTrack
-        ? '当前音源未返回歌词，请在左侧改选其他平台版本（如网易云 / 酷狗 / QQ）'
+        ? '当前音源未返回歌词，请切换上方其他平台标签（网易云 / QQ / 酷我 / 酷狗 / 咪咕）'
         : '从左侧搜索并点选任意歌曲，即可实时预览并清洗 LRC 歌词';
       renderStageHero();
       renderLyricBody();
@@ -853,6 +887,7 @@ export function createLxMusicStudio({
       artist: selectedTrack.artist,
     });
     const effectiveOptions = applyCheckboxAvailability(currentFeatures);
+    currentEffectiveOptions = effectiveOptions;
 
     currentCleaned = composeCleanedLrc({
       rawLrc: currentLyricPayload.rawLrc,
@@ -863,6 +898,7 @@ export function createLxMusicStudio({
       artist: selectedTrack.artist,
       durationMs: selectedTrack.durationMs,
       options: effectiveOptions,
+      restoredKeys: restoredCleanKeys,
     });
 
     const parsedEntries = parseLrc(currentCleaned.text);
@@ -1067,9 +1103,9 @@ export function createLxMusicStudio({
     box.className = 'lx-empty-box';
 
     const title = document.createElement('strong');
-    title.textContent = missing.length ? '以下待演节目尚未配词，点一下即可开搜' : '跨 5 大平台聚合搜索 LRC 歌词';
+    title.textContent = missing.length ? '以下待演节目尚未配词，点一下即可开搜' : '按平台单源搜索 LRC 歌词';
     const desc = document.createElement('span');
-    desc.textContent = '支持网易云、QQ、酷我、酷狗、咪咕同步搜词，可按需勾选智能清洗';
+    desc.textContent = '点选上方平台标签按需请求，避免并发超限；歌词清洗默认不勾选';
 
     const chips = document.createElement('div');
     chips.className = 'lx-chip-group';
@@ -1177,6 +1213,13 @@ export function createLxMusicStudio({
     trackListEl.replaceChildren(frag);
   }
 
+  function clearSourceCounts() {
+    for (const el of sourceTabsEl.querySelectorAll('.lx-source-count')) {
+      el.textContent = '';
+    }
+    sourceSeg.sync(true);
+  }
+
   function updateSourceCounts(sourcesMeta = {}) {
     let totalCount = 0;
     let failedCount = 0;
@@ -1186,11 +1229,7 @@ export function createLxMusicStudio({
       const btn = sourceTabsEl.querySelector(`[data-lx-source="${src}"] .lx-source-count`);
       if (btn) btn.textContent = info?.ok ? String(info.count || 0) : '!';
     }
-    const allBadge = sourceTabsEl.querySelector('[data-lx-source="all"] .lx-source-count');
-    if (allBadge && activeSource === 'all') {
-      allBadge.textContent = tracks.length ? String(tracks.length) : '';
-    }
-    sourceHealth.textContent = failedCount > 0 ? `${failedCount} 源超时已自动跳过` : '';
+    sourceHealth.textContent = failedCount > 0 ? `${SOURCE_NAMES[activeSource] || activeSource} 请求超时，可切换其他平台` : '';
     sourceSeg.sync(true);
     return totalCount;
   }
@@ -1199,6 +1238,14 @@ export function createLxMusicStudio({
     if (!track) return;
     cancelDustAnim();
     const key = `${track.source}:${track.id}`;
+    // 切换歌曲时重置 3 项清洗开关为默认未勾选，避免上一首歌的勾选自动带入下一首
+    if (selectedTrackKey !== key) {
+      cleanOptions = createDefaultCleanOptions();
+      currentEffectiveOptions = createDefaultCleanOptions();
+      restoredCleanKeys.clear();
+      applyCheckboxAvailability(null);
+      setCleanedPaneOpen(false);
+    }
     selectedTrackKey = key;
     selectedTrack = track;
     currentLyricPayload = null;
@@ -1266,9 +1313,35 @@ export function createLxMusicStudio({
     }
   }
 
+  function applySearchResult(data) {
+    tracks = Array.isArray(data.list) ? data.list : [];
+    const srcLabel = SOURCE_NAMES[activeSource] || activeSource;
+    resultsSummary.innerHTML = tracks.length
+      ? `${srcLabel} 找到 <strong>${tracks.length}</strong> 首候选曲目`
+      : `${srcLabel} 未找到相关歌曲`;
+    updateSourceCounts(data.sources || {});
+    renderTrackList();
+
+    if (tracks.length) {
+      selectTrack(tracks[0]);
+    } else {
+      selectedTrackKey = '';
+      selectedTrack = null;
+      currentLyricPayload = null;
+      cleanOptions = createDefaultCleanOptions();
+      recomputeCleanedLyric({ animateDiff: false });
+      setStatus(`${srcLabel} 未搜到结果，可切换其他平台标签`);
+    }
+  }
+
   async function runSearch(rawQuery) {
     const query = String(rawQuery ?? searchInput.value).trim();
     searchClear.hidden = !query;
+    const queryKey = query.toLowerCase();
+    if (queryKey !== lastSearchedQuery) {
+      lastSearchedQuery = queryKey;
+      clearSourceCounts();
+    }
     if (!query) {
       if (searchAbort) { searchAbort.abort(); searchAbort = null; }
       if (lyricAbort) { lyricAbort.abort(); lyricAbort = null; }
@@ -1279,10 +1352,20 @@ export function createLxMusicStudio({
       selectedTrackKey = '';
       selectedTrack = null;
       currentLyricPayload = null;
-      resultsSummary.textContent = '输入歌名即可跨平台搜词';
+      cleanOptions = createDefaultCleanOptions();
+      resultsSummary.textContent = '输入歌名即可按平台单源搜词';
       sourceHealth.textContent = '';
       renderInitialSuggestions();
       recomputeCleanedLyric({ animateDiff: false });
+      return;
+    }
+
+    const cacheKey = `${activeSource}|${queryKey}`;
+    if (searchResultCache.has(cacheKey)) {
+      if (searchAbort) { searchAbort.abort(); searchAbort = null; }
+      searchSeq += 1;
+      searchBtn.disabled = false;
+      applySearchResult(searchResultCache.get(cacheKey));
       return;
     }
 
@@ -1290,11 +1373,12 @@ export function createLxMusicStudio({
     searchAbort = new AbortController();
     const mySeq = ++searchSeq;
 
+    const srcLabel = SOURCE_NAMES[activeSource] || activeSource;
     searchBtn.disabled = true;
-    resultsSummary.textContent = `正在搜索「${query}」…`;
+    resultsSummary.textContent = `正在从「${srcLabel}」搜索「${query}」…`;
     sourceHealth.textContent = '';
     renderSearchSkeleton();
-    setStatus('正在跨平台搜歌…');
+    setStatus(`正在请求 ${srcLabel}…`);
 
     const params = new URLSearchParams({
       q: query,
@@ -1309,22 +1393,10 @@ export function createLxMusicStudio({
       if (!res.ok || !data.ok) {
         throw new Error(data.message || `HTTP ${res.status}`);
       }
-      tracks = Array.isArray(data.list) ? data.list : [];
-      resultsSummary.innerHTML = tracks.length
-        ? `找到 <strong>${tracks.length}</strong> 首候选曲目`
-        : '未找到相关歌曲';
-      updateSourceCounts(data.sources || {});
-      renderTrackList();
-
-      if (tracks.length) {
-        selectTrack(tracks[0]);
-      } else {
-        selectedTrackKey = '';
-        selectedTrack = null;
-        currentLyricPayload = null;
-        recomputeCleanedLyric({ animateDiff: false });
-        setStatus('未搜到结果，请换关键词或音源');
+      if (Array.isArray(data.list) && data.list.length > 0) {
+        searchResultCache.set(cacheKey, data);
       }
+      applySearchResult(data);
     } catch (err) {
       if (err?.name === 'AbortError' || mySeq !== searchSeq) return;
       tracks = [];
@@ -1389,7 +1461,6 @@ export function createLxMusicStudio({
     el.addEventListener('change', () => {
       if (el.disabled) return;
       cleanOptions = { ...cleanOptions, [key]: el.checked };
-      saveCleanOptions(cleanOptions);
       recomputeCleanedLyric({ animateDiff: true });
     });
   };
@@ -1450,7 +1521,7 @@ export function createLxMusicStudio({
     busyAction = true;
     updateActionButtons();
     const statusFn = activePage === 'refine' ? setRefineStatus : setStatus;
-    statusFn(mode === 'save' ? '正在保存到曲库…' : '正在保存并载入歌词台…');
+    statusFn(mode === 'save' ? '正在保存到曲库并同步封面…' : '正在保存并载入歌词台…');
     try {
       const result = await handler({
         doc,
@@ -1458,6 +1529,7 @@ export function createLxMusicStudio({
         artist: artist || '',
         programId: boundProgram?.id || null,
         replaceId: replaceId || null,
+        coverUrl: selectedTrack?.cover || '',
       });
       const bindNote = result?.boundProgram === true || (result?.boundProgram === undefined && boundProgram)
         ? `并已绑定《${boundProgram?.title || '当前节目'}》`
@@ -1527,18 +1599,18 @@ export function createLxMusicStudio({
     event.preventDefault();
     closeWithAnimation();
   });
-  dialog.addEventListener('click', (event) => {
-    if (event.target === dialog) closeWithAnimation();
-  });
 
   function open({ query = '', program = null } = {}) {
     clearTimeout(closingTimer);
     closingTimer = 0;
     dialog.classList.remove('is-closing');
     boundProgram = program || null;
+    cleanOptions = createDefaultCleanOptions();
+    currentEffectiveOptions = createDefaultCleanOptions();
+    restoredCleanKeys.clear();
     switchPage('search', { animate: false });
     updateProgramBanner();
-    applyCheckboxAvailability(currentFeatures);
+    setCleanedPaneOpen(false);
     if (!dialog.open) dialog.showModal();
     requestAnimationFrame(() => {
       sourceSeg.sync(true);
@@ -1549,10 +1621,11 @@ export function createLxMusicStudio({
       searchClear.hidden = false;
       runSearch(query);
     } else if (!tracks.length) {
+      applyCheckboxAvailability(null);
       renderInitialSuggestions();
       recomputeCleanedLyric({ animateDiff: false });
     } else {
-      updateActionButtons();
+      recomputeCleanedLyric({ animateDiff: false });
     }
     searchInput.focus();
     searchInput.select();

@@ -284,7 +284,7 @@ test('lxmusic-format: parses Kuwo bilingual lrclist, QQ Base64 LRC & Migu MRC', 
   assert.ok(mg.wordLrc.includes('[00:10.000]<00:10.000>烟<00:10.500>洲<00:11.100>中<00:11.500>学'));
 });
 
-test('lxmusic-service: aggregates sources concurrently, degrades gracefully on source failure & blocks non-Migu URLs', async () => {
+test('lxmusic-service: searches single source on demand without fan-out, degrades gracefully on failure & blocks non-Migu URLs', async () => {
   let fetchedUrls = [];
   const fakeFetch = async (url) => {
     fetchedUrls.push(String(url));
@@ -320,18 +320,31 @@ test('lxmusic-service: aggregates sources concurrently, degrades gracefully on s
         },
       };
     }
-    // 其余音源模拟超时/故障
     throw new Error('simulated upstream error');
   };
 
   const svc = createLxMusicService({ fetchImpl: fakeFetch, timeoutMs: 2000 });
-  const res = await svc.search({ query: '海阔天空', source: 'all', limit: 10 });
-  assert.equal(res.list.length, 2);
-  assert.equal(res.sources.wy.ok, true);
-  assert.equal(res.sources.kg.ok, true);
-  assert.equal(res.sources.tx.ok, false);
-  assert.equal(res.sources.kw.ok, false);
-  assert.equal(res.sources.mg.ok, false);
+  // 默认单源 wy：只请求网易云，不并发请求其他平台
+  const resWy = await svc.search({ query: '海阔天空', source: 'wy', limit: 10 });
+  assert.equal(resWy.source, 'wy');
+  assert.equal(resWy.list.length, 1);
+  assert.deepEqual(Object.keys(resWy.sources), ['wy']);
+  assert.equal(resWy.sources.wy.ok, true);
+  assert.ok(fetchedUrls.every((u) => u.includes('music.163.com')));
+
+  // 切换到 kg 后才请求酷狗
+  fetchedUrls = [];
+  const resKg = await svc.search({ query: '海阔天空', source: 'kg', limit: 10 });
+  assert.equal(resKg.source, 'kg');
+  assert.equal(resKg.list.length, 1);
+  assert.deepEqual(Object.keys(resKg.sources), ['kg']);
+  assert.equal(resKg.sources.kg.ok, true);
+  assert.ok(fetchedUrls.every((u) => u.includes('songsearch.kugou.com')));
+
+  // 失败单源优雅降级，不抛错
+  const resTx = await svc.search({ query: '海阔天空', source: 'tx', limit: 10 });
+  assert.equal(resTx.list.length, 0);
+  assert.equal(resTx.sources.tx.ok, false);
 
   // SSRF 防护：传入非咪咕域名不得发起 fetch
   fetchedUrls = [];
@@ -564,9 +577,179 @@ test('regression: entity bounds, YRC inline parens, negative offset length, and 
 
     const hugeRes = await originalFetch(`${base}/api/lxmusic/cover?url=${encodeURIComponent('https://y.gtimg.cn/huge.png')}`);
     assert.equal(hugeRes.status, 413);
+
+    // 5. /api/lxmusic/search rejects source=all to enforce single-source on-demand search
+    const allRes = await originalFetch(`${base}/api/lxmusic/search?q=test&source=all`);
+    assert.equal(allRes.status, 400);
+
+    // 6. Saving a song with coverUrl downloads and serves local cover via /api/lyrics/cover/:id
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    const inbox = [];
+    ws.on('message', (d) => inbox.push(JSON.parse(d.toString())));
+    const waitMsg = (pred) => new Promise((resolve, reject) => {
+      const deadline = Date.now() + 4000;
+      const tick = () => {
+        const idx = inbox.findIndex(pred);
+        if (idx >= 0) return resolve(inbox.splice(idx, 1)[0]);
+        if (Date.now() > deadline) return reject(new Error('timeout waiting ws msg'));
+        setTimeout(tick, 15);
+      };
+      tick();
+    });
+    await new Promise((r) => ws.once('open', r));
+    await waitMsg((m) => m.type === 'state');
+    ws.send(JSON.stringify({
+      type: 'lyrics:save',
+      id: 'save-cover-1',
+      payload: {
+        title: '带封面歌曲',
+        artist: '测试歌手',
+        coverUrl: 'https://y.gtimg.cn/final.png',
+        doc: [{ start: 0, text: '测试歌词第一句', tokens: [], credit: false }],
+      },
+    }));
+    const saved = await waitMsg((m) => m.type === 'lyrics:saved' && m.id === 'save-cover-1');
+    assert.ok(saved.song.coverUrl.startsWith(`/api/lyrics/cover/${saved.song.id}`));
+    const songsMsg = await waitMsg((m) => m.type === 'lyrics:songs' && m.songs.some((s) => s.id === saved.song.id));
+    const entry = songsMsg.songs.find((s) => s.id === saved.song.id);
+    assert.ok(entry.coverUrl.startsWith(`/api/lyrics/cover/${saved.song.id}`));
+    const localCoverRes = await originalFetch(`${base}${entry.coverUrl}`);
+    assert.equal(localCoverRes.status, 200);
+    assert.equal(localCoverRes.headers.get('content-type'), 'image/png');
+    const localBuf = Buffer.from(await localCoverRes.arrayBuffer());
+    assert.deepEqual([...localBuf], [0x89, 0x50, 0x4e, 0x47]);
+    ws.close();
   } finally {
     globalThis.fetch = originalFetch;
     await app.close();
     await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
+});
+
+test('lrc-cleaner: restoredKeys restores individual cleaned lines, rlyric, inline fragments, and tlyric reversibly', () => {
+  const sample = {
+    rawLrc: [
+      '[00:00.000]作词：黄家驹',
+      '[00:01.000]作曲：黄家驹',
+      '[00:10.000]今天我寒夜里看雪飘过 (gam1 tin1 ngo5)',
+      '[00:14.000]怀着冷却了的心窝漂远方',
+    ].join('\n'),
+    rlyric: [
+      '[00:14.000]waai4 zoek6 laang5 koek3 liu5 dik1 sam1 wo1 piu1 jyun5 fong1',
+    ].join('\n'),
+    tlyric: [
+      '[00:10.000]Today I watch the snow drifting in the cold night',
+      '[00:14.000]Drifting far away with a cooled heart',
+    ].join('\n'),
+    title: '海阔天空',
+    artist: 'Beyond',
+    options: {
+      includeWord: false,
+      includeTranslation: true,
+      stripCantonesePhonetic: true,
+      stripEnglishTranslation: true,
+      stripCredits: true,
+    },
+  };
+
+  const cleaned = composeCleanedLrc(sample);
+  assert.equal(cleaned.lineCount, 2);
+  assert.ok(cleaned.removedItems.length >= 5);
+  assert.equal(cleaned.removed.restored, 0);
+
+  const creditItem = cleaned.removedItems.find((i) => i.reason === 'credits' && i.text.includes('作词'));
+  const inlineItem = cleaned.removedItems.find((i) => i.scope === 'inline' && i.reason === 'phonetic');
+  const rlyricItem = cleaned.removedItems.find((i) => i.scope === 'rlyric' && i.reason === 'phonetic');
+  const tlyricItem = cleaned.removedItems.find((i) => i.scope === 'tlyric' && i.reason === 'english' && i.startMs === 10000);
+  assert.ok(creditItem && inlineItem && rlyricItem && tlyricItem);
+
+  const restored = composeCleanedLrc({
+    ...sample,
+    restoredKeys: new Set([creditItem.key, inlineItem.key, rlyricItem.key, tlyricItem.key]),
+  });
+
+  assert.equal(restored.removed.restored, 4);
+  assert.equal(restored.lineCount, 3);
+  assert.ok(restored.text.includes('作词：黄家驹'));
+  assert.ok(!restored.text.includes('作曲：黄家驹'));
+  assert.ok(restored.text.includes('(gam1 tin1 ngo5)'));
+  assert.ok(restored.text.includes('waai4 zoek6 laang5 koek3 liu5'));
+  assert.ok(restored.text.includes('Today I watch the snow drifting in the cold night'));
+  assert.ok(!restored.text.includes('Drifting far away with a cooled heart'));
+
+  const markedRestored = restored.removedItems.filter((i) => i.restored);
+  assert.equal(markedRestored.length, 4);
+  const stillCleaned = restored.removedItems.filter((i) => !i.restored);
+  assert.ok(stillCleaned.some((i) => i.text.includes('作曲')));
+});
+
+test('lrc-cleaner: protects original English chorus/rap in Mandarin songs (e.g. Green Light) and classifies OP/SP/ISRC strictly as credits', () => {
+  const greenLightLrc = [
+    '[00:00.000]作词: 天天',
+    '[00:04.000]Rap: 孙燕姿',
+    '[00:27.520]不同于任何意义 你就是绿光',
+    '[00:30.500]如此的唯一',
+    '[00:32.850]Green Light I\'m searching for you',
+    '[00:37.250]Always 不会却步 喔',
+    '[00:41.830]真爱 不会结束',
+    '[00:45.620]Green Light in my life',
+    '[01:06.540]如此的唯一',
+    '[01:09.050]Maybe it\'s a myth I\'m seeking you say',
+    '[01:10.950]May be it＇s a wild dragon chase anyway 也许这可能是犹如野兽般疯狂的追逐',
+    '[01:13.610]But still , I\'m gonna listen to my heart and try',
+    '[01:15.890]Pack up all my load',
+    '[01:17.470]So long , good-bye',
+    '[02:12.480]啦..........',
+    '[02:17.020]Green light\'s right here',
+    '[03:11.971]制作行政 : 陈韦蒨',
+    '[03:12.280]Rap词 : 孙燕姿',
+    '[03:13.203]OP : Warner/Chappell Music Taiwan Ltd.',
+    '[03:13.356]OP : e-World Music Publishing/BMG Music Publishing Singapore',
+    '[03:13.445]SP : BMG Music Publishing Taiwan',
+    '[03:13.445]ISRC TW-A53-01-2001',
+  ].join('\n');
+
+  const features = detectLyricFeatures({ rawLrc: greenLightLrc, title: '绿光', artist: '孙燕姿' });
+  assert.equal(features.hasCredits, true);
+  assert.equal(features.hasEnglishTranslation, false);
+
+  // 即使强制开启 stripEnglishTranslation 且未开启 stripCredits，也不得把原唱英文句或 OP/SP 版权行误删为英译
+  const onlyEnglish = composeCleanedLrc({
+    rawLrc: greenLightLrc,
+    title: '绿光',
+    artist: '孙燕姿',
+    options: {
+      includeWord: false,
+      includeTranslation: false,
+      stripCantonesePhonetic: false,
+      stripEnglishTranslation: true,
+      stripCredits: false,
+    },
+  });
+  assert.equal(onlyEnglish.removed.english, 0);
+  assert.ok(onlyEnglish.text.includes('Green Light I\'m searching for you'));
+  assert.ok(onlyEnglish.text.includes('Pack up all my load'));
+  assert.ok(onlyEnglish.text.includes('OP : Warner/Chappell Music Taiwan Ltd.'));
+
+  // 勾选 stripCredits 时，OP/SP/ISRC/Rap/制作行政 均准确归类为 credits 清理，原唱英文歌词完整保留
+  const withCredits = composeCleanedLrc({
+    rawLrc: greenLightLrc,
+    title: '绿光',
+    artist: '孙燕姿',
+    options: {
+      includeWord: false,
+      includeTranslation: false,
+      stripCantonesePhonetic: false,
+      stripEnglishTranslation: true,
+      stripCredits: true,
+    },
+  });
+  assert.equal(withCredits.removed.english, 0);
+  assert.equal(withCredits.removed.credits, 8);
+  assert.ok(!withCredits.text.includes('OP :'));
+  assert.ok(!withCredits.text.includes('SP :'));
+  assert.ok(!withCredits.text.includes('ISRC'));
+  assert.ok(!withCredits.text.includes('制作行政'));
+  assert.ok(withCredits.text.includes('Green Light I\'m searching for you'));
+  assert.ok(withCredits.text.includes('Green light\'s right here'));
 });

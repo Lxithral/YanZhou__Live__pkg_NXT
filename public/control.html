@@ -17,7 +17,7 @@
 <body class="control-page is-connect-grace is-hydrating">
   <header class="app-header">
     <div class="brand">
-      <span class="brand-mark" role="img" aria-label="烟洲直播包装"></span>
+      <button type="button" class="brand-mark brand-mark-btn" id="brandCenterBtn" aria-label="打开全局设置与调试中心" aria-haspopup="dialog" aria-expanded="false"></button>
     </div>
     <nav class="page-nav" aria-label="页面">
       <a href="/control.html" aria-current="page"><span class="page-nav-pill" aria-hidden="true"></span><span class="page-nav-label" data-nav-label="control">主控台</span></a>
@@ -93,9 +93,36 @@
       </div>
     </div>
     <div class="header-actions">
-      <a class="button output-link" href="/overlay.html" target="_blank" rel="noopener">打开输出</a>
-      <button type="button" class="button" id="copyOutputUrl">复制 OBS 地址</button>
-      <button type="button" class="button" id="copyDockUrl">复制 OBS 面板</button>
+      <div class="obs-menu" id="obsMenuWrap">
+        <button type="button" class="button obs-menu-trigger" id="obsMenuTrigger" aria-haspopup="menu" aria-expanded="false" aria-controls="obsMenuPopover">
+          <i class="obs-online-dot" id="obsOnlineDot" aria-hidden="true"></i>
+          <span>OBS</span>
+          <svg class="obs-menu-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.6 4.4 6 7.8l3.4-3.4"/></svg>
+        </button>
+        <div class="obs-menu-popover" id="obsMenuPopover" role="menu" aria-label="OBS 接入菜单" hidden>
+          <div class="obs-menu-head">
+            <span class="obs-menu-status" id="obsMenuStatus">检测 OBS 输出状态中…</span>
+            <span class="obs-menu-spec">1920×1080 · 60fps</span>
+          </div>
+          <a class="obs-menu-item output-link" role="menuitem" href="/overlay.html" target="_blank" rel="noopener">
+            <span class="obs-menu-item-main">打开实时输出</span>
+            <span class="obs-menu-item-sub">/overlay.html</span>
+          </a>
+          <button type="button" class="obs-menu-item" role="menuitem" id="copyOutputUrl">
+            <span class="obs-menu-item-main">复制 OBS 画面地址</span>
+            <span class="obs-menu-item-sub">浏览器源 URL</span>
+          </button>
+          <button type="button" class="obs-menu-item" role="menuitem" id="copyDockUrl">
+            <span class="obs-menu-item-main">复制 OBS 停靠面板</span>
+            <span class="obs-menu-item-sub">/dock.html</span>
+          </button>
+          <div class="obs-menu-sep" role="separator"></div>
+          <button type="button" class="obs-menu-item is-accent" role="menuitem" id="openObsPreflight">
+            <span class="obs-menu-item-main">播前自检与局域网地址</span>
+            <span class="obs-menu-item-sub">设置中心 →</span>
+          </button>
+        </div>
+      </div>
       <button type="button" class="button deck-toggle" id="deckToggle" aria-pressed="true"><svg class="deck-toggle-icon" viewBox="0 0 16 16" aria-hidden="true"><rect class="deck-icon-frame" x="1.75" y="2.25" width="12.5" height="11.5" rx="2.25"/><rect class="deck-icon-bar" x="3.5" y="9.6" width="9" height="2.4" rx="1"/></svg><span>导播条</span></button>
       <span class="header-divider" aria-hidden="true"></span>
       <div class="theme-switch dawn-theme-ctl" role="group" aria-label="界面主题">
@@ -298,7 +325,7 @@
         <div class="ticket-controls" id="programTicketControls" hidden>
           <button type="button" class="button" id="programTear" aria-describedby="programTearHint" disabled>撕开票根</button>
           <label class="check-label" for="programAutoHideAfterTear"><input type="checkbox" id="programAutoHideAfterTear"><span>撕票后隐藏</span></label>
-          <label class="check-label" for="programAutoLoadLyrics"><input type="checkbox" id="programAutoLoadLyrics" checked><span>自动预载歌词</span></label>
+          <label class="check-label" for="programAutoLoadLyrics"><input type="checkbox" id="programAutoLoadLyrics" checked><span>切节目提示切换歌词</span></label>
           <p id="programTearHint" class="ticket-hint"></p>
         </div>
         <div class="module-panel" data-module-panel="logo">
@@ -472,6 +499,17 @@
         <div class="module-panel" data-module-panel="speech" hidden>
           <details class="settings-section" open>
             <summary><h3><span>01</span>语音识别</h3></summary>
+            <div class="asr-mode-bar" id="speech-asr-mode-bar">
+              <div class="asr-mode-head">
+                <span class="field-label">Qwen 识别接口</span>
+                <span class="asr-mode-chip" id="speech-model-name">qwen-audio-3.1-asr-flash-streaming</span>
+              </div>
+              <div class="asr-mode-switch" id="speech-asr-mode-switch" role="tablist" aria-label="切换主持人字幕 Qwen API 接口">
+                <button type="button" role="tab" class="asr-mode-btn active" data-asr-model="qwen-audio-3.1-asr-flash-streaming" aria-selected="true">流式 · 带热词</button>
+                <button type="button" role="tab" class="asr-mode-btn" data-asr-model="qwen3-asr-flash-realtime" aria-selected="false">Qwen3 · 无热词</button>
+              </div>
+              <p class="asr-mode-desc" id="speech-model-desc">流式任务接口，支持热词。</p>
+            </div>
             <p class="speech-status" id="speech-asr-status" role="status">等待连接…</p>
             <div class="speech-actions"><button class="button primary" id="speech-asr-start" type="button" disabled>启动识别</button><button class="button" id="speech-asr-stop" type="button" disabled>停止采集</button><button class="button" id="speech-clear" type="button" disabled>清屏</button><button class="button" id="speech-asr-test" type="button" disabled>测试连接</button></div>
             <details class="asr-settings-group" id="speech-asr-config" open>
@@ -482,7 +520,6 @@
                 <p class="asr-config-status" id="speech-asr-config-status" role="status"></p>
               </div>
             </details>
-            <p class="asr-config-note">识别模型固定为 <span class="asr-model-fixed" id="speech-model-name">qwen-audio-3.1-asr-flash-streaming</span>，流式接口，支持热词。</p>
             <details class="asr-settings-group asr-hotwords" id="speech-asr-hotword-field">
               <summary><strong>临时热词</strong></summary>
               <div class="asr-group-content">
@@ -511,6 +548,7 @@
             <div class="field-grid">
               <div class="field"><label class="field-label" for="speechTextColor">文字颜色</label><div class="color-control"><button type="button" class="color-swatch" id="speechTextColor" aria-label="文字颜色，打开取色器"></button><input id="speechTextColorHex" class="hex-input" type="text" maxlength="7" aria-label="文字颜色十六进制值" spellcheck="false"></div></div>
               <div class="field"><label class="field-label" for="speechScale">整体大小</label><div class="slider-line"><input id="speechScale" class="range-input" type="range" min="25" max="300" step="1"><div class="number-unit"><input id="speechScaleNumber" type="number" min="25" max="300" step="1" aria-label="整体大小百分比"><span>%</span></div></div></div>
+              <div class="field"><label class="field-label" for="speechBoxWidth">字幕框宽度</label><div class="slider-line"><input id="speechBoxWidth" class="range-input" type="range" min="480" max="1760" step="10"><div class="number-unit"><input id="speechBoxWidthNumber" type="number" min="480" max="1760" step="10" aria-label="字幕框宽度像素"><span>px</span></div></div></div>
               <div class="field"><label class="field-label" for="speechOpacity">不透明度</label><div class="slider-line"><input id="speechOpacity" class="range-input" type="range" min="0" max="100" step="1"><div class="number-unit"><input id="speechOpacityNumber" type="number" min="0" max="100" step="1" aria-label="不透明度百分比"><span>%</span></div></div></div>
             </div>
           </details>
@@ -712,6 +750,7 @@
               <div class="field"><label class="field-label" for="tickerAccent">标签色</label><div class="color-control"><button type="button" class="color-swatch" id="tickerAccent" aria-label="标签色，打开取色器"></button><input id="tickerAccentHex" class="hex-input" type="text" maxlength="7" aria-label="标签色十六进制值" spellcheck="false"></div></div>
               <div class="field"><label class="field-label" for="tickerTextColor">文字颜色</label><div class="color-control"><button type="button" class="color-swatch" id="tickerTextColor" aria-label="文字颜色，打开取色器"></button><input id="tickerTextColorHex" class="hex-input" type="text" maxlength="7" aria-label="文字颜色十六进制值" spellcheck="false"></div></div>
               <div class="field field-wide"><label class="field-label" for="tickerSpeed">滚动速度</label><div class="slider-line"><input id="tickerSpeed" class="range-input" type="range" min="30" max="240" step="5"><div class="number-unit"><input id="tickerSpeedNumber" type="number" min="30" max="240" step="5" aria-label="滚动速度像素每秒"><span>px/s</span></div></div></div>
+              <div class="field"><label class="field-label" for="tickerBoxWidth">公告条宽度</label><div class="slider-line"><input id="tickerBoxWidth" class="range-input" type="range" min="480" max="1920" step="10"><div class="number-unit"><input id="tickerBoxWidthNumber" type="number" min="480" max="1920" step="10" aria-label="公告条宽度像素"><span>px</span></div></div></div>
               <div class="field"><label class="field-label" for="tickerScale">整体大小</label><div class="slider-line"><input id="tickerScale" class="range-input" type="range" min="25" max="300" step="1"><div class="number-unit"><input id="tickerScaleNumber" type="number" min="25" max="300" step="1" aria-label="整体大小百分比"><span>%</span></div></div></div>
               <div class="field"><label class="field-label" for="tickerOpacity">不透明度</label><div class="slider-line"><input id="tickerOpacity" class="range-input" type="range" min="0" max="100" step="1"><div class="number-unit"><input id="tickerOpacityNumber" type="number" min="0" max="100" step="1" aria-label="不透明度百分比"><span>%</span></div></div></div>
             </div>

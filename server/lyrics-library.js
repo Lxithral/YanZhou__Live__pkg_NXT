@@ -13,6 +13,31 @@ const ID = /^[0-9a-f]{32}$/u;
 const VERSION = /^[0-9a-f]{64}$/u;
 const RESERVED_WIN_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 const INVALID_FILENAME_CHARS = /[<>:"/\\|?*\u0000-\u001F\u007F]+/gu;
+const COVER_EXT_TO_MIME = Object.freeze({
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.avif': 'image/avif',
+});
+
+async function atomicWriteBuffer(filePath, buffer) {
+  const temporary = path.join(path.dirname(filePath), `.tmp-${randomUUID()}`);
+  const file = await open(temporary, 'wx');
+  try {
+    try {
+      await file.writeFile(buffer);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    await rename(temporary, filePath);
+  } catch (error) {
+    await unlink(temporary).catch(() => {});
+    throw error;
+  }
+}
 
 function canonicalDoc(doc) {
   return doc.map((line) => {
@@ -132,12 +157,19 @@ export function validateSongReference(value) {
 export async function openLyricLibrary(directory) {
   const catalog = new Map();
   const fileById = new Map();
+  const coversDir = path.join(directory, 'covers');
+  const coverById = new Map();
+
+  function coverUrlOf(id) {
+    const cover = coverById.get(id);
+    return cover ? `/api/lyrics/cover/${id}?v=${cover.mtimeMs}` : '';
+  }
 
   function remember(song, fileName) {
     const { id, title, artist, updatedAt } = song;
     catalog.set(id, { id, title, artist, updatedAt });
     fileById.set(id, fileName);
-    return song;
+    return { ...song, coverUrl: coverUrlOf(id) };
   }
 
   function nameInUseByOther(candidate, selfId) {
@@ -283,13 +315,63 @@ export async function openLyricLibrary(directory) {
     }
   }
 
+  // 3. 扫描本地已缓存封面（config/lyrics/covers/<32位hex>.<ext>）
+  const coverFiles = await readdir(coversDir, { withFileTypes: true }).catch((error) => {
+    if (error.code === 'ENOENT') return [];
+    return [];
+  });
+  for (const file of coverFiles) {
+    if (!file.isFile()) continue;
+    const ext = path.extname(file.name).toLowerCase();
+    const mime = COVER_EXT_TO_MIME[ext];
+    if (!mime) continue;
+    const id = file.name.slice(0, -ext.length);
+    if (!ID.test(id)) continue;
+    try {
+      const info = await stat(path.join(coversDir, file.name));
+      coverById.set(id, { fileName: file.name, mime, mtimeMs: Math.max(0, Math.trunc(info.mtimeMs)) });
+    } catch {
+      // 忽略失效封面文件
+    }
+  }
+
   return {
     list() {
-      return [...catalog.values()].sort((a, b) => a.title.localeCompare(b.title, 'zh') ||
-        b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+      return [...catalog.values()]
+        .sort((a, b) => a.title.localeCompare(b.title, 'zh') ||
+          b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))
+        .map((song) => ({ ...song, coverUrl: coverUrlOf(song.id) }));
     },
     fileNameOf(id) {
       return fileById.get(id) || null;
+    },
+    getCover(id) {
+      if (typeof id !== 'string' || !ID.test(id)) return null;
+      const cover = coverById.get(id);
+      if (!cover) return null;
+      return {
+        filePath: path.join(coversDir, cover.fileName),
+        mime: cover.mime,
+        mtimeMs: cover.mtimeMs,
+      };
+    },
+    async saveCover(id, buffer, ext) {
+      if (typeof id !== 'string' || !ID.test(id)) throw new Error('歌曲编号无效。');
+      const normalizedExt = String(ext || '').toLowerCase();
+      const mime = COVER_EXT_TO_MIME[normalizedExt];
+      if (!mime || !Buffer.isBuffer(buffer) || !buffer.length) throw new Error('封面格式无效。');
+      await mkdir(coversDir, { recursive: true });
+      const targetName = `${id}${normalizedExt}`;
+      const targetPath = path.join(coversDir, targetName);
+      const previous = coverById.get(id);
+      await atomicWriteBuffer(targetPath, buffer);
+      if (previous && previous.fileName.toLowerCase() !== targetName.toLowerCase()) {
+        await unlink(path.join(coversDir, previous.fileName)).catch(() => {});
+      }
+      const info = await stat(targetPath);
+      const mtimeMs = Math.max(0, Math.trunc(info.mtimeMs));
+      coverById.set(id, { fileName: targetName, mime, mtimeMs });
+      return coverUrlOf(id);
     },
     async load(id) {
       if (!catalog.has(id)) throw new Error('曲库中找不到这首歌，请检查 config/lyrics。');

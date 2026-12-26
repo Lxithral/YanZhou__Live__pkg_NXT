@@ -1,5 +1,10 @@
-// 只有一个识别模型：流式任务接口，支持热词。
-export const ASR_MODEL = 'qwen-audio-3.1-asr-flash-streaming';
+// 主持人字幕支持的两种百炼 Qwen 语音识别接口：
+// 1. 流式任务接口（streaming，支持临时热词）
+// 2. 普通 Qwen3 实时会话接口（realtime，不带热词）
+export const STREAMING_MODEL = 'qwen-audio-3.1-asr-flash-streaming';
+export const REALTIME_MODEL = 'qwen3-asr-flash-realtime';
+export const ASR_MODEL = STREAMING_MODEL;
+export const ASR_MODELS = Object.freeze([STREAMING_MODEL, REALTIME_MODEL]);
 export const MAX_HOTWORDS = 50;
 export const MAX_HOTWORD_TEXT = 3000;
 const MODEL_ID = /^[a-z0-9](?:[a-z0-9._-]{0,63})$/iu;

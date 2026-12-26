@@ -6,6 +6,7 @@
  */
 let offsetMs = 0;
 let bestRtt = Infinity;
+let lastRtt = null;
 let hasRttSync = false;
 const listeners = new Set();
 
@@ -21,6 +22,10 @@ export function serverNow() {
 
 export function clockOffset() {
   return offsetMs;
+}
+
+export function clockRtt() {
+  return lastRtt;
 }
 
 export function onClockSync(fn) {
@@ -47,6 +52,7 @@ export function handleTimeSyncPong(message) {
   const received = Date.now();
   const rtt = Math.max(0, received - sent);
   if (rtt > 5000) return;
+  lastRtt = Math.round(rtt);
   const estimate = srv - (sent + rtt / 2);
   // 优先采用更低 RTT 的测量，或平滑追踪较小的时钟微漂
   if (!hasRttSync || rtt <= bestRtt + 40 || Math.abs(estimate - offsetMs) > 500) {

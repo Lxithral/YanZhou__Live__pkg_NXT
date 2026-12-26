@@ -72,7 +72,7 @@ function requestResync() {
 function connect() {
   if (disposed) return;
   stopClockSync();
-  socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=overlay');
   socket.addEventListener('open', () => {
     reconnectAttempt = 0;
     stopClockSync = startClockSync(sendJson);

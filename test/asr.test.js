@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { indexLyrics, matchLyric } from '../server/asr-match.js';
 import { createLyricsSession, DEFAULT_LYRICS, validateLyricSettings } from '../server/lyrics-session.js';
 import { createLyricsClock } from '../public/js/lyrics/lyrics-clock.js';
+import { REALTIME_MODEL, STREAMING_MODEL, usesStreamingProtocol, validateAsrOptions } from '../public/js/asr/asr-settings.js';
 
 const line = (start, text) => ({
   start, text, credit: false,
@@ -144,4 +145,22 @@ test('lyric correction tolerates 1ms wall-clock quantization right after play wh
   const older = running(2000);
   const olderStart = performance.now();
   assert.equal(older.correct({ text: '照亮我的青春', at: wall - 50, estimated: true }, wall, olderStart + 0.2), false);
+});
+
+test('ASR settings support switching between streaming (with hotwords) and standard qwen3 realtime (without hotwords)', () => {
+  assert.equal(usesStreamingProtocol(STREAMING_MODEL), true);
+  assert.equal(usesStreamingProtocol(REALTIME_MODEL), false);
+
+  const streamingOpts = validateAsrOptions({ model: STREAMING_MODEL, hotwords: '烟洲中学\n第四届歌手大赛' });
+  assert.equal(streamingOpts.model, STREAMING_MODEL);
+  assert.deepEqual(streamingOpts.vocabulary, { 烟洲中学: 5, 第四届歌手大赛: 5 });
+
+  const realtimeOpts = validateAsrOptions({ model: REALTIME_MODEL, hotwords: '' });
+  assert.equal(realtimeOpts.model, REALTIME_MODEL);
+  assert.deepEqual(realtimeOpts.vocabulary, {});
+
+  assert.throws(
+    () => validateAsrOptions({ model: REALTIME_MODEL, hotwords: '烟洲中学' }),
+    /流式模型/,
+  );
 });

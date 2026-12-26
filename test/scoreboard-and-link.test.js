@@ -111,7 +111,7 @@ test('applyScoreboardManagement imports performers from program items and suppor
   assert.equal(state.awards.pool.some((i) => i.id === c3.id), true);
 });
 
-test('switching program auto-cues linked song when paused and avoids interrupting when playing', async () => {
+test('switching program emits lyric cue prompt instead of auto-loading, and dismisses after user switches', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'yz-link-test-'));
   const app = await createPackagingServer({ settingsPath: path.join(dir, 'settings.json'), saveDelayMs: 30 });
   const { port } = await app.listen(0, '127.0.0.1');
@@ -140,24 +140,31 @@ test('switching program auto-cues linked song when paused and avoids interruptin
     client.send({ type: 'program:manage', id: 'link-1', payload: { action: 'link-songs', links: { [p1.id]: songAId, [p2.id]: songBId } } });
     await client.waitFor((m) => m.type === 'management:result' && m.id === 'link-1');
 
-    // 当前歌词为歌B（暂停态），切到 p1 应自动预载歌A 到 00:00 待命
+    // 当前歌词为歌B（暂停态），切到 p1 不再自动切换歌词，而是广播 prompt 提示窗
     client.send({ type: 'program:manage', id: 'sel-p2', payload: { action: 'select', id: p2.id } });
     await client.waitFor((m) => m.type === 'management:result' && m.id === 'sel-p2');
 
     client.send({ type: 'program:manage', id: 'sel-p1', payload: { action: 'select', id: p1.id } });
-    const cueLoaded = await client.waitFor((m) => m.type === 'program:lyric-cue' && m.status === 'loaded');
-    assert.equal(cueLoaded.songId, songAId);
+    const cuePrompt = await client.waitFor((m) => m.type === 'program:lyric-cue' && m.status === 'prompt');
+    assert.equal(cuePrompt.songId, songAId);
+    assert.equal(cuePrompt.songTitle, '歌A');
+    assert.equal(cuePrompt.playing, false);
+
+    // 用户点击提示窗的「切换歌词」后才执行 lyrics:select-song，并广播 dismissed 收起双端提示窗
+    client.send({ type: 'lyrics:select-song', id: 'manual-switch-a', payload: { id: songAId } });
     const lyricAfter = await client.waitFor((m) => m.type === 'lyrics:state' && m.songId === songAId);
     assert.equal(lyricAfter.transport.playing, false);
     assert.equal(lyricAfter.transport.position, 0);
+    const cueDismissed = await client.waitFor((m) => m.type === 'program:lyric-cue' && m.status === 'dismissed' && m.songId === songAId);
+    assert.equal(cueDismissed.songId, songAId);
 
-    // 开始播放歌A 后切到 p2，不应打断播放，应广播 playing 提醒
+    // 开始播放歌A 后切到 p2，同样不打断播放，广播带 playing=true 的 prompt 提示窗
     client.send({ type: 'lyrics:transport', id: 'play-a', payload: { action: 'play', value: null } });
     await client.waitFor((m) => m.type === 'lyrics:state' && m.transport.playing === true);
 
     client.send({ type: 'program:manage', id: 'sel-p2-again', payload: { action: 'select', id: p2.id } });
-    const cuePlaying = await client.waitFor((m) => m.type === 'program:lyric-cue' && m.status === 'playing');
-    assert.equal(cuePlaying.songId, songBId);
+    const cuePlayingPrompt = await client.waitFor((m) => m.type === 'program:lyric-cue' && m.status === 'prompt' && m.songId === songBId);
+    assert.equal(cuePlayingPrompt.playing, true);
   } finally {
     client.close();
     await app.close();
@@ -175,11 +182,31 @@ test('ticker and scoreboard validate, persist, and clear on emergency stage:clea
     client.send({
       type: 'patch', id: 'tk-1',
       payload: undefined,
-      patch: { modules: { ticker: { visible: true, text: '中场休息 10 分钟', scrollMode: 'static', speed: 120 } } },
+      patch: {
+        modules: {
+          ticker: { visible: true, text: '中场休息 10 分钟', scrollMode: 'static', speed: 120, boxWidth: 1280 },
+        },
+      },
     });
     const st1 = await client.waitFor((m) => m.type === 'state' && m.id === 'tk-1');
     assert.equal(st1.settings.modules.ticker.visible, true);
     assert.equal(st1.settings.modules.ticker.text, '中场休息 10 分钟');
+    assert.equal(st1.settings.modules.ticker.boxWidth, 1280);
+
+    client.send({
+      type: 'patch', id: 'sp-1',
+      patch: { modules: { speech: { boxWidth: 1200 } } },
+    });
+    const stSp = await client.waitFor((m) => m.type === 'state' && m.id === 'sp-1');
+    assert.equal(stSp.settings.modules.speech.boxWidth, 1200);
+
+    // speech.boxWidth 上限为 1760，超界应被拒绝
+    client.send({
+      type: 'patch', id: 'sp-bad',
+      patch: { modules: { speech: { boxWidth: 1850 } } },
+    });
+    const spErr = await client.waitFor((m) => m.type === 'error' && m.id === 'sp-bad');
+    assert.ok(spErr.message.includes('1760'));
 
     client.send({
       type: 'scoreboard:manage', id: 'sb-1',

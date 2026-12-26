@@ -8,6 +8,9 @@ import { initThemedSelects } from './core/themed-select.js';
 import { createLiveDeck } from './core/live-deck.js';
 import { bindDeckVisibility } from './core/deck-visibility.js';
 import { attachSlidingSegmented } from './core/dawn-ui.js';
+import { createLyricCuePrompt } from './core/cue-prompt.js';
+import { createLocalMicGuard } from './asr/mic-guard.js';
+import { createBrandCenter } from './core/brand-center.js';
 import { handleTimeSyncPong, startClockSync, syncFromServerTime } from './core/server-clock.js';
 
 const $ = (id) => document.getElementById(id);
@@ -665,11 +668,13 @@ function renderQueueList() {
       filtered.forEach((song, idx) => {
         const isLoaded = song.id === selectedSong;
         const li = document.createElement('li');
-        li.className = `queue-item${isLoaded ? ' is-loaded' : ''}`;
+        li.className = `queue-item is-song-item${isLoaded ? ' is-loaded' : ''}`;
 
         const num = document.createElement('span');
         num.className = 'queue-num';
         num.textContent = String(idx + 1).padStart(2, '0');
+
+        const cover = createQueueCover(song);
 
         const info = document.createElement('div');
         info.className = 'queue-info';
@@ -680,7 +685,7 @@ function renderQueueList() {
         sub.className = 'queue-sub';
         sub.textContent = song.artist || '未填歌手';
         info.append(title, sub);
-        li.append(num, info);
+        li.append(num, cover, info);
 
         if (isLoaded) {
           const badge = document.createElement('span');
@@ -703,11 +708,45 @@ function renderQueueList() {
   list.replaceChildren(frag);
 }
 
+const SONG_COVER_NOTE_SVG =
+  '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 12.2V4.1l6.5-1.4v8.1"/><circle cx="4.5" cy="12.2" r="2"/><circle cx="11" cy="10.8" r="2"/></svg>';
+
+function createQueueCover(song) {
+  const wrap = document.createElement('span');
+  wrap.className = 'queue-cover';
+  wrap.setAttribute('aria-hidden', 'true');
+  wrap.innerHTML = SONG_COVER_NOTE_SVG;
+  const src = String(song?.coverUrl || '').trim();
+  if (src) {
+    const img = document.createElement('img');
+    img.alt = '';
+    img.decoding = 'async';
+    img.loading = 'lazy';
+    img.addEventListener('load', () => img.classList.add('is-loaded'));
+    img.addEventListener('error', () => img.remove());
+    wrap.append(img);
+    img.src = src;
+    if (img.complete && img.naturalWidth > 0) img.classList.add('is-loaded');
+  }
+  return wrap;
+}
+
+const lyricCuePrompt = createLyricCuePrompt({
+  onSwitch(cue) {
+    if (!ready) {
+      lyricCuePrompt.setBusy(false);
+      message('当前未连接服务，请稍后重试');
+      return;
+    }
+    loadSong(cue.songId);
+  },
+});
+
 let stopClockSync = () => {};
 
 function connect() {
   stopClockSync();
-  socket = new WebSocket(new URL('/ws', location.href.replace(/^http/, 'ws')));
+  socket = new WebSocket(new URL('/ws?role=lyrics', location.href.replace(/^http/, 'ws')));
   const sendClockPacket = (packet) => {
     if (socket?.readyState !== WebSocket.OPEN) return false;
     socket.send(JSON.stringify(packet));
@@ -716,6 +755,7 @@ function connect() {
   socket.addEventListener('open', () => {
     stopClockSync();
     stopClockSync = startClockSync(sendClockPacket);
+    brandCenter?.syncConnection();
   });
   socket.addEventListener('message', ({ data }) => {
     const state = JSON.parse(data);
@@ -744,10 +784,21 @@ function connect() {
       stageState = { ...(stageState ?? {}), ticket: state.ticket };
       liveDeck.update({ stage: stageState });
     } else if (state.type === 'program:lyric-cue') {
-      if (state.status === 'loaded') message(`已随节目《${state.programTitle}》自动预载《${state.songTitle}》（00:00 待命）`);
-      else if (state.status === 'playing') message(`播放中未打断：节目《${state.programTitle}》关联《${state.songTitle}》`);
-      else if (state.status === 'missing') message(`节目《${state.programTitle}》关联的歌词不在曲库中`);
-      else if (state.status === 'error') message(`节目《${state.programTitle}》自动预载歌词失败：${state.message || '请检查歌词文件'}`);
+      if (state.status === 'prompt') {
+        lyricCuePrompt.show(state);
+      } else if (state.status === 'dismissed') {
+        lyricCuePrompt.dismiss();
+      } else if (state.status === 'missing') {
+        lyricCuePrompt.dismiss();
+        message(`节目《${state.programTitle}》关联的歌词不在曲库中`);
+      } else if (state.status === 'loaded') {
+        lyricCuePrompt.dismiss();
+        message(`已随节目《${state.programTitle}》自动预载《${state.songTitle}》（00:00 待命）`);
+      } else if (state.status === 'playing') {
+        message(`播放中未打断：节目《${state.programTitle}》关联《${state.songTitle}》`);
+      } else if (state.status === 'error') {
+        message(`节目《${state.programTitle}》自动预载歌词失败：${state.message || '请检查歌词文件'}`);
+      }
     } else if (state.type === 'speech:state') {
       speechState = state;
       liveDeck.update({ speechState });
@@ -779,13 +830,19 @@ function connect() {
     } else if (state.type === 'lyrics:songs') {
       songCatalog = state.songs;
       selectedSong = state.activeId;
+      if (selectedSong && lyricCuePrompt.getCurrent()?.songId === selectedSong) {
+        lyricCuePrompt.dismiss();
+      }
       renderSongs();
       renderSkipNotice(state.skipped);
+    } else if (state.type === 'settings:result') {
+      brandCenter?.handleResult(state);
     } else if (state.type === 'saved') {
       if (saveError && $('message').textContent === saveError) message();
       saveError = '';
       updateControls();
     } else if (state.type === 'error') {
+      if (brandCenter?.handleResult(state)) return;
       pending.delete(state.id);
       if (pendingReject.has(state.id)) {
         pendingReject.get(state.id)(state.message);
@@ -1099,7 +1156,7 @@ if ($('lx-music-dialog')) {
     },
     getExistingSongs: () => songCatalog,
     isConnected: () => ready && socket?.readyState === WebSocket.OPEN,
-    onSaveOnly: ({ doc, title, artist, programId, replaceId }) =>
+    onSaveOnly: ({ doc, title, artist, programId, replaceId, coverUrl }) =>
       sendAsync('lyrics:save', {
         doc,
         title,
@@ -1107,8 +1164,9 @@ if ($('lx-music-dialog')) {
         saveKey: crypto.randomUUID().replaceAll('-', ''),
         ...(replaceId && { replaceId }),
         ...(programId && { programId }),
+        ...(coverUrl && { coverUrl }),
       }),
-    onSaveAndLoad: ({ doc, title, artist, programId, replaceId }) =>
+    onSaveAndLoad: ({ doc, title, artist, programId, replaceId, coverUrl }) =>
       sendAsync('lyrics:load', {
         doc,
         title,
@@ -1116,6 +1174,7 @@ if ($('lx-music-dialog')) {
         saveKey: crypto.randomUUID().replaceAll('-', ''),
         ...(replaceId && { replaceId }),
         ...(programId && { programId }),
+        ...(coverUrl && { coverUrl }),
       }),
     onToast: (txt) => message(txt),
   });
@@ -1191,6 +1250,18 @@ $('load').onclick = () => {
   });
   updateControls();
 };
+const micGuard = createLocalMicGuard({ showBanner: true });
+const brandCenter = createBrandCenter({
+  triggerBtn: $('brandCenterBtn'),
+  pageRole: 'lyrics',
+  getSettings: () => fullSettings,
+  isConnected: () => ready && socket?.readyState === WebSocket.OPEN,
+  sendCommand: (packet) => sendRaw(packet),
+  micGuard,
+  onToast: (txt) => message(txt),
+});
+micGuard.start();
+
 attachSlidingSegmented(document.querySelector('.tempo-rate-pills'));
 attachSlidingSegmented(document.querySelector('.queue-tabs'));
 

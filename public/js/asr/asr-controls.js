@@ -1,5 +1,6 @@
-import { ASR_MODEL, CONTEST_HOTWORDS_2026, MAX_HOTWORD_TEXT, MAX_HOTWORDS, SCHOOL_HOTWORDS,
-  splitHotwords, validateAsrOptions } from './asr-settings.js';
+import { attachSlidingSegmented } from '../core/dawn-ui.js';
+import { ASR_MODEL, ASR_MODELS, CONTEST_HOTWORDS_2026, MAX_HOTWORD_TEXT, MAX_HOTWORDS, REALTIME_MODEL,
+  SCHOOL_HOTWORDS, STREAMING_MODEL, splitHotwords, usesStreamingProtocol, validateAsrOptions } from './asr-settings.js';
 import { createDeviceMeter } from './device-meter.js';
 
 const CABLE = /cable output|vb-audio|vb-cable/i;
@@ -27,7 +28,11 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
   const start = $('asr-start');
   const stop = $('asr-stop');
   const test = $('asr-test');
+  const modeSwitch = $('asr-mode-switch');
+  const modeButtons = modeSwitch ? [...modeSwitch.querySelectorAll('[data-asr-model]')] : [];
+  const modeSeg = modeSwitch ? attachSlidingSegmented(modeSwitch) : null;
   const modelName = $('model-name');
+  const modelDesc = $('model-desc');
   const hotwordField = $('asr-hotword-field');
   const hotwords = $('asr-hotwords');
   const preset = $('asr-hotword-preset');
@@ -37,17 +42,26 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
   const configSave = $('asr-config-save');
   const configStatus = $('asr-config-status');
   const keyToggle = $('asr-key-toggle');
+  let selectedModel = ASR_MODEL;
   let shared;
   let online = false;
   let local;
+  let hotSwitching = false;
+  let switchNotice = '';
+  let switchNoticeTimer = 0;
   let failure = '';
   let lastFinals;
   let lastHistory;
   let configPending = false;
   let configMessage = '';
 
+  function normalizeModel(value) {
+    return ASR_MODELS.includes(value) ? value : ASR_MODEL;
+  }
+
   function options() {
-    const selected = { model: ASR_MODEL, hotwords: hotwords?.value ?? '' };
+    const isStreaming = usesStreamingProtocol(selectedModel);
+    const selected = { model: selectedModel, hotwords: isStreaming ? (hotwords?.value ?? '') : '' };
     validateAsrOptions(selected);
     return selected;
   }
@@ -57,17 +71,38 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
       return JSON.parse(localStorage.getItem(key) ?? 'null');
     } catch { return null; }
   }
+  function syncModelUI() {
+    const isStreaming = usesStreamingProtocol(selectedModel);
+    for (const btn of modeButtons) {
+      const active = btn.dataset.asrModel === selectedModel;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    }
+    if (modelName) modelName.textContent = selectedModel;
+    if (modelDesc) {
+      modelDesc.textContent = isStreaming
+        ? '流式任务接口，支持热词。'
+        : '普通 Qwen3 实时接口，不带热词。';
+    }
+    if (hotwordField) {
+      hotwordField.hidden = !isStreaming;
+      hotwordField.classList.toggle('is-mode-hidden', !isStreaming);
+      if (!isStreaming) hotwordField.open = false;
+    }
+    requestAnimationFrame(() => modeSeg?.sync(true));
+  }
   function restoreOptions() {
-    // 模型固定，只恢复热词；旧版本保存的 model 字段直接忽略。
     const saved = readSavedOptions();
+    selectedModel = normalizeModel(saved?.model);
     const savedHotwords = typeof saved?.hotwords === 'string' ? saved.hotwords : readSavedOptions(ASR_OPTIONS_KEY)?.hotwords;
     if (hotwords) hotwords.value = typeof savedHotwords === 'string'
       ? savedHotwords.slice(0, MAX_HOTWORD_TEXT)
       : SCHOOL_HOTWORDS.join('\n');
+    syncModelUI();
   }
   function saveOptions() {
-    // 热词按页面分开保存，互不影响。
-    try { localStorage.setItem(optionsKey, JSON.stringify({ hotwords: hotwords?.value ?? '' })); }
+    // 模型和热词按页面分开保存，互不影响。
+    try { localStorage.setItem(optionsKey, JSON.stringify({ model: selectedModel, hotwords: hotwords?.value ?? '' })); }
     catch {}
   }
 
@@ -110,8 +145,13 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
     deviceMeter.setTab(source.value === 'tab');
     deviceMeter.setPaused(device.disabled);
     test.disabled = !online || !shared?.configured || busy || Boolean(local);
+    const canHotSwitch = Boolean(local?.started && shared?.owner === owner && online && shared?.configured && !configPending && !shared?.testing);
+    for (const btn of modeButtons) {
+      btn.disabled = hotSwitching || configPending || shared?.testing || (Boolean(local || busy) && !canHotSwitch);
+    }
     if (hotwordField) {
-      hotwords.disabled = Boolean(local) || busy;
+      const streaming = usesStreamingProtocol(selectedModel);
+      hotwords.disabled = !streaming || Boolean(local) || busy;
       preset.disabled = hotwords.disabled;
     }
     if ($('asr-correct')) {
@@ -119,8 +159,10 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
       $('asr-correct').checked = Boolean(shared?.correction?.enabled);
     }
     $('asr-status').textContent = !online ? '等待连接…' : failure || (
+      hotSwitching ? '正在无缝动态切换 Qwen 接口（不断麦）…' :
+      switchNotice ? switchNotice :
       phase === 'error' && !local ? shared.message :
-      phase === 'listening' ? (shared.owner === 'speech' ? '语音字幕采集中' : '歌词纠偏采集中') :
+      phase === 'listening' ? (shared.owner === 'speech' ? `语音字幕采集中 · ${usesStreamingProtocol(selectedModel) ? '流式（带热词）' : 'Qwen3（无热词）'}` : '歌词纠偏采集中') :
       phase === 'stopping' ? '结束最后一句…' :
       local || phase === 'loading' ? '连接音源与百炼…' :
       !secureOrigin ? `当前为局域网 HTTP，无法在本页采集音频；请在本机打开 http://localhost${location.port ? `:${location.port}` : ''} 采集。` :
@@ -159,13 +201,124 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
     const session = local;
     if (!session) return;
     local = undefined;
+    hotSwitching = false;
     clearTimeout(session.startTimer);
+    clearTimeout(session.switchTimer);
     if (message) failure = message;
     session.worklet?.disconnect();
+    session.pendingSocket?.close();
     session.socket?.close();
     stopTracks(session.stream);
     session.context?.close().catch(() => {});
     render();
+  }
+
+  function showSwitchNotice(text) {
+    switchNotice = text;
+    clearTimeout(switchNoticeTimer);
+    switchNoticeTimer = setTimeout(() => {
+      switchNotice = '';
+      switchNoticeTimer = 0;
+      render();
+    }, 3200);
+    render();
+  }
+
+  function bindActiveSocketHandlers(session, socket) {
+    socket.onerror = () => {
+      if (local === session && session.socket === socket) stopCapture('识别服务连接失败。');
+    };
+    socket.onclose = ({ wasClean }) => {
+      if (local === session && session.socket === socket) stopCapture(wasClean ? '' : '识别服务已断开。');
+    };
+  }
+
+  function hotSwitchModel(nextModel) {
+    const session = local;
+    if (!session || !session.started || hotSwitching) return;
+    let nextOptions;
+    try {
+      const isStreaming = usesStreamingProtocol(nextModel);
+      nextOptions = { model: nextModel, hotwords: isStreaming ? (hotwords?.value ?? '') : '' };
+      validateAsrOptions(nextOptions);
+    } catch (error) {
+      failure = error.message;
+      render();
+      return;
+    }
+    const previousModel = selectedModel;
+    selectedModel = nextModel;
+    saveOptions();
+    syncModelUI();
+    hotSwitching = true;
+    failure = '';
+    render();
+
+    const url = new URL('/asr', location.href.replace(/^http/, 'ws'));
+    url.searchParams.set('owner', owner);
+    url.searchParams.set('options', '1');
+    url.searchParams.set('replace', '1');
+    const nextSocket = new WebSocket(url);
+    session.pendingSocket = nextSocket;
+    session.switchTimer = setTimeout(() => {
+      if (local !== session || session.pendingSocket !== nextSocket) return;
+      session.pendingSocket = null;
+      hotSwitching = false;
+      nextSocket.close();
+      selectedModel = previousModel;
+      saveOptions();
+      syncModelUI();
+      failure = '动态切换超时，已保持原接口继续识别。';
+      render();
+    }, 12_000);
+
+    nextSocket.onopen = () => {
+      if (local !== session || session.pendingSocket !== nextSocket) return;
+      nextSocket.send(JSON.stringify(nextOptions));
+    };
+    nextSocket.onmessage = ({ data }) => {
+      if (local !== session || session.pendingSocket !== nextSocket) return;
+      let packet;
+      try { packet = JSON.parse(data); } catch { return; }
+      if (packet.type === 'error') {
+        clearTimeout(session.switchTimer);
+        session.pendingSocket = null;
+        hotSwitching = false;
+        nextSocket.close();
+        failure = packet.message || '动态切换失败。';
+        render();
+        return;
+      }
+      if (packet.type !== 'ready') return;
+      clearTimeout(session.switchTimer);
+      const oldSocket = session.socket;
+      session.socket = nextSocket;
+      session.pendingSocket = null;
+      session.options = nextOptions;
+      hotSwitching = false;
+      bindActiveSocketHandlers(session, nextSocket);
+      if (oldSocket && oldSocket !== nextSocket) {
+        oldSocket.onclose = null;
+        oldSocket.onerror = null;
+        oldSocket.close(1000);
+      }
+      showSwitchNotice(`已动态切换至 ${usesStreamingProtocol(nextModel) ? '流式（带热词）' : 'Qwen3（无热词）'} · 不断麦`);
+    };
+    nextSocket.onerror = () => {
+      if (local !== session || session.pendingSocket !== nextSocket) return;
+      clearTimeout(session.switchTimer);
+      session.pendingSocket = null;
+      hotSwitching = false;
+      failure = '动态切换连接失败，请重试。';
+      render();
+    };
+    nextSocket.onclose = () => {
+      if (local !== session || session.pendingSocket !== nextSocket) return;
+      clearTimeout(session.switchTimer);
+      session.pendingSocket = null;
+      hotSwitching = false;
+      render();
+    };
   }
 
   async function inputStream(session) {
@@ -247,9 +400,10 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
           const mute = session.context.createGain();
           mute.gain.value = 0;
           worklet.port.onmessage = ({ data: pcm }) => {
-            if (socket.readyState !== WebSocket.OPEN) return;
-            if (socket.bufferedAmount > 32000) stopCapture('音频发送积压，请重启识别。');
-            else socket.send(pcm);
+            const activeSocket = session.socket;
+            if (!activeSocket || activeSocket.readyState !== WebSocket.OPEN) return;
+            if (activeSocket.bufferedAmount > 32000) stopCapture('音频发送积压，请重启识别。');
+            else activeSocket.send(pcm);
           };
           input.connect(worklet).connect(mute).connect(session.context.destination);
           session.worklet = worklet;
@@ -258,10 +412,7 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
           stopCapture(explain(error));
         }
       };
-      socket.onerror = () => { if (local === session) stopCapture('识别服务连接失败。'); };
-      socket.onclose = ({ wasClean }) => {
-        if (local === session) stopCapture(wasClean ? '' : '识别服务已断开。');
-      };
+      bindActiveSocketHandlers(session, socket);
     } catch (error) {
       if (local === session) stopCapture(explain(error));
     }
@@ -300,7 +451,25 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
       render();
     };
   }
-  if (modelName) modelName.textContent = ASR_MODEL;
+  for (const btn of modeButtons) {
+    btn.onclick = () => {
+      if (btn.disabled) return;
+      const next = normalizeModel(btn.dataset.asrModel);
+      if (next === selectedModel) return;
+      if (local?.started && shared?.owner === owner) {
+        hotSwitchModel(next);
+        return;
+      }
+      selectedModel = next;
+      failure = '';
+      saveOptions();
+      syncModelUI();
+      render();
+    };
+  }
+  window.addEventListener('yzb:mic-granted', () => {
+    refreshDevices().catch(() => {});
+  });
   restoreOptions();
   if (hotwordField) {
     hotwords.oninput = () => {
@@ -316,7 +485,7 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
         return;
       }
       const draft = combined.join('\n');
-      try { validateAsrOptions({ model: ASR_MODEL, hotwords: draft }); }
+      try { validateAsrOptions({ model: STREAMING_MODEL, hotwords: draft }); }
       catch (error) { hotwordHint.textContent = error.message; return; }
       hotwords.value = draft;
       hotwords.oninput();
@@ -354,7 +523,7 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
       online = connected;
       if (!online && configPending) { configPending = false; configMessage = '已断线，重连后检查配置。'; }
       if (!online && local) stopCapture('服务已断线，采集已停止。');
-      else if (local?.started && !['listening', 'loading'].includes(shared?.phase)) stopCapture(shared?.phase === 'error' ? shared.message : '');
+      else if (local?.started && !hotSwitching && !['listening', 'loading'].includes(shared?.phase)) stopCapture(shared?.phase === 'error' ? shared.message : '');
       render();
     },
   };
