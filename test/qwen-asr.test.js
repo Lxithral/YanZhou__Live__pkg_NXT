@@ -130,8 +130,10 @@ async function fixture(t, { statusCode = 0, autoFinish = true, streaming = false
   const address = await app.listen(0, '127.0.0.1');
   const base = `http://127.0.0.1:${address.port}`;
   const opened = [];
-  async function connect(audio = false, options, owner = 'speech') {
-    const route = audio ? `/asr?owner=${owner}` + (options ? '&options=1' : '') : '/ws';
+  async function connect(audio = false, options, owner = 'speech', { replace = false } = {}) {
+    const route = audio
+      ? `/asr?owner=${owner}` + (options ? '&options=1' : '') + (replace ? '&replace=1' : '')
+      : '/ws';
     const connection = client(base.replace('http', 'ws') + route, audio ? { origin: base } : undefined);
     opened.push(connection);
     await connection.ready;
@@ -374,4 +376,30 @@ test('speech patches reject unknown fields including the removed hold setting', 
   await audio.wait((m) => m.type === 'ready');
   audio.socket.send(Buffer.alloc(10));
   assert.match((await audio.wait((m) => m.type === 'error')).message, /音频格式/);
+});
+
+test('hot-switching speech ASR via replace=1 swaps upstream cleanly without dropping to error', async (t) => {
+  const setup = await fixture(t, { streaming: false });
+  const control = await setup.connect();
+  await control.wait((m) => m.type === 'lyrics:asr');
+
+  const first = await setup.connect(true, { model: REALTIME });
+  await first.wait((m) => m.type === 'ready');
+  setup.state.response = { text: '切换前第一句', final: true };
+  first.socket.send(PCM);
+  await control.wait((m) => m.type === 'speech:state' && m.text === '切换前第一句');
+
+  // 非 replace 的重复连接仍然被拒绝
+  const rejectedDup = await setup.connect(true, { model: REALTIME });
+  assert.match((await rejectedDup.wait((m) => m.type === 'error')).message, /共用/);
+
+  // 携带 replace=1 同 owner 无缝热切
+  const replaced = await setup.connect(true, { model: REALTIME }, 'speech', { replace: true });
+  await replaced.wait((m) => m.type === 'ready');
+  assert.equal(setup.state.opens, 2);
+
+  setup.state.response = { text: '热切后第二句', final: true };
+  replaced.socket.send(PCM);
+  const afterSpeech = await control.wait((m) => m.type === 'speech:state' && m.text === '热切后第二句');
+  assert.equal(afterSpeech.text, '热切后第二句');
 });

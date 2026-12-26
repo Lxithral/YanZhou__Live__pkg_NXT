@@ -90,7 +90,8 @@ async function connect(url) {
     send(method, params = {}) {
       const id = ++nextId;
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => { pending.delete(id); reject(new Error(`${method} timed out`)); }, 10000);
+        const hint = method === 'Runtime.evaluate' && params?.expression ? ` [${String(params.expression).replace(/\s+/g, ' ').slice(0, 120)}]` : '';
+        const timer = setTimeout(() => { pending.delete(id); reject(new Error(`${method} timed out${hint}`)); }, 10000);
         pending.set(id, { method, resolve, reject, timer });
         socket.send(JSON.stringify({ id, method, params }), (error) => {
           if (!error) return;
@@ -227,29 +228,41 @@ async function runBrowserTask(name, task) {
     Object.assign(settings.modules.scoreboard, { entries: scores, selectedId: scores[0].id, boardTitle: '校园歌手大赛 · 实时得分榜' });
     Object.assign(settings.modules.countdown, { visible: true, target: new Date(Date.now() + 1800000).toISOString() });
     await fs.writeFile(path.join(directory, 'settings.json'), JSON.stringify(settings, null, 2));
-    const makeMockCover = (c1, c2, label) =>
-      `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs><rect width="120" height="120" rx="18" fill="url(#g)"/><circle cx="60" cy="60" r="34" fill="rgba(0,0,0,.22)"/><circle cx="60" cy="60" r="10" fill="rgba(255,255,255,.85)"/><text x="60" y="106" text-anchor="middle" fill="#fff" font-family="sans-serif" font-size="14" font-weight="700">${label}</text></svg>`)}`;
+    // 有效 1x1 Dawn 橙 PNG 像素（用于离线验证封面代理与本地封面落盘）
+    const MOCK_PNG_BYTES = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+      'base64',
+    );
+    const mockCoverFetch = async () => new Response(MOCK_PNG_BYTES, {
+      status: 200,
+      headers: { 'content-type': 'image/png', 'content-length': String(MOCK_PNG_BYTES.length) },
+    });
     const mockLxMusic = {
-      async search({ query, source = 'all' }) {
+      async search({ query, source = 'wy' }) {
         const catalog = [
           {
-            source: 'kg', sourceLabel: '酷狗', id: 'MOCK_KG_1', hash: 'MOCK_KG_1',
+            source: 'wy', sourceLabel: '网易云', id: 'MOCK_WY_BEYOND',
             title: '海阔天空', artist: 'Beyond', album: '乐与怒', durationMs: 324000, durationText: '05:24',
-            cover: makeMockCover('#fe4d00', '#18181f', 'BEYOND'),
+            cover: 'https://p1.music.126.net/mock-beyond.png',
           },
           {
             source: 'wy', sourceLabel: '网易云', id: 'MOCK_WY_1',
             title: '追光', artist: '烟洲民乐团', album: '校园艺术节现场', durationMs: 215000, durationText: '03:35',
-            cover: makeMockCover('#e11d48', '#2a121b', '追光'),
+            cover: 'https://p1.music.126.net/mock-zhuiguang.png',
           },
           {
             source: 'tx', sourceLabel: 'QQ', id: 'MOCK_TX_1',
             title: '海阔天空（校园合唱版）', artist: 'Beyond / 烟洲合唱团', album: '粤语经典', durationMs: 318000, durationText: '05:18',
-            cover: makeMockCover('#10b981', '#0f2922', '合唱版'),
+            cover: 'https://y.gtimg.cn/mock-tx.png',
+          },
+          {
+            source: 'kg', sourceLabel: '酷狗', id: 'MOCK_KG_1', hash: 'MOCK_KG_1',
+            title: '海阔天空', artist: 'Beyond', album: '乐与怒', durationMs: 324000, durationText: '05:24',
+            cover: 'https://y.gtimg.cn/mock-kg.png',
           },
         ];
         const q = String(query || '').trim().toLowerCase();
-        const bySource = source === 'all' ? catalog : catalog.filter((t) => t.source === source);
+        const bySource = catalog.filter((t) => t.source === source);
         const matched = bySource.filter((t) => !q || t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q));
         const list = matched.length ? matched : bySource;
         return {
@@ -258,11 +271,7 @@ async function runBrowserTask(name, task) {
           page: 1,
           list,
           sources: {
-            wy: { ok: true, count: list.filter((t) => t.source === 'wy').length, ms: 18 },
-            tx: { ok: true, count: list.filter((t) => t.source === 'tx').length, ms: 22 },
-            kw: { ok: true, count: 0, ms: 15 },
-            kg: { ok: true, count: list.filter((t) => t.source === 'kg').length, ms: 20 },
-            mg: { ok: true, count: 0, ms: 16 },
+            [source]: { ok: true, count: list.length, ms: 18 },
           },
         };
       },
@@ -280,7 +289,7 @@ async function runBrowserTask(name, task) {
           };
         }
         return {
-          source, sourceLabel: source === 'tx' ? 'QQ' : '酷狗', id,
+          source, sourceLabel: source === 'tx' ? 'QQ' : (source === 'wy' ? '网易云' : '酷狗'), id,
           rawLrc: [
             '[00:00.000]海阔天空 - Beyond',
             '[00:02.000]词：黄家驹',
@@ -305,7 +314,13 @@ async function runBrowserTask(name, task) {
         };
       },
     };
-    app = await createPackagingServer({ settingsPath: path.join(directory, 'settings.json'), rootDir: ROOT, lxMusic: mockLxMusic, asr: { apiKey: '', connect() { throw new Error('Cloud connections are disabled in browser checks'); } } });
+    app = await createPackagingServer({
+      settingsPath: path.join(directory, 'settings.json'),
+      rootDir: ROOT,
+      lxMusic: mockLxMusic,
+      coverFetch: mockCoverFetch,
+      asr: { apiKey: '', connect() { throw new Error('Cloud connections are disabled in browser checks'); } },
+    });
     const address = await app.listen(0, '127.0.0.1');
     const base = `http://127.0.0.1:${address.port}`;
     await seedFixture(base);

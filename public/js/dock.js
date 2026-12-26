@@ -1694,7 +1694,7 @@ function connect() {
   clearTimeout(reconnectTimer);
   stopClockSync();
   setConnection('connecting');
-  socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=dock');
   socket.addEventListener('open', () => {
     stopClockSync = startClockSync(sendWs);
   });

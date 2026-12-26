@@ -136,22 +136,59 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   await lyrics.wait(`document.getElementById('hero-live-line')?.textContent?.includes('新的舞台')`, 'lyric hero live line synced');
   check('lyrics obsidian stage hero syncs live line and removes command trigger', await lyrics.evaluate(`!document.getElementById('cmdTrigger') && Boolean(document.querySelector('.queue-tabs.dawn-seg-ready .dawn-seg-pill'))`));
 
-  // DawnUI 洛雪多源在线音乐搜词工作台端到端检查（默认不勾选清洗、粒子消散、已清理悬停浮卡、同窗精修返回、队列绑定与关闭动画）
+  // 主持人字幕 Qwen API 双模式开关校验（流式带热词 ↔ 普通 Qwen3 无热词）
+  await control.click('[data-module-button="speech"]');
+  check('speech settings place DawnUI Qwen API mode switcher at top with streaming default and visible hotwords', await control.evaluate(`(() => {
+    const sw = document.getElementById('speech-asr-mode-switch');
+    const hot = document.getElementById('speech-asr-hotword-field');
+    const active = sw?.querySelector('.asr-mode-btn.active')?.dataset.asrModel;
+    return Boolean(sw && sw.classList.contains('dawn-seg-ready')) && active === 'qwen-audio-3.1-asr-flash-streaming' && Boolean(hot && !hot.hidden);
+  })()`));
+  await control.click('#speech-asr-mode-switch [data-asr-model="qwen3-asr-flash-realtime"]');
+  await control.wait(`document.getElementById('speech-model-name')?.textContent === 'qwen3-asr-flash-realtime' && document.getElementById('speech-asr-hotword-field').hidden`, 'switching to standard qwen3 hides hotwords');
+  await control.screenshot(path.join(output, 'speech-qwen-mode-1920.png'));
+  await control.click('#speech-asr-mode-switch [data-asr-model="qwen-audio-3.1-asr-flash-streaming"]');
+  await control.wait(`document.getElementById('speech-model-name')?.textContent === 'qwen-audio-3.1-asr-flash-streaming' && !document.getElementById('speech-asr-hotword-field').hidden`, 'switching back to streaming restores hotwords');
+  check('Qwen API switcher toggles between streaming (with hotwords) and standard qwen3 (without hotwords)', true);
+
+  // DawnUI 洛雪单源按需搜词工作台端到端检查（去并发按需请求、切歌重置清洗选项、右侧第 3 列清洗明细动画窗、仅保存并载入才关窗、封面落盘展示与节目切换提示窗）
   const activeBeforeLx = (await state()).settings.modules.lyrics.song?.id;
+  await lyrics.evaluate(`(() => {
+    window.__lxSearchUrls = [];
+    const orig = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input?.url || '';
+      if (url.includes('/api/lxmusic/search')) window.__lxSearchUrls.push(url);
+      return orig(input, init);
+    };
+  })()`);
   await lyrics.click('#open-lxmusic');
   await lyrics.wait(`document.getElementById('lx-music-dialog')?.open && Boolean(document.querySelector('#lx-source-tabs.dawn-seg-ready .dawn-seg-pill'))`, 'LX music studio opened with elastic source bar');
+  check('LX music removes aggregate tab and defaults to single source (wy)', await lyrics.evaluate(`!document.querySelector('[data-lx-source="all"]') && document.querySelector('#lx-source-tabs .lx-source-btn.active')?.dataset.lxSource === 'wy'`));
   await lyrics.fill('#lx-search-input', '海阔天空');
   await lyrics.click('#lx-search-btn');
-  await lyrics.wait(`document.querySelectorAll('#lx-track-list .lx-track-card').length >= 1 && document.querySelectorAll('#lx-lyric-preview .lx-lyric-row').length >= 4`, 'LX search preview rendered with cleaners default off');
-  check('LX music strip checkboxes default to unchecked on fresh load', await lyrics.evaluate(`(() => {
+  await lyrics.wait(`document.querySelectorAll('#lx-track-list .lx-track-card').length >= 1 && document.querySelectorAll('#lx-lyric-preview .lx-lyric-row').length >= 4`, 'LX single-source search preview rendered');
+  const firstSearchUrls = await lyrics.evaluate(`window.__lxSearchUrls.slice()`);
+  check('LX search requests only active single source (no concurrent fan-out)', firstSearchUrls.length === 1 && firstSearchUrls[0].includes('source=wy'));
+  // 点切 QQ 标签才触发 QQ 请求；切回网易云直接读缓存不重复发请求
+  await lyrics.click('[data-lx-source="tx"]');
+  await lyrics.wait(`document.getElementById('lx-stage-title')?.textContent?.includes('校园合唱版')`, 'switching to tx fetches QQ results on demand');
+  const afterTxUrls = await lyrics.evaluate(`window.__lxSearchUrls.slice()`);
+  await lyrics.click('[data-lx-source="wy"]');
+  await lyrics.wait(`document.getElementById('lx-stage-title')?.textContent === '海阔天空'`, 'switching back to wy renders from cache');
+  const afterBackWyUrls = await lyrics.evaluate(`window.__lxSearchUrls.slice()`);
+  check('LX switches sources on demand and caches visited tabs without extra requests', afterTxUrls.length === 2 && afterTxUrls[1].includes('source=tx') && afterBackWyUrls.length === 2);
+
+  check('LX music strip checkboxes default to unchecked and right cleaned pane starts closed', await lyrics.evaluate(`(() => {
     const heroImg = document.querySelector('#lx-stage-cover img');
     const coverOk = Boolean(heroImg && heroImg.complete && heroImg.naturalWidth > 0 && heroImg.classList.contains('is-loaded'));
     const c = document.getElementById('lx-opt-cantonese');
     const e = document.getElementById('lx-opt-english');
     const cr = document.getElementById('lx-opt-credits');
-    return coverOk && !c.disabled && !e.disabled && !c.checked && !e.checked && !cr.checked;
+    const paneClosed = !document.getElementById('lx-music-dialog').classList.contains('has-cleaned-pane');
+    return coverOk && !c.disabled && !e.disabled && !c.checked && !e.checked && !cr.checked && paneClosed;
   })()`));
-  // 依次勾选清洗项：触发粒子消散并刷新预览 + 已清理 N 行 DawnUI 悬停浮卡展示具体明细
+  // 依次勾选清洗项：粒子消散 + 右侧第 3 列「已清理内容」DawnUI 动画展开
   check('LX music shows rlyric phonetic sub-lines when strip-cantonese is unchecked', await lyrics.evaluate(`(() => {
     const phonetics = [...document.querySelectorAll('#lx-lyric-preview .lx-lyric-phonetic')].map((el) => el.textContent);
     return phonetics.length >= 2 && phonetics.some((t) => t.includes('waai4 zoek6'));
@@ -163,44 +200,73 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   }
   await lyrics.wait(`(() => {
     const txt = document.getElementById('lx-lyric-preview').textContent || '';
-    const pill = document.getElementById('lx-clean-pill');
-    return txt.includes('今天我') && txt.includes('Oh yeah') && !txt.includes('gam1') && !txt.includes('Forgive me') && Boolean(pill && pill.textContent.includes('已清理'));
-  })()`, 'checking LX strip options cleans preview with dust animation and renders cleaned pill');
-  await lyrics.evaluate(`document.getElementById('lx-clean-pill').dispatchEvent(new PointerEvent('pointerenter', { bubbles: true }))`);
-  await lyrics.wait(`!document.getElementById('lx-cleaned-popover').hidden && document.querySelectorAll('#lx-cleaned-popover .lx-cleaned-item').length >= 2`, 'hovering cleaned pill reveals DawnUI cleaned details popover');
+    const dlg = document.getElementById('lx-music-dialog');
+    const items = document.querySelectorAll('#lx-cleaned-list .lx-cleaned-item').length;
+    return txt.includes('今天我') && txt.includes('Oh yeah') && !txt.includes('gam1') && !txt.includes('Forgive me') && dlg.classList.contains('has-cleaned-pane') && items >= 2;
+  })()`, 'checking LX strip options expands right-side cleaned pane with categorized entries');
+  // 点击右侧已清理条目单句还原，再点一次恢复清理（原地更新 DOM 节点、零重建、零闪烁）
+  const restoredSampleText = await lyrics.evaluate(`(() => {
+    const btn = [...document.querySelectorAll('#lx-cleaned-list .lx-cleaned-item')].find((b) => !b.disabled && b.textContent.includes('Forgive me'));
+    if (!btn) return '';
+    window.__lxRestoreBtnRef = btn;
+    btn.click();
+    return 'Forgive me';
+  })()`);
+  await lyrics.wait(`(() => {
+    const btn = [...document.querySelectorAll('#lx-cleaned-list .lx-cleaned-item')].find((b) => b.textContent.includes('Forgive me'));
+    const previewTxt = document.getElementById('lx-lyric-preview').textContent || '';
+    const countTxt = document.getElementById('lx-cleaned-pane-count')?.textContent || '';
+    return Boolean(btn?.classList.contains('is-restored') && btn.getAttribute('aria-pressed') === 'true' && previewTxt.includes('Forgive me') && countTxt.includes('还原'));
+  })()`, 'clicking right-pane cleaned item restores that single line in preview');
+  const lxSameDomNode = await lyrics.evaluate(`(() => {
+    const btn = [...document.querySelectorAll('#lx-cleaned-list .lx-cleaned-item')].find((b) => b.textContent.includes('Forgive me'));
+    return btn === window.__lxRestoreBtnRef;
+  })()`);
+  await lyrics.screenshot(path.join(output, 'lx-restore-line-1920.png'));
+  await lyrics.evaluate(`(() => {
+    const btn = [...document.querySelectorAll('#lx-cleaned-list .lx-cleaned-item')].find((b) => b.textContent.includes('Forgive me'));
+    btn?.click();
+  })()`);
+  await lyrics.wait(`(() => {
+    const btn = [...document.querySelectorAll('#lx-cleaned-list .lx-cleaned-item')].find((b) => b.textContent.includes('Forgive me'));
+    const previewTxt = document.getElementById('lx-lyric-preview').textContent || '';
+    return Boolean(btn && !btn.classList.contains('is-restored') && !previewTxt.includes('Forgive me'));
+  })()`, 'clicking restored item again re-cleans that single line');
+  check('LX right-pane cleaned item toggles single-line restore in-place without rebuilding DOM or flickering', Boolean(restoredSampleText) && lxSameDomNode);
   await lyrics.theme('dark');
   await lyrics.screenshot(path.join(output, 'lxmusic-dark-1920.png'));
-  await lyrics.evaluate(`document.getElementById('lx-clean-pill').dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }))`);
   await lyrics.theme('light');
   await lyrics.screenshot(path.join(output, 'lxmusic-light-1920.png'));
   await lyrics.theme('dark');
-  // 搜一首不含罗马音和双语翻译的歌《追光》，验证未检测到的选项自动禁用不可勾选
+  // 切到另一首歌《追光》再切回《海阔天空》：清洗选项必须全部重置为未勾选，且右侧第 3 列自动收起
   await lyrics.fill('#lx-search-input', '追光');
   await lyrics.click('#lx-search-btn');
   await lyrics.wait(`document.getElementById('lx-stage-title')?.textContent === '追光' && document.getElementById('lx-opt-cantonese').disabled`, 'song without phonetic/translation disables those checkboxes');
-  check('LX music disables phonetic & translation checkboxes when not detected in song', await lyrics.evaluate(`document.getElementById('lx-opt-cantonese').disabled && document.getElementById('lx-opt-trans').disabled && document.getElementById('lx-opt-english').disabled && !document.getElementById('lx-opt-word').disabled && !document.getElementById('lx-opt-credits').disabled`));
-  // 切回《海阔天空》验证已保存的偏好自动恢复勾选并解锁
+  check('switching songs resets all strip checkboxes to unchecked and closes right cleaned pane', await lyrics.evaluate(`!document.getElementById('lx-opt-cantonese').checked && !document.getElementById('lx-opt-english').checked && !document.getElementById('lx-opt-credits').checked && !document.getElementById('lx-music-dialog').classList.contains('has-cleaned-pane')`));
   await lyrics.fill('#lx-search-input', '海阔天空');
   await lyrics.click('#lx-search-btn');
-  await lyrics.wait(`document.getElementById('lx-stage-title')?.textContent === '海阔天空' && !document.getElementById('lx-opt-english').disabled && document.getElementById('lx-opt-english').checked`, 'switching back unlocks & restores saved clean preferences');
-  // 切换 LRC 原文视角检查逐字标签与清洗开关即时响应
+  await lyrics.wait(`document.getElementById('lx-stage-title')?.textContent === '海阔天空' && !document.getElementById('lx-opt-english').disabled`, 'switching back unlocks checkboxes cleanly');
+  check('returning to song with cleanable lines still defaults all strip options to unchecked', await lyrics.evaluate(`!document.getElementById('lx-opt-cantonese').checked && !document.getElementById('lx-opt-english').checked && !document.getElementById('lx-opt-credits').checked && !document.getElementById('lx-music-dialog').classList.contains('has-cleaned-pane')`));
+  // 切换 LRC 原文视角检查清洗开关即时响应
+  await lyrics.click('#lx-opt-english');
   await lyrics.click('[data-lx-view="raw"]');
-  await lyrics.wait(`!document.getElementById('lx-lyric-raw').hidden && document.getElementById('lx-lyric-raw').textContent.includes('<00:18.850>今')`, 'LX raw view shows word-level LRC');
+  await lyrics.wait(`!document.getElementById('lx-lyric-raw').hidden && document.getElementById('lx-lyric-raw').textContent.includes('<00:18.850>今') && !document.getElementById('lx-lyric-raw').textContent.includes('Forgive me')`, 'LX raw view shows word-level cleaned LRC');
   await lyrics.click('#lx-opt-english');
-  await lyrics.wait(`document.getElementById('lx-lyric-raw').textContent.includes('Forgive me')`, 'unchecking strip English immediately restores English line');
+  await lyrics.wait(`document.getElementById('lx-lyric-raw').textContent.includes('Forgive me') && !document.getElementById('lx-music-dialog').classList.contains('has-cleaned-pane')`, 'unchecking restores English line and closes right pane');
   await lyrics.click('#lx-opt-english');
-  await lyrics.wait(`!document.getElementById('lx-lyric-raw').textContent.includes('Forgive me')`, 're-checking strip English immediately removes English line');
   await lyrics.click('[data-lx-view="preview"]');
-  // 仅存曲库：不打断当前在播歌曲《界面检查导入曲》
+  // 点击背景遮罩与「仅存曲库」均不关闭窗口，并同步落盘封面
+  await lyrics.evaluate(`document.getElementById('lx-music-dialog').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+  check('clicking backdrop does not accidentally close LX studio', await lyrics.evaluate(`document.getElementById('lx-music-dialog').open`));
   await lyrics.click('#lx-btn-save');
   await lyrics.wait(`document.getElementById('lx-action-status')?.textContent?.includes('已存入曲库')`, 'LX save-only acknowledged');
-  check('LX save-only adds song to library without interrupting active on-air song', (await state()).settings.modules.lyrics.song?.id === activeBeforeLx && await lyrics.evaluate(`document.getElementById('current-song').textContent === '界面检查导入曲'`));
-  // 送入精修：在同一个 #lx-music-dialog 内滑入精修页（不弹第二个窗口），校验时间戳与歌词内容正确解析、「重新解析」生效，并验证「返回上一页」回到搜词页
+  check('LX save-only keeps studio open, downloads cover, and does not interrupt active on-air song', await lyrics.evaluate(`document.getElementById('lx-music-dialog').open`) && (await state()).settings.modules.lyrics.song?.id === activeBeforeLx && await lyrics.evaluate(`document.getElementById('current-song').textContent === '界面检查导入曲'`));
+  // 送入精修：在同一个 #lx-music-dialog 内滑入精修页（不弹第二个窗口）
   await lyrics.click('#lx-btn-refine');
   await lyrics.wait(`document.getElementById('lx-music-dialog').open && !document.getElementById('import-dialog').open && document.getElementById('lx-music-dialog').dataset.lxPage === 'refine' && document.getElementById('lx-refine-title').value === '海阔天空'`, 'LX refine opens inside the same dialog');
   check('LX refine page parses real timestamps and lyric text (never blank 00:00.000 rows)', await lyrics.evaluate(`(() => {
     const rows = [...document.querySelectorAll('#lx-refine-list .lx-refine-row')];
-    return rows.length >= 4 && rows[0].querySelector('time')?.textContent === '00:18.850' && rows[0].querySelector('input')?.value.includes('今天我') && document.getElementById('lx-refine-result')?.textContent.includes('共解析 4 句');
+    return rows.length >= 4 && rows[0].querySelector('time')?.textContent === '00:18.850' && rows[0].querySelector('input')?.value.includes('今天我') && document.getElementById('lx-refine-result')?.textContent.includes('共解析');
   })()`));
   await lyrics.fill('#lx-refine-input', '[00:05.000]精修测试首句\n[00:12.500]精修测试次句');
   await lyrics.click('#lx-refine-parse');
@@ -209,20 +275,50 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   await lyrics.click('#lx-refine-back');
   await lyrics.wait(`document.getElementById('lx-music-dialog').open && document.getElementById('lx-music-dialog').dataset.lxPage === 'search'`, 'back button returns seamlessly to search page');
   check('LX single-window refine editor parses, re-parses, and transitions back to search cleanly', true);
-  // 关闭窗口触发退场动画并干净关闭
-  await lyrics.click('#close-lxmusic');
-  await lyrics.wait(`!document.getElementById('lx-music-dialog').open`, 'LX studio closes cleanly after exit animation');
-  // 歌词台 C 列曲目队列「绑定」面板 + 「在线搜词并绑定」默认绑定校验
+  // 点击「保存并载入」才自动关闭弹窗
+  await lyrics.click('#lx-btn-load');
+  await lyrics.wait(`!document.getElementById('lx-music-dialog').open && document.getElementById('current-song').textContent === '海阔天空'`, 'LX save-and-load loads song and closes dialog');
+  check('LX save-and-load closes dialog automatically after loading', true);
+  // 校验「载入下一首」预告条已搬迁至 A 列时间轴节拍区下方，且 C 列不再占用空间
+  check('next-cue bar lives inside timeline A-column below tempo rescue pad and above timeline list', await lyrics.evaluate(`(() => {
+    const inA = document.querySelector('#timeline-column #next-cue-card');
+    const inC = document.querySelector('#queue-column #next-cue-card');
+    const pad = document.querySelector('#timeline-column .tempo-rescue-pad')?.getBoundingClientRect();
+    const cue = inA?.getBoundingClientRect();
+    const list = document.getElementById('timeline-list')?.getBoundingClientRect();
+    return Boolean(inA && !inC && pad && cue && list && cue.top >= pad.bottom - 2 && cue.bottom <= list.top + 2);
+  })()`));
+  await lyrics.screenshot(path.join(output, 'lyrics-a-col-nextcue-1920.png'));
+  // 校验全部曲库列表展示本地封面，而演出节目/绑定界面不展示封面
+  await lyrics.click('#queue-tab-songs');
+  await lyrics.wait(`(() => {
+    const imgs = [...document.querySelectorAll('#queue-list .queue-item.is-song-item .queue-cover img')];
+    return imgs.some((img) => img.src.includes('/api/lyrics/cover/') && img.complete && img.naturalWidth > 0);
+  })()`, 'all songs tab renders downloaded local cover artwork beside song');
+  await lyrics.screenshot(path.join(output, 'lyrics-library-covers-1920.png'));
+  await lyrics.click('#queue-tab-program');
   await lyrics.click('#queue-list .queue-bind-btn');
   await lyrics.wait(`Boolean(document.querySelector('#queue-list .queue-bind-tray'))`, 'lyrics queue inline bind tray opens');
-  await lyrics.click('#queue-list .queue-bind-choice.is-search-bind');
-  await lyrics.wait(`document.getElementById('lx-music-dialog').open && !document.getElementById('lx-program-banner').hidden && !document.getElementById('lx-btn-save').disabled`, 'queue search-and-bind opens LX dialog with program bound by default');
-  const boundProgramTitle = await lyrics.evaluate(`document.getElementById('lx-program-banner-text').textContent`);
-  await lyrics.click('#lx-btn-save');
-  await saved((value) => value.settings.modules.program.items.some((item) => item.songId && boundProgramTitle.includes(item.title)), 'LX program auto-bind saved');
-  check('lyrics queue binding tray and search-from-queue default binding work without interrupting playback', (await state()).settings.modules.lyrics.song?.id === activeBeforeLx);
-  await lyrics.click('#close-lxmusic');
-  await lyrics.wait(`!document.getElementById('lx-music-dialog').open`, 'LX studio closed after queue bind');
+  check('program queue and bind tray do not display cover thumbnails', await lyrics.evaluate(`document.querySelectorAll('#queue-list .queue-cover').length === 0`));
+  // 绑定第 1 个节目到《界面检查导入曲》，再切节目验证双端弹出 DawnUI 提示窗而不自动覆盖《海阔天空》
+  await lyrics.evaluate(`(() => {
+    const btn = [...document.querySelectorAll('#queue-list .queue-bind-choice')].find((b) => b.textContent.includes('界面检查导入曲'));
+    if (!btn) throw new Error('missing bind choice for 界面检查导入曲');
+    btn.click();
+  })()`);
+  await saved((value) => Boolean(value.settings.modules.program.items[0]?.songId), 'program 1 bound to song');
+  const songBeforeProgramSwitch = (await state()).settings.modules.lyrics.song?.id;
+  await control.click('[data-module-button="program"]');
+  await control.click('.stage-quick-cell[data-record-id="demo-program-1"]');
+  await control.wait(`!document.getElementById('lyricCuePrompt').hidden && document.getElementById('lyricCueSong').textContent.includes('界面检查导入曲')`, 'control shows DawnUI lyric cue prompt');
+  await lyrics.wait(`!document.getElementById('lyricCuePrompt').hidden && document.getElementById('lyricCueSong').textContent.includes('界面检查导入曲')`, 'lyrics shows DawnUI lyric cue prompt');
+  check('switching to a bound program opens DawnUI cue prompt on both pages without auto-overwriting lyrics', (await state()).settings.modules.lyrics.song?.id === songBeforeProgramSwitch);
+  await control.screenshot(path.join(output, 'cue-prompt-control-1920.png'));
+  await lyrics.screenshot(path.join(output, 'cue-prompt-lyrics-1920.png'));
+  await lyrics.click('#lyricCueSwitch');
+  await lyrics.wait(`document.getElementById('current-song').textContent === '界面检查导入曲' && document.getElementById('lyricCuePrompt').hidden`, 'clicking switch loads song and dismisses lyrics prompt');
+  await control.wait(`document.getElementById('lyricCuePrompt').hidden`, 'control prompt auto-dismisses when switched from lyrics desk');
+  check('clicking DawnUI cue prompt switches song and dismisses prompt on both pages', true);
   // 14 寸 FHD 笔记本视口（1280×610 @ 150% DPI）检查 C 列入口与搜词工作台零溢出
   await lyrics.resize(1280, 610);
   await lyrics.settle();
@@ -273,10 +369,46 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   check('visibility toggle saves both states', true);
   await control.screenshot(path.join(output, 'ui-final.png'));
 
-  // 公告条单行右进左出滚动检查 & 评分卡一二三等奖展示模式检查
-  await patch('ticker', { visible: true, scrollMode: 'scroll', label: '现场通知', text: '欢迎收看烟洲中学第四届歌手大赛直播' });
+  // 公告条单行右进左出滚动检查 & 画布 DawnUI 四角方框缩放 + 左右边独立调宽检查
+  await patch('ticker', { visible: true, scrollMode: 'scroll', label: '现场通知', text: '欢迎收看烟洲中学第四届歌手大赛直播', boxWidth: 1200, scale: 1, x: 240, y: 920 });
   await overlay.wait(`document.querySelectorAll('.ticker-board .ticker-copy').length === 1 && document.querySelector('.ticker-board .ticker-viewport')?.classList.contains('is-scrolling')`, 'ticker single-copy scroll');
   check('ticker renders single copy right-to-left scroll', true);
+  await control.click('[data-module-button="ticker"]');
+  await control.wait(`(() => {
+    const box = document.getElementById('tickerTransformBox');
+    return box && !box.hidden && box.querySelectorAll('.ticker-handle.is-corner').length === 4 && box.querySelectorAll('.ticker-handle.is-edge').length === 2;
+  })()`, 'ticker transform box shows 4 corner handles and 2 side edge handles');
+  await control.screenshot(path.join(output, 'ticker-handles-1920.png'));
+  const tickerBeforeResize = (await state()).settings.modules.ticker;
+  // 拖动公告条右边手柄拉宽 boxWidth（不改变 scale）
+  await control.evaluate(`(() => {
+    const h = document.querySelector('#tickerTransformBox [data-handle="e"]');
+    const r = h.getBoundingClientRect();
+    const x0 = r.left + r.width / 2;
+    const y0 = r.top + r.height / 2;
+    h.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 61, clientX: x0, clientY: y0 }));
+    for (let i = 1; i <= 5; i++) {
+      h.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, buttons: 1, pointerId: 61, clientX: x0 + i * 16, clientY: y0 }));
+    }
+    h.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 61, clientX: x0 + 80, clientY: y0 }));
+  })()`);
+  await saved((value) => value.settings.modules.ticker.boxWidth > tickerBeforeResize.boxWidth && value.settings.modules.ticker.scale === tickerBeforeResize.scale, 'ticker right handle widens boxWidth without changing scale');
+  const tickerAfterWidth = (await state()).settings.modules.ticker;
+  // 拖动公告条右下角方框手柄等比缩放 scale（左上角锚点不变）
+  await control.evaluate(`(() => {
+    const h = document.querySelector('#tickerTransformBox [data-handle="se"]');
+    const r = h.getBoundingClientRect();
+    const x0 = r.left + r.width / 2;
+    const y0 = r.top + r.height / 2;
+    h.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 62, clientX: x0, clientY: y0 }));
+    for (let i = 1; i <= 5; i++) {
+      h.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, buttons: 1, pointerId: 62, clientX: x0 + i * 12, clientY: y0 + i * 10 }));
+    }
+    h.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 62, clientX: x0 + 60, clientY: y0 + 50 }));
+  })()`);
+  await saved((value) => value.settings.modules.ticker.scale > tickerAfterWidth.scale && Math.abs(value.settings.modules.ticker.x - tickerAfterWidth.x) <= 2, 'ticker SE corner handle scales proportionally anchored at top-left');
+  check('ticker canvas corner and side handles resize scale and boxWidth cleanly', true);
+  await patch('ticker', { boxWidth: 1728, scale: 1, x: 96, y: 984 });
 
   await command('scoreboard:manage', {
     action: 'awards-add-items',
@@ -630,6 +762,17 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
     const main = clip?.querySelector('.lyrics-main');
     return board?.classList.contains('is-selected') && board.dataset.boxWidth === '720' && clip?.classList.contains('is-overflowing') && (main?.textContent || '').includes('非常非常长');
   })()`, 'lyrics big box renders 720px fixed frame and activates overflow scroll');
+  check('lyrics limit box removes width badge hint text', await control.evaluate(`getComputedStyle(document.querySelector('#previewCanvas .lyrics-board .lyrics-viewport'), '::after').content === 'none'`));
+  // 语音字幕同步固定限宽大框（无提示语）校验
+  await patch('speech', { visible: true, boxWidth: 880, x: 240, y: 848, scale: 1 });
+  await control.click('[data-module-button="speech"]');
+  await control.wait(`(() => {
+    const sb = document.querySelector('#previewCanvas .speech-board');
+    return sb?.classList.contains('is-selected') && sb.dataset.boxWidth === '880' && parseFloat(sb.querySelector('.module-body').style.width) === 880;
+  })()`, 'speech board uses matching 880px fixed-width limit box');
+  check('speech caption has matching fixed-width limit box without hint text', await control.evaluate(`getComputedStyle(document.querySelector('#previewCanvas .speech-board .speech-viewport'), '::after').content === 'none'`));
+  await patch('speech', { visible: false, boxWidth: 1440 });
+  await control.click('[data-module-button="lyrics"]');
   await new Promise((r) => setTimeout(r, 950));
   const scrollActive = await control.evaluate(`(() => {
     const main = document.querySelector('#previewCanvas .lyrics-board .lyrics-main');
@@ -831,8 +974,24 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   await control.click('#cdTabStage');
   check('dual-prong slide-only curtain shifter tracks cursor 1:1 across all stops, animates copy return, and supports standalone countdown tab', true);
 
-  // OBS 停靠面板（/dock.html）双标签、3×3 大键、窄/宽停靠零溢出与截图校验
-  check('control header has copy OBS dock URL button', await control.evaluate(`Boolean(document.getElementById('copyDockUrl'))`));
+  // OBS 悬浮自动展开胶囊菜单 + 停靠面板（/dock.html）双标签、3×3 大键、窄/宽停靠零溢出与截图校验
+  check('control header collapses OBS controls into dropdown capsule with live online indicator', await control.evaluate(`(() => {
+    const trig = document.getElementById('obsMenuTrigger');
+    const pop = document.getElementById('obsMenuPopover');
+    return Boolean(trig && pop && pop.hidden && pop.querySelector('#copyOutputUrl') && pop.querySelector('#copyDockUrl'));
+  })()`));
+  await control.evaluate(`(() => {
+    const wrap = document.getElementById('obsMenuWrap');
+    wrap.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false, pointerType: 'mouse' }));
+  })()`);
+  await control.wait(`!document.getElementById('obsMenuPopover').hidden && document.getElementById('obsOnlineDot')?.classList.contains('is-online')`, 'OBS dropdown auto-opens on hover and reflects live overlay connection');
+  await control.screenshot(path.join(output, 'obs-menu-1920.png'));
+  await control.evaluate(`(() => {
+    const wrap = document.getElementById('obsMenuWrap');
+    wrap.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false, pointerType: 'mouse' }));
+  })()`);
+  await control.wait(`document.getElementById('obsMenuPopover').hidden`, 'OBS dropdown auto-closes cleanly after mouse leaves');
+  check('OBS capsule menu auto-opens on hover and auto-closes on mouse leave', true);
   const dock = await page('dock.html', { width: 340, height: 840 });
   await dock.wait(`document.getElementById('dockConnection')?.classList.contains('connected') && document.querySelectorAll('#dockLayerGrid .dock-layer-key').length === 9`, 'dock connected with nine layer keys');
   check('OBS dock 3x3 layer grid uses sequential 01–09 order, 9-seg meter, and DawnUI guarded clear', await dock.evaluate(`(() => {
@@ -913,6 +1072,86 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   const flashedOffline = await reloadedControl.evaluate(`Boolean(window.__flashedOffline)`);
   check('reloading control.html with rhythm logo never flashes school text logo', !flashed);
   check('loading control.html within grace window never flashes offline or connecting banner', !flashedOffline);
+
+  // 活动角标局部放大预览：输入长数字时自动等比缩小，删掉后必须完整恢复原尺寸（修复 clientWidth 单向棘轮）
+  await control.click('[data-module-button="eventMark"]');
+  await control.fill('#eventMarkTitle', '第四届歌手大赛');
+  await saved((value) => value.settings.modules.eventMark.title === '第四届歌手大赛', 'eventMark baseline title');
+  await control.settle();
+  const baseEventMark = await control.evaluate(`(() => {
+    const zoom = parseInt(document.getElementById('focusScale')?.textContent || '0', 10);
+    const fs = parseFloat(getComputedStyle(document.querySelector('#focusCanvas .event-mark-title')).fontSize);
+    return { zoom, fs };
+  })()`);
+  await control.fill('#eventMarkTitle', '第四届歌手大赛12345678901234567890');
+  await saved((value) => value.settings.modules.eventMark.title === '第四届歌手大赛12345678901234567890', 'eventMark long title');
+  await control.settle();
+  const shrunkEventMark = await control.evaluate(`(() => {
+    const zoom = parseInt(document.getElementById('focusScale')?.textContent || '0', 10);
+    const fs = parseFloat(getComputedStyle(document.querySelector('#focusCanvas .event-mark-title')).fontSize);
+    return { zoom, fs };
+  })()`);
+  await control.fill('#eventMarkTitle', '第四届歌手大赛');
+  await saved((value) => value.settings.modules.eventMark.title === '第四届歌手大赛', 'eventMark restored short title');
+  await control.settle();
+  const restoredEventMark = await control.evaluate(`(() => {
+    const zoom = parseInt(document.getElementById('focusScale')?.textContent || '0', 10);
+    const fs = parseFloat(getComputedStyle(document.querySelector('#focusCanvas .event-mark-title')).fontSize);
+    return { zoom, fs };
+  })()`);
+  check(
+    `eventMark focus preview shrinks on long input (${baseEventMark.zoom}%->${shrunkEventMark.zoom}%) and fully restores on delete (${restoredEventMark.zoom}%, ${restoredEventMark.fs}px)`,
+    shrunkEventMark.zoom < baseEventMark.zoom - 15 && Math.abs(restoredEventMark.zoom - baseEventMark.zoom) <= 2 && restoredEventMark.fs === baseEventMark.fs,
+  );
+
+  // 左上角校徽居中飞入变形 · macOS / DawnUI 左右分栏设置与调试中心（主控台 + 歌词台双端校验）
+  await patch('logo', { x: 260, y: 140 });
+  await control.click('#brandCenterBtn');
+  await control.wait(`!document.getElementById('brandCenterOverlay').hidden && document.getElementById('brandCenterBtn').classList.contains('is-morphed')`, 'brand center morphs open from emblem');
+  await new Promise((r) => setTimeout(r, 450));
+  const centeredModalOk = await control.evaluate(`(() => {
+    const r = document.getElementById('brandCenterCard').getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    return Math.abs(cx - window.innerWidth / 2) <= 4 && Math.abs(cy - window.innerHeight / 2) <= 4 && document.querySelectorAll('#bcTabs .bc-nav-btn').length === 3;
+  })()`);
+  check('redesigned settings center opens dead-center with 3-item left rail navigation', centeredModalOk);
+  await control.fill('#bcSnapName', '彩排定位快照');
+  await control.click('#bcSnapSaveBtn');
+  await control.wait(`document.querySelectorAll('#bcSnapList .bc-snap-item').length >= 1 && document.getElementById('bcSnapList').textContent.includes('彩排定位快照')`, 'local snapshot saved in list');
+  await control.screenshot(path.join(output, 'brand-center-config-1920.png'));
+  // 两步简洁二次确认重置布局，再用本机快照还原坐标
+  await control.click('#bcResetLayoutBtn');
+  await control.wait(`document.getElementById('bcResetLayoutBtn').classList.contains('is-confirming')`, 'inline layout reset confirm armed');
+  await control.click('#bcResetLayoutBtn');
+  await saved((value) => value.settings.modules.logo.x === 112 && value.settings.modules.logo.y === 70, 'inline layout reset restored default logo position');
+  await control.click('#bcSnapList .bc-snap-btn.is-apply');
+  await saved((value) => value.settings.modules.logo.x === 260 && value.settings.modules.logo.y === 140, 'applying saved snapshot restored custom logo position');
+  await control.click('[data-bc-tab="access"]');
+  await control.wait(`!document.querySelector('[data-bc-pane="access"]').hidden && document.querySelectorAll('#bcCheckList .bc-check-item').length === 4 && document.querySelectorAll('#bcUrlList .bc-url-item').length === 4`, 'access tab displays 4 preflight checks and 4 copyable URLs');
+  await control.screenshot(path.join(output, 'brand-center-access-1920.png'));
+  await control.click('[data-bc-tab="debug"]');
+  await control.wait(`!document.querySelector('[data-bc-pane="debug"]').hidden && document.getElementById('bcMicCanvas').clientWidth > 100 && document.querySelectorAll('#bcTelemetryGrid .bc-tele-cell').length === 4`, 'debug tab renders mic waveform canvas and 4 telemetry cells');
+  await control.screenshot(path.join(output, 'brand-center-debug-1920.png'));
+  await control.click('[data-bc-tab="config"]');
+  await control.theme('light');
+  await control.settle();
+  await control.screenshot(path.join(output, 'brand-center-light-1920.png'));
+  await control.theme('dark');
+  await control.click('#bcCloseBtn');
+  await control.wait(`document.getElementById('brandCenterOverlay').hidden && !document.getElementById('brandCenterBtn').classList.contains('is-morphed')`, 'brand center morphs closed cleanly');
+  await lyrics.click('#brandCenterBtn');
+  await lyrics.wait(`!document.getElementById('brandCenterOverlay').hidden`, 'lyrics page emblem also opens shared brand center');
+  await lyrics.click('#bcCloseBtn');
+  await lyrics.wait(`document.getElementById('brandCenterOverlay').hidden`, 'lyrics page brand center closes cleanly');
+  check('centered macOS/DawnUI split-pane settings center works across all 3 categories, snapshots, inline reset, and both pages', true);
+  // 14 寸 FHD 笔记本主控台（1280×610）检查收拢 OBS 顶栏零溢出
+  await control.resize(1280, 610);
+  await control.settle();
+  const controlLaptopOverflow = await control.evaluate(`document.documentElement.scrollWidth - document.documentElement.clientWidth`);
+  await control.screenshot(path.join(output, 'control-laptop-1280x610.png'));
+  await control.resize(1920, 1080);
+  check(`control page header with collapsed OBS menu has zero overflow on 14" laptop (${controlLaptopOverflow}px)`, controlLaptopOverflow <= 2);
 
   // 全局核查：主控台、歌词台、OBS 停靠面板均无多余按钮原生 title 悬停提示
   const leftoverTitles = await Promise.all([

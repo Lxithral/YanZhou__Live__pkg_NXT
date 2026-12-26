@@ -1,10 +1,18 @@
 import { createModuleLayer } from '../core/module-layer.js';
-import { markLimitedWidth } from './corner-limit.js';
 
 const STYLE_ID = 'yanzhou-ticker-renderer-style';
-const BAR_WIDTH = 1728;
+export const DEFAULT_TICKER_BOX_WIDTH = 1728;
+export const MIN_TICKER_BOX_WIDTH = 480;
+export const MAX_TICKER_BOX_WIDTH = 1920;
+const BAR_WIDTH = DEFAULT_TICKER_BOX_WIDTH;
 const BAR_HEIGHT = 56;
 const REPEAT_PAUSE_MS = 420;
+
+export function clampTickerBoxWidth(value) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return DEFAULT_TICKER_BOX_WIDTH;
+  return Math.round(Math.min(MAX_TICKER_BOX_WIDTH, Math.max(MIN_TICKER_BOX_WIDTH, numeric)));
+}
 
 const STYLES = `
 .ticker-board .ticker-shell {
@@ -234,6 +242,7 @@ export function createTickerRenderer(container, { sample = false } = {}) {
   let animation = null;
   let animKey = '';
   let lastSettings = null;
+  let boxWidth = DEFAULT_TICKER_BOX_WIDTH;
   let lastLinesKey = '';
   let lastVisible = false;
   let disposed = false;
@@ -266,20 +275,9 @@ export function createTickerRenderer(container, { sample = false } = {}) {
   }
 
   function applyBarWidth(settings) {
-    const scale = Number(settings?.scale) || 1;
-    const mark = container.querySelector('.event-mark-board');
-    let width = BAR_WIDTH;
-    if (mark && !mark.hidden) {
-      const top = Number(settings?.y) || 0;
-      const bottom = top + BAR_HEIGHT * scale;
-      const markTop = mark.offsetTop;
-      const markBottom = markTop + mark.offsetHeight;
-      if (markBottom > top && markTop < bottom) {
-        const available = markLimitedWidth(container, layer.element, BAR_WIDTH * scale);
-        width = Math.max(360, Math.round(available / scale));
-      }
-    }
-    if (shell.style.width !== `${width}px`) shell.style.width = `${width}px`;
+    boxWidth = clampTickerBoxWidth(settings?.boxWidth);
+    if (shell.style.width !== `${boxWidth}px`) shell.style.width = `${boxWidth}px`;
+    layer.element.dataset.boxWidth = String(boxWidth);
   }
 
   function stopScroll() {
@@ -347,11 +345,27 @@ export function createTickerRenderer(container, { sample = false } = {}) {
   resizeObserver?.observe(viewport);
   document.fonts?.ready.then(resync);
 
+  function getPositionLimits() {
+    const scale = Number(lastSettings?.scale) || 1;
+    return {
+      minX: 0,
+      maxX: Math.max(0, Math.floor(1920 - boxWidth * scale)),
+      minY: 0,
+      maxY: Math.max(0, Math.floor(1080 - BAR_HEIGHT * scale)),
+    };
+  }
+
   return {
     element: layer.element,
     body: layer.body,
+    getPositionLimits,
+    getBounds() {
+      const scale = Number(lastSettings?.scale) || 1;
+      return { width: boxWidth * scale, height: BAR_HEIGHT * scale };
+    },
     update(settings) {
-      lastSettings = settings;
+      boxWidth = clampTickerBoxWidth(settings.boxWidth);
+      lastSettings = { ...settings, boxWidth };
       const label = String(settings.label ?? '').trim();
       const lines = splitTickerLines(settings.text);
       const activeLines = lines.length ? lines : (sample ? ['底部滚动公告将在这里显示'] : []);
@@ -368,8 +382,8 @@ export function createTickerRenderer(container, { sample = false } = {}) {
       layer.element.style.setProperty('--ticker-accent', settings.accentColor || '#772B2C');
       layer.element.style.setProperty('--ticker-text', settings.textColor || '#FAF3E6');
       layer.element.setAttribute('aria-label', [label, plainText].filter(Boolean).join(' · ') || '底部公告条');
-      layer.update({ ...settings, visible });
-      applyBarWidth(settings);
+      applyBarWidth(lastSettings);
+      layer.update({ ...lastSettings, visible });
       // 每次从隐藏重新上屏时，重置滚动起点到最右侧并播放左侧徽章出场光效
       if (justAppeared) {
         stopScroll();
@@ -384,7 +398,6 @@ export function createTickerRenderer(container, { sample = false } = {}) {
         resync();
       });
     },
-    getBounds: () => layer.getBounds(),
     dispose() {
       disposed = true;
       resizeObserver?.disconnect();

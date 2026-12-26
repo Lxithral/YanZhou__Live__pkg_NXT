@@ -62,7 +62,87 @@ const DEFAULT_ANIMATION = { enter: 'fade-up', exit: 'fade-down', duration: 600 }
 const PROGRAM_TEAR_DURATION_MS = 1080;
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/u;
 const ALLOWED_COVER_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif']);
+const COVER_MIME_TO_EXT = Object.freeze({
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'image/avif': '.avif',
+});
 const MAX_COVER_BYTES = 2 * 1024 * 1024;
+
+async function fetchAllowedCover(rawUrl, fetchImpl = globalThis.fetch) {
+  const url = String(rawUrl || '').trim();
+  if (!isAllowedCoverUrl(url)) {
+    return { ok: false, status: 400, message: '不支持的封面地址' };
+  }
+  try {
+    const signal = AbortSignal.timeout(6000);
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    };
+    let currentUrl = url;
+    let upstream;
+    for (let hop = 0; hop <= 3; hop += 1) {
+      upstream = await fetchImpl(currentUrl, { signal, headers, redirect: 'manual' });
+      if (upstream.status >= 300 && upstream.status < 400) {
+        const location = upstream.headers.get('location');
+        await upstream.body?.cancel().catch(() => {});
+        if (!location || hop === 3) {
+          return { ok: false, status: 404, message: '封面不可用' };
+        }
+        let nextUrl = '';
+        try { nextUrl = new URL(location, currentUrl).href; } catch {}
+        if (!isAllowedCoverUrl(nextUrl)) {
+          return { ok: false, status: 400, message: '不支持的封面地址' };
+        }
+        currentUrl = nextUrl;
+        continue;
+      }
+      break;
+    }
+    const ct = String(upstream.headers.get('content-type') || '');
+    const mime = ct.split(';')[0].trim().toLowerCase();
+    const ext = COVER_MIME_TO_EXT[mime];
+    if (!upstream.ok || !ALLOWED_COVER_MIMES.has(mime) || !ext) {
+      await upstream.body?.cancel().catch(() => {});
+      return { ok: false, status: 404, message: '封面不可用' };
+    }
+    const contentLength = Number(upstream.headers.get('content-length'));
+    if (Number.isFinite(contentLength) && contentLength > MAX_COVER_BYTES) {
+      await upstream.body?.cancel().catch(() => {});
+      return { ok: false, status: 413, message: '封面体积超出限制' };
+    }
+    const chunks = [];
+    let total = 0;
+    if (upstream.body?.getReader) {
+      const reader = upstream.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_COVER_BYTES) {
+          await reader.cancel().catch(() => {});
+          return { ok: false, status: 413, message: '封面体积超出限制' };
+        }
+        chunks.push(value);
+      }
+    } else {
+      const fallback = Buffer.from(await upstream.arrayBuffer());
+      total = fallback.length;
+      if (total > MAX_COVER_BYTES) {
+        return { ok: false, status: 413, message: '封面体积超出限制' };
+      }
+      chunks.push(fallback);
+    }
+    if (!total) {
+      return { ok: false, status: 404, message: '封面不可用' };
+    }
+    return { ok: true, status: 200, mime, ext, buffer: Buffer.concat(chunks, total) };
+  } catch {
+    return { ok: false, status: 502, message: '封面拉取失败' };
+  }
+}
 
 const FIELD_RULES = {
   visible: { kind: 'boolean', label: '显示状态' },
@@ -96,7 +176,7 @@ const FIELD_RULES = {
   scrollMode: { kind: 'choice', values: ['scroll', 'static'], label: '公告模式' },
   text: { kind: 'text', max: 1000, label: '公告内容' },
   speed: { kind: 'number', min: 30, max: 240, label: '滚动速度' },
-  boxWidth: { kind: 'number', min: 480, max: 1760, label: '歌词框宽度' },
+  boxWidth: { kind: 'number', min: 480, max: 1920, label: '框体宽度' },
   presets: { kind: 'presets', maxItems: 30, maxLength: 240, label: '常用公告' },
   viewMode: { kind: 'choice', values: ['single', 'ranking', 'awards'], label: '评分卡模式' },
   boardTitle: { kind: 'text', max: 40, label: '榜单标题' },
@@ -109,8 +189,9 @@ const OPTIONAL_DEFAULTS = {
   program: { autoHideAfterTear: false, autoLoadLyrics: true },
   eventMark: { showMark: true, label: '烟洲中学', title: '第四届歌手大赛', textColor: '#F5E2BC' },
   lyrics: { boxWidth: 1440 },
+  speech: { boxWidth: 1440 },
   countdown: { stretch: null },
-  ticker: { scrollMode: 'scroll', label: '现场通知', text: '', speed: 90, presets: [], accentColor: '#772B2C', textColor: '#F4F0E8' },
+  ticker: { scrollMode: 'scroll', label: '现场通知', text: '', speed: 90, boxWidth: 1728, presets: [], accentColor: '#772B2C', textColor: '#F4F0E8' },
   scoreboard: { viewMode: 'single', label: '现场得分', boardTitle: '实时得分榜', topCount: 5 },
 };
 
@@ -119,10 +200,10 @@ const MODULE_FIELDS = {
   hosts: ['visible', 'label', 'names', 'slotCount', 'activeSlot', 'displayMode', 'focusMode', 'style', 'customColors', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
   program: ['visible', 'autoHideAfterTear', 'autoLoadLyrics', 'label', 'current', 'nextLabel', 'next', 'queue', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
   lyrics: ['visible', 'accentColor', 'textColor', 'boxWidth', 'x', 'y', 'scale', 'opacity'],
-  speech: ['visible', 'textColor', 'x', 'y', 'scale', 'opacity'],
+  speech: ['visible', 'textColor', 'boxWidth', 'x', 'y', 'scale', 'opacity'],
   eventMark: ['visible', 'showMark', 'label', 'title', 'textColor', 'x', 'y', 'scale', 'opacity'],
   countdown: ['visible', 'label', 'target', 'stretch', 'textColor', 'x', 'y', 'scale', 'opacity'],
-  ticker: ['visible', 'scrollMode', 'label', 'text', 'speed', 'presets', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
+  ticker: ['visible', 'scrollMode', 'label', 'text', 'speed', 'boxWidth', 'presets', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
   scoreboard: ['visible', 'viewMode', 'label', 'boardTitle', 'topCount', 'x', 'y', 'scale', 'opacity'],
 };
 
@@ -187,7 +268,7 @@ export const DEFAULT_SETTINGS = {
       ...clone(DEFAULT_LYRICS),
     },
     speech: {
-      visible: false, textColor: '#F4F0E8',
+      visible: false, textColor: '#F4F0E8', boxWidth: 1440,
       x: 240, y: 848, scale: 1, opacity: 100,
       animation: { enter: 'fade', exit: 'fade', duration: 200 },
     },
@@ -207,6 +288,7 @@ export const DEFAULT_SETTINGS = {
       label: '现场通知',
       text: '欢迎收看中山市烟洲中学直播',
       speed: 90,
+      boxWidth: 1728,
       presets: [
         '欢迎收看中山市烟洲中学直播',
         '中场休息 10 分钟，精彩节目稍后继续',
@@ -245,6 +327,8 @@ const MIME = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
   '.ttf': 'font/ttf',
   '.woff2': 'font/woff2',
   '.ogg': 'audio/ogg',
@@ -256,7 +340,7 @@ function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function validateField(field, value) {
+function validateField(field, value, moduleId = '') {
   const rule = FIELD_RULES[field];
   if (field === 'slotCount' && !Number.isInteger(value)) throw new Error('槽位数量必须是整数。');
   if (field === 'activeSlot' && !Number.isInteger(value)) throw new Error('当前主持人必须是整数。');
@@ -319,8 +403,9 @@ function validateField(field, value) {
     }
     return value.toUpperCase();
   }
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < rule.min || value > rule.max) {
-    throw new Error(`${rule.label} 的有效范围是 ${rule.min}–${rule.max}。`);
+  const maxBound = field === 'boxWidth' && (moduleId === 'lyrics' || moduleId === 'speech') ? 1760 : rule.max;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < rule.min || value > maxBound) {
+    throw new Error(`${rule.label} 的有效范围是 ${rule.min}–${maxBound}。`);
   }
   return Math.round(value * 1000) / 1000;
 }
@@ -370,7 +455,7 @@ function validateModulePatch(moduleId, patch) {
   const result = {};
   for (const [key, value] of Object.entries(patch)) {
     if (!allowed.has(key)) throw new Error(`不支持的设置项：${key}`);
-    result[key] = key === 'animation' ? validateAnimationPatch(value) : validateField(key, value);
+    result[key] = key === 'animation' ? validateAnimationPatch(value) : validateField(key, value, moduleId);
   }
   return result;
 }
@@ -408,7 +493,7 @@ function validateModule(moduleId, module) {
       continue;
     }
     if (!Object.hasOwn(module, field)) throw new Error(`settings.json 缺少设置项：${moduleId}.${field}`);
-    result[field] = validateField(field, module[field]);
+    result[field] = validateField(field, module[field], moduleId);
   }
   result.animation = validateAnimation(module.animation);
   if (moduleId !== 'lyrics') {
@@ -658,7 +743,9 @@ export async function createPackagingServer({
   asr,
   asrConfigPath = path.join(path.dirname(settingsPath), '.env'),
   lxMusic,
+  coverFetch = null,
 } = {}) {
+  const resolveCoverFetch = () => coverFetch ?? globalThis.fetch;
   const lxMusicService = lxMusic ?? createLxMusicService();
   let settings;
   let savedAt;
@@ -779,6 +866,58 @@ export async function createPackagingServer({
     }
     showOrder = order;
   };
+  const getClientSummary = () => {
+    const counts = { total: clients.size, overlay: 0, control: 0, lyrics: 0, dock: 0, other: 0 };
+    for (const client of clients) {
+      const role = client.meta?.role || 'other';
+      if (Object.hasOwn(counts, role)) counts[role] += 1;
+      else counts.other += 1;
+    }
+    return counts;
+  };
+  const getDiagnostics = () => {
+    const songs = orderedSongs();
+    const songIds = new Set(songs.map((s) => s.id));
+    const songNames = new Set(songs.map((s) => String(s.title || '').normalize('NFKC').trim().toLowerCase()).filter(Boolean));
+    const programItems = settings.modules.program?.items ?? [];
+    let boundPrograms = 0;
+    let missingPrograms = 0;
+    for (const item of programItems) {
+      if (!item?.title) continue;
+      const linked = item.songId && songIds.has(item.songId);
+      const byName = songNames.has(String(item.title).normalize('NFKC').trim().toLowerCase());
+      if (linked || byName) boundPrograms += 1;
+      else missingPrograms += 1;
+    }
+    const addr = server.address();
+    return {
+      ok: true,
+      serverNow: Date.now(),
+      uptimeSeconds: Math.round(process.uptime()),
+      pid: process.pid,
+      port: addr?.port ?? null,
+      lanAddress: primaryLanAddress(),
+      revision,
+      savedRevision,
+      savedAt,
+      clients: getClientSummary(),
+      asr: {
+        configured: capture.configured,
+        phase: recognition.phase,
+        owner: recognition.owner,
+        model: capture.model,
+        testing: capture.testing,
+        message: capture.message,
+      },
+      library: {
+        songCount: songs.length,
+        coverCount: songs.filter((s) => Boolean(s.coverUrl)).length,
+        programCount: programItems.length,
+        boundPrograms,
+        missingPrograms,
+      },
+    };
+  };
   const getState = () => ({ type: 'state', settings: clone(settings), stage: stageSnapshot(), revision, savedRevision, savedAt });
   const getWireState = () => {
     const { doc, manual, songOrder, ...module } = settings.modules.lyrics;
@@ -890,11 +1029,26 @@ export async function createPackagingServer({
     return true;
   }
 
+  async function persistSongCover(songId, rawCoverUrl) {
+    if (typeof rawCoverUrl !== 'string') return '';
+    const trimmed = rawCoverUrl.trim();
+    if (!trimmed || trimmed.length > 2048 || CONTROL_CHARS.test(trimmed)) return '';
+    const fetched = await fetchAllowedCover(trimmed, resolveCoverFetch());
+    if (!fetched.ok) return '';
+    try {
+      return await library.saveCover(songId, fetched.buffer, fetched.ext);
+    } catch (err) {
+      console.warn(`保存歌曲封面失败（${songId}）：${err?.message || '未知错误'}`);
+      return '';
+    }
+  }
+
   async function saveSongOnly(payload, id, client) {
-    const keys = ['doc', 'title', 'artist', 'replaceId', 'saveKey', 'programId'];
+    const keys = ['doc', 'title', 'artist', 'replaceId', 'saveKey', 'programId', 'coverUrl'];
     if (!isObject(payload) || Object.keys(payload).some((key) => !keys.includes(key)) ||
         (payload.replaceId !== undefined && typeof payload.title !== 'string') ||
-        (payload.programId !== undefined && payload.programId !== null && typeof payload.programId !== 'string')) {
+        (payload.programId !== undefined && payload.programId !== null && typeof payload.programId !== 'string') ||
+        (payload.coverUrl !== undefined && payload.coverUrl !== null && typeof payload.coverUrl !== 'string')) {
       throw new Error('歌曲入库格式无效。');
     }
     const order = orderedSongs().map((song) => song.id);
@@ -905,6 +1059,7 @@ export async function createPackagingServer({
       payload.saveKey,
       payload.artist,
     );
+    const savedCoverUrl = payload.coverUrl ? await persistSongCover(song.id, payload.coverUrl) : '';
     if (!order.includes(song.id)) {
       settings.modules.lyrics.songOrder = [...order, song.id];
       revision += 1;
@@ -915,23 +1070,27 @@ export async function createPackagingServer({
     send(client, {
       type: 'lyrics:saved',
       id,
-      song: { id: song.id, title: song.title, artist: song.artist, version: song.version },
+      song: { id: song.id, title: song.title, artist: song.artist, version: song.version, coverUrl: savedCoverUrl || song.coverUrl || '' },
       programId: payload.programId || null,
       boundProgram,
     });
   }
 
   async function changeSong(type, payload, id) {
-    const keys = type === 'lyrics:load' ? ['doc', 'title', 'artist', 'replaceId', 'saveKey', 'programId'] : ['id'];
+    const keys = type === 'lyrics:load' ? ['doc', 'title', 'artist', 'replaceId', 'saveKey', 'programId', 'coverUrl'] : ['id'];
     if (!isObject(payload) || Object.keys(payload).some((key) => !keys.includes(key)) ||
         (type === 'lyrics:load' && payload.replaceId !== undefined && typeof payload.title !== 'string') ||
-        (type === 'lyrics:load' && payload.programId !== undefined && payload.programId !== null && typeof payload.programId !== 'string')) {
+        (type === 'lyrics:load' && payload.programId !== undefined && payload.programId !== null && typeof payload.programId !== 'string') ||
+        (type === 'lyrics:load' && payload.coverUrl !== undefined && payload.coverUrl !== null && typeof payload.coverUrl !== 'string')) {
       throw new Error('歌曲操作格式无效。');
     }
     const order = orderedSongs().map((song) => song.id);
     const song = type === 'lyrics:load'
       ? await library.save(payload.title === undefined ? '未命名歌曲' : payload.title, payload.doc, payload.replaceId, payload.saveKey, payload.artist)
       : await library.load(payload.id);
+    if (type === 'lyrics:load' && payload.coverUrl) {
+      await persistSongCover(song.id, payload.coverUrl);
+    }
     const include = lyrics.apply('lyrics:load', { doc: song.doc });
     if (!order.includes(song.id)) {
       settings.modules.lyrics.songOrder = [...order, song.id];
@@ -943,6 +1102,7 @@ export async function createPackagingServer({
     }
     broadcast(songState());
     publishLyrics(include, id);
+    broadcast({ type: 'program:lyric-cue', status: 'dismissed', songId: song.id });
     broadcast(asrState());
   }
   const speech = createSpeechSession({ onChange: broadcast });
@@ -1036,7 +1196,7 @@ export async function createPackagingServer({
     try {
       const url = new URL(req.url, 'http://localhost');
       const pathname = decodeURIComponent(url.pathname);
-      if (pathname === '/api/state' || pathname === '/health') {
+      if (pathname === '/api/state' || pathname === '/health' || pathname === '/api/diagnostics' || pathname === '/api/settings/export') {
         const health = {
           ok: true,
           uptimeSeconds: Math.round(process.uptime()),
@@ -1045,7 +1205,18 @@ export async function createPackagingServer({
           host: server.address()?.address,
           port: server.address()?.port,
         };
-        const body = JSON.stringify(pathname === '/health' ? health : getState());
+        if (pathname === '/api/settings/export') {
+          const exported = `${JSON.stringify(settingsForDisk(settings), null, 2)}\n`;
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'Content-Disposition': 'attachment; filename="yanzhou-live-settings.json"',
+          });
+          res.end(req.method === 'HEAD' ? undefined : exported);
+          return;
+        }
+        const payload = pathname === '/health' ? health : (pathname === '/api/diagnostics' ? getDiagnostics() : getState());
+        const body = JSON.stringify(payload);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
         res.end(req.method === 'HEAD' ? undefined : body);
         return;
@@ -1074,13 +1245,38 @@ export async function createPackagingServer({
         res.end(req.method === 'HEAD' ? undefined : JSON.stringify(lines));
         return;
       }
+      if (pathname.startsWith('/api/lyrics/cover/')) {
+        const songId = pathname.slice('/api/lyrics/cover/'.length);
+        const cover = library.getCover(songId);
+        if (!cover) {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end(req.method === 'HEAD' ? undefined : '未找到歌曲封面');
+          return;
+        }
+        try {
+          const buf = req.method === 'HEAD' ? undefined : await readFile(cover.filePath);
+          const info = buf ? null : await stat(cover.filePath);
+          res.writeHead(200, {
+            'Content-Type': cover.mime,
+            'Content-Length': buf ? buf.length : info.size,
+            'Cache-Control': 'public, max-age=86400',
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Security-Policy': "default-src 'none'; sandbox",
+          });
+          res.end(buf);
+        } catch {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end(req.method === 'HEAD' ? undefined : '未找到歌曲封面');
+        }
+        return;
+      }
       if (pathname === '/api/lxmusic/search') {
         const sendJson = (status, data) => {
           res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
           res.end(req.method === 'HEAD' ? undefined : JSON.stringify(data));
         };
         const q = String(url.searchParams.get('q') || '').trim();
-        const source = String(url.searchParams.get('source') || 'all').trim();
+        const source = String(url.searchParams.get('source') || 'wy').trim();
         const pageRaw = url.searchParams.get('page');
         const limitRaw = url.searchParams.get('limit');
         const page = pageRaw === null ? 1 : Number(pageRaw);
@@ -1089,8 +1285,8 @@ export async function createPackagingServer({
           sendJson(400, { ok: false, message: '请输入 1–100 字的有效关键词。' });
           return;
         }
-        if (source !== 'all' && !LX_SOURCES.includes(source)) {
-          sendJson(400, { ok: false, message: `不支持的音源：${source}` });
+        if (!LX_SOURCES.includes(source)) {
+          sendJson(400, { ok: false, message: `仅支持单平台音源：${LX_SOURCES.join(' / ')}` });
           return;
         }
         if (!Number.isInteger(page) || page < 1 || page > 20 || !Number.isInteger(limit) || limit < 1 || limit > 30) {
@@ -1137,99 +1333,20 @@ export async function createPackagingServer({
       }
       if (pathname === '/api/lxmusic/cover') {
         const rawUrl = String(url.searchParams.get('url') || '').trim();
-        if (!isAllowedCoverUrl(rawUrl)) {
-          res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
-          res.end(req.method === 'HEAD' ? undefined : '不支持的封面地址');
+        const fetched = await fetchAllowedCover(rawUrl, resolveCoverFetch());
+        if (!fetched.ok) {
+          res.writeHead(fetched.status, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end(req.method === 'HEAD' ? undefined : fetched.message);
           return;
         }
-        try {
-          const signal = AbortSignal.timeout(6000);
-          const headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          };
-          let currentUrl = rawUrl;
-          let upstream;
-          for (let hop = 0; hop <= 3; hop += 1) {
-            upstream = await fetch(currentUrl, { signal, headers, redirect: 'manual' });
-            if (upstream.status >= 300 && upstream.status < 400) {
-              const location = upstream.headers.get('location');
-              await upstream.body?.cancel().catch(() => {});
-              if (!location || hop === 3) {
-                res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-                res.end(req.method === 'HEAD' ? undefined : '封面不可用');
-                return;
-              }
-              let nextUrl = '';
-              try { nextUrl = new URL(location, currentUrl).href; } catch {}
-              if (!isAllowedCoverUrl(nextUrl)) {
-                res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
-                res.end(req.method === 'HEAD' ? undefined : '不支持的封面地址');
-                return;
-              }
-              currentUrl = nextUrl;
-              continue;
-            }
-            break;
-          }
-          const ct = String(upstream.headers.get('content-type') || '');
-          const mime = ct.split(';')[0].trim().toLowerCase();
-          if (!upstream.ok || !ALLOWED_COVER_MIMES.has(mime)) {
-            await upstream.body?.cancel().catch(() => {});
-            res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-            res.end(req.method === 'HEAD' ? undefined : '封面不可用');
-            return;
-          }
-          const contentLength = Number(upstream.headers.get('content-length'));
-          if (Number.isFinite(contentLength) && contentLength > MAX_COVER_BYTES) {
-            await upstream.body?.cancel().catch(() => {});
-            res.writeHead(413, { 'Content-Type': 'text/plain; charset=utf-8' });
-            res.end(req.method === 'HEAD' ? undefined : '封面体积超出限制');
-            return;
-          }
-          const chunks = [];
-          let total = 0;
-          if (upstream.body?.getReader) {
-            const reader = upstream.body.getReader();
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              total += value.byteLength;
-              if (total > MAX_COVER_BYTES) {
-                await reader.cancel().catch(() => {});
-                res.writeHead(413, { 'Content-Type': 'text/plain; charset=utf-8' });
-                res.end(req.method === 'HEAD' ? undefined : '封面体积超出限制');
-                return;
-              }
-              chunks.push(value);
-            }
-          } else {
-            const fallback = Buffer.from(await upstream.arrayBuffer());
-            total = fallback.length;
-            if (total > MAX_COVER_BYTES) {
-              res.writeHead(413, { 'Content-Type': 'text/plain; charset=utf-8' });
-              res.end(req.method === 'HEAD' ? undefined : '封面体积超出限制');
-              return;
-            }
-            chunks.push(fallback);
-          }
-          if (!total) {
-            res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-            res.end(req.method === 'HEAD' ? undefined : '封面不可用');
-            return;
-          }
-          const buf = Buffer.concat(chunks, total);
-          res.writeHead(200, {
-            'Content-Type': mime,
-            'Content-Length': buf.length,
-            'Cache-Control': 'public, max-age=3600',
-            'X-Content-Type-Options': 'nosniff',
-            'Content-Security-Policy': "default-src 'none'; sandbox",
-          });
-          res.end(req.method === 'HEAD' ? undefined : buf);
-        } catch {
-          res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
-          res.end(req.method === 'HEAD' ? undefined : '封面拉取失败');
-        }
+        res.writeHead(200, {
+          'Content-Type': fetched.mime,
+          'Content-Length': fetched.buffer.length,
+          'Cache-Control': 'public, max-age=3600',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+        });
+        res.end(req.method === 'HEAD' ? undefined : fetched.buffer);
         return;
       }
       if (pathname.includes('\\') || pathname.includes('\0')) throw new Error('Invalid path');
@@ -1273,8 +1390,16 @@ export async function createPackagingServer({
           return;
         }
       }
+      const explicitRole = url.searchParams.get('role');
+      const ref = String(req.headers.referer || '');
+      const inferredRole = ['control', 'lyrics', 'overlay', 'dock'].includes(explicitRole) ? explicitRole :
+        ref.includes('/overlay.html') ? 'overlay' :
+        ref.includes('/dock.html') ? 'dock' :
+        ref.includes('/lyrics.html') ? 'lyrics' :
+        (ref.includes('/control.html') || /\/(?:\?|#|$)/.test(ref)) ? 'control' : 'other';
       wss.handleUpgrade(req, socket, head, (client) => {
         client.meta = {
+          role: inferredRole,
           origin: req.headers.origin || '',
           userAgent: String(req.headers['user-agent'] || '').slice(0, 180),
           since: Date.now(),
@@ -1292,8 +1417,9 @@ export async function createPackagingServer({
     client.on('error', () => {});
     if (url.pathname === '/asr') {
       const owner = url.searchParams.get('owner') || 'lyrics';
+      const replace = url.searchParams.get('replace') === '1';
       if (url.searchParams.get('options') !== '1') {
-        capture.attach(client, owner);
+        capture.attach(client, owner, undefined, { replace });
         return;
       }
       const reject = () => {
@@ -1305,7 +1431,7 @@ export async function createPackagingServer({
       client.once('message', (data, binary) => {
         clearTimeout(timer);
         if (closing || binary || data.length > 16 * 1024) return reject();
-        try { capture.attach(client, owner, JSON.parse(data.toString())); }
+        try { capture.attach(client, owner, JSON.parse(data.toString()), { replace }); }
         catch { reject(); }
       });
       return;
@@ -1335,7 +1461,113 @@ export async function createPackagingServer({
           }
           return;
         }
-        if (!['lyrics:load', 'lyrics:save'].includes(message.type) && data.length > 16 * 1024) throw new Error('消息超过 16 KiB。');
+        if (!['lyrics:load', 'lyrics:save', 'settings:import'].includes(message.type) && data.length > 16 * 1024) throw new Error('消息超过 16 KiB。');
+        if (message.type === 'settings:import') {
+          if (Object.keys(message).some((key) => !['type', 'id', 'payload'].includes(key)) || !isObject(message.payload)) {
+            throw new Error('配置导入格式无效。');
+          }
+          const rawImport = clone(isObject(message.payload.settings) ? message.payload.settings : message.payload);
+          const existingSongs = new Set(library.list().map((s) => s.id));
+          if (isObject(rawImport?.modules?.lyrics)) {
+            const curLyrics = settings.modules.lyrics;
+            const impLyrics = rawImport.modules.lyrics;
+            if (!Array.isArray(impLyrics.songOrder)) impLyrics.songOrder = clone(curLyrics.songOrder || orderedSongs().map((s) => s.id));
+            if (isObject(impLyrics.manual) && !Object.hasOwn(impLyrics.manual, 'lines')) {
+              impLyrics.manual.lines = clone(curLyrics.manual?.lines ?? null);
+            }
+            if (!Array.isArray(impLyrics.doc) || !impLyrics.doc.length) {
+              const refId = isObject(impLyrics.song) && typeof impLyrics.song.id === 'string' ? impLyrics.song.id : '';
+              if (refId && existingSongs.has(refId)) {
+                try {
+                  const loadedSong = await library.load(refId);
+                  impLyrics.doc = loadedSong.doc;
+                  impLyrics.song = { id: loadedSong.id, version: loadedSong.version };
+                } catch {
+                  impLyrics.doc = [];
+                }
+              } else {
+                impLyrics.doc = [];
+              }
+            }
+            const lineTotal = Array.isArray(impLyrics.manual?.lines)
+              ? impLyrics.manual.lines.length
+              : (Array.isArray(impLyrics.doc) ? impLyrics.doc.length : 0);
+            if (isObject(impLyrics.manual) && impLyrics.manual.index !== null &&
+                (!Number.isInteger(impLyrics.manual.index) || impLyrics.manual.index < 0 || impLyrics.manual.index >= lineTotal)) {
+              impLyrics.manual.index = null;
+              impLyrics.manual.current = '';
+            }
+          }
+          const migrated = migrateSettings(rawImport);
+          const candidate = validateSettings(migrated);
+          // 保留现有歌词播放会话，若导入配置指向曲库内存在的歌则尝试同步，缺失则静默忽略歌曲引用
+          if (candidate.modules.lyrics.song && !existingSongs.has(candidate.modules.lyrics.song.id)) {
+            delete candidate.modules.lyrics.song;
+            candidate.modules.lyrics.doc = [];
+            candidate.modules.lyrics.transport = { ...candidate.modules.lyrics.transport, position: 0 };
+          }
+          if (Array.isArray(candidate.modules.lyrics.songOrder)) {
+            candidate.modules.lyrics.songOrder = candidate.modules.lyrics.songOrder.filter((sid) => existingSongs.has(sid));
+          }
+          const task = writeQueue.catch(() => {}).then(async () => {
+            await atomicWrite(settingsPath, settingsForDisk(candidate));
+            trackShown(settings.modules, candidate.modules);
+            settings = candidate;
+            revision += 1;
+            savedRevision = revision;
+            savedAt = new Date().toISOString();
+          });
+          writeQueue = task.catch(() => {});
+          await task;
+          send(client, { type: 'settings:result', action: 'import', ok: true, id, message: '配置已导入并同步至所有端。' });
+          broadcast({ ...getWireState(), id });
+          broadcast(songState());
+          return;
+        }
+        if (message.type === 'settings:reset') {
+          if (Object.keys(message).some((key) => !['type', 'id', 'payload'].includes(key))) {
+            throw new Error('重置参数格式无效。');
+          }
+          const scope = message.payload?.scope;
+          if (scope !== 'layout' && scope !== 'all') {
+            throw new Error('不支持的重置范围，仅支持 layout 或 all。');
+          }
+          const candidate = scope === 'all' ? clone(DEFAULT_SETTINGS) : clone(settings);
+          if (scope === 'layout') {
+            const geomKeys = ['x', 'y', 'scale', 'opacity', 'boxWidth'];
+            for (const moduleId of MODULE_IDS) {
+              const defMod = DEFAULT_SETTINGS.modules[moduleId];
+              for (const k of geomKeys) {
+                if (Object.hasOwn(defMod, k)) candidate.modules[moduleId][k] = defMod[k];
+              }
+            }
+            candidate.layout = { autoAvoid: true };
+          } else {
+            // 恢复全部默认时保留本地曲库列表顺序（不删除任何磁盘 .lrc 文件）
+            candidate.modules.lyrics.songOrder = orderedSongs().map((s) => s.id);
+          }
+          const task = writeQueue.catch(() => {}).then(async () => {
+            await atomicWrite(settingsPath, settingsForDisk(candidate));
+            trackShown(settings.modules, candidate.modules);
+            settings = candidate;
+            revision += 1;
+            savedRevision = revision;
+            savedAt = new Date().toISOString();
+          });
+          writeQueue = task.catch(() => {});
+          await task;
+          send(client, {
+            type: 'settings:result',
+            action: 'reset',
+            scope,
+            ok: true,
+            id,
+            message: scope === 'layout' ? '已重置全部模块画面坐标与大小。' : '已恢复全部出厂默认设置（已保留曲库文件）。',
+          });
+          broadcast({ ...getWireState(), id });
+          broadcast(songState());
+          return;
+        }
         if (message.type === 'stage:clear') {
           if (Object.keys(message).some((key) => !['type', 'id'].includes(key))) throw new Error('应急清屏指令格式无效。');
           const modules = { ...settings.modules };
@@ -1429,7 +1661,7 @@ export async function createPackagingServer({
           if (changed) {
             broadcast({ ...getWireState(), id });
             if (savedRevision < revision) scheduleSave();
-            // 切到新节目后，如已关联曲库歌曲且开启自动预载：暂停状态下自动预载到 00:00 待命；播放中不强行打断，仅提醒。
+            // 切到新节目后，如已关联曲库歌曲且开启提示开关：不再自动覆盖歌词，广播切歌确认提示，由导播点击切换。
             if (kind === 'program') {
               const program = settings.modules.program;
               if (program.autoLoadLyrics !== false && program.selectedId && program.selectedId !== previousSelectedId) {
@@ -1437,28 +1669,45 @@ export async function createPackagingServer({
                 const linkedSongId = selectedItem?.songId;
                 if (linkedSongId && linkedSongId !== activeSongId()) {
                   const songMeta = library.list().find((entry) => entry.id === linkedSongId);
-                  if (!songMeta) {
-                    broadcast({ type: 'program:lyric-cue', status: 'missing', programTitle: selectedItem.title, songId: linkedSongId });
-                  } else if (lyrics.snapshot().transport.playing) {
-                    broadcast({ type: 'program:lyric-cue', status: 'playing', programTitle: selectedItem.title, songId: linkedSongId, songTitle: songMeta.title });
-                  } else {
-                    const cueTask = songQueue.then(async () => {
-                      if (closing || settings.modules.program.selectedId !== program.selectedId) return;
-                      if (lyrics.snapshot().transport.playing) {
-                        broadcast({ type: 'program:lyric-cue', status: 'playing', programTitle: selectedItem.title, songId: linkedSongId, songTitle: songMeta.title });
-                        return;
-                      }
-                      try {
-                        await changeSong('lyrics:select-song', { id: linkedSongId });
-                        broadcast({ type: 'program:lyric-cue', status: 'loaded', programTitle: selectedItem.title, songId: linkedSongId, songTitle: songMeta.title });
-                      } catch (error) {
-                        console.warn(`自动预载节目《${selectedItem.title}》关联歌词失败：${error.message}`);
-                        const status = error?.code === 'ENOENT' ? 'missing' : 'error';
-                        broadcast({ type: 'program:lyric-cue', status, programTitle: selectedItem.title, songId: linkedSongId, songTitle: songMeta.title, message: error.message });
-                      }
-                    });
-                    songQueue = cueTask.catch(() => {});
+                  const lrcFileName = songMeta ? library.fileNameOf(linkedSongId) : null;
+                  let fileExists = false;
+                  if (lrcFileName) {
+                    try {
+                      await stat(path.join(path.dirname(settingsPath), 'config', 'lyrics', lrcFileName));
+                      fileExists = true;
+                    } catch {
+                      fileExists = false;
+                    }
                   }
+                  if (!songMeta || !fileExists) {
+                    broadcast({
+                      type: 'program:lyric-cue',
+                      status: 'missing',
+                      programId: selectedItem.id,
+                      programNumber: selectedItem.number || '',
+                      programTitle: selectedItem.title,
+                      songId: linkedSongId,
+                    });
+                  } else {
+                    broadcast({
+                      type: 'program:lyric-cue',
+                      status: 'prompt',
+                      programId: selectedItem.id,
+                      programNumber: selectedItem.number || '',
+                      programTitle: selectedItem.title || '',
+                      songId: linkedSongId,
+                      songTitle: songMeta.title,
+                      songArtist: songMeta.artist || '',
+                      coverUrl: songMeta.coverUrl || '',
+                      playing: Boolean(lyrics.snapshot().transport.playing),
+                    });
+                  }
+                } else {
+                  broadcast({
+                    type: 'program:lyric-cue',
+                    status: 'dismissed',
+                    programId: selectedItem?.id || '',
+                  });
                 }
               }
             }

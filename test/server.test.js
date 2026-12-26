@@ -1521,3 +1521,82 @@ test('program auto-cue reports missing when a linked .lrc file is deleted extern
   client.close();
   await app.close();
 });
+
+test('diagnostics, settings export, settings:import, and tiered settings:reset work atomically while preserving songs', async (t) => {
+  const setup = await fixture(t);
+  const { app, url, wsUrl } = await setup.start();
+  const control = await setup.connect(`${wsUrl}?role=control`);
+  const overlay = await setup.connect(`${wsUrl}?role=overlay`);
+  const lyrics = await setup.connect(`${wsUrl}?role=lyrics`);
+  await control.waitFor((m) => m.type === 'state');
+  await control.waitFor((m) => m.type === 'lyrics:songs');
+
+  // 保存一首曲库歌曲并绑定节目，确保后续重置不会删除磁盘歌曲
+  control.send({
+    type: 'lyrics:save',
+    id: 'save-diag-song',
+    payload: { title: '保留测试曲', doc: [{ start: 1000, text: '第一句', tokens: [], credit: false }] },
+  });
+  const savedSongs = await control.waitFor((m) => m.type === 'lyrics:songs' && m.songs.some((s) => s.title === '保留测试曲'));
+  const keptSong = savedSongs.songs.find((s) => s.title === '保留测试曲');
+
+  // 1. GET /api/diagnostics 准确回报角色分布与曲库统计
+  const diagRes = await fetch(`${url}/api/diagnostics`);
+  assert.equal(diagRes.status, 200);
+  const diag = await diagRes.json();
+  assert.equal(diag.ok, true);
+  assert.equal(diag.clients.overlay, 1);
+  assert.equal(diag.clients.control, 1);
+  assert.equal(diag.clients.lyrics, 1);
+  assert.equal(diag.library.songCount, 1);
+
+  // 2. GET /api/settings/export 返回带附件头的合法配置 JSON
+  const expRes = await fetch(`${url}/api/settings/export`);
+  assert.equal(expRes.status, 200);
+  assert.match(expRes.headers.get('content-disposition') || '', /attachment/);
+  const exported = await expRes.json();
+  assert.ok(exported.modules && exported.modules.logo);
+
+  // 修改坐标与文案用于验证分级重置
+  control.send({ type: 'patch', id: 'move-logo', patch: { modules: { logo: { x: 420, y: 210, title: '自定义校徽标题' } } } });
+  await control.waitFor((m) => m.type === 'state' && m.id === 'move-logo');
+
+  // 3. settings:reset layout 仅重置坐标/缩放，保留自定义文案与曲库
+  control.send({ type: 'settings:reset', id: 'reset-layout', payload: { scope: 'layout' } });
+  const layoutRes = await control.waitFor((m) => m.type === 'settings:result' && m.id === 'reset-layout');
+  assert.equal(layoutRes.ok, true);
+  const afterLayout = await control.waitFor((m) => m.type === 'state' && m.id === 'reset-layout');
+  assert.equal(afterLayout.settings.modules.logo.x, 112);
+  assert.equal(afterLayout.settings.modules.logo.y, 70);
+  assert.equal(afterLayout.settings.modules.logo.title, '自定义校徽标题');
+  await control.waitFor((m) => m.type === 'lyrics:songs');
+
+  // 4. settings:reset all 恢复全部默认，同时保留磁盘歌曲
+  control.send({ type: 'settings:reset', id: 'reset-all', payload: { scope: 'all' } });
+  const allRes = await control.waitFor((m) => m.type === 'settings:result' && m.id === 'reset-all');
+  assert.equal(allRes.ok, true);
+  const afterAll = await control.waitFor((m) => m.type === 'state' && m.id === 'reset-all');
+  assert.notEqual(afterAll.settings.modules.logo.title, '自定义校徽标题');
+  const songsAfterAll = await control.waitFor((m) => m.type === 'lyrics:songs');
+  assert.ok(songsAfterAll.songs.some((s) => s.id === keptSong.id));
+  const diagAfterAll = await (await fetch(`${url}/api/diagnostics`)).json();
+  assert.equal(diagAfterAll.library.songCount, 1);
+
+  // 5. settings:import 导入导出快照（支持包裹 { settings } 格式）并拒绝畸形数据
+  exported.modules.logo.x = 333;
+  control.send({ type: 'settings:import', id: 'imp-ok', payload: { settings: exported } });
+  const impRes = await control.waitFor((m) => m.type === 'settings:result' && m.id === 'imp-ok');
+  assert.equal(impRes.ok, true);
+  const afterImp = await control.waitFor((m) => m.type === 'state' && m.id === 'imp-ok');
+  assert.equal(afterImp.settings.modules.logo.x, 333);
+
+  control.send({ type: 'settings:import', id: 'imp-bad', payload: { settings: { version: 99, modules: {} } } });
+  const badRes = await control.waitFor((m) => m.type === 'error' && m.id === 'imp-bad');
+  assert.ok(badRes.message);
+  assert.equal(app.getState().settings.modules.logo.x, 333);
+
+  control.close();
+  overlay.close();
+  lyrics.close();
+  await app.close();
+});
