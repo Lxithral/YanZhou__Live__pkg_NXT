@@ -47,8 +47,13 @@ export const DEFAULT_CURTAIN_COUNTDOWN = Object.freeze({
 });
 export const DEFAULT_CURTAIN = Object.freeze({
   mode: 'off',
-  title: '序幕将启 · 静候华章',
-  subtitle: '中山市烟洲中学 · 校园直播',
+  title: '元旦联欢晚会',
+  subtitle: '中山市烟洲中学',
+  wingLeft: '烟雨长洲',
+  wingRight: '岁启新章',
+  year: '2027',
+  seal: '烟洲',
+  cornerBadge: '',
   showMark: true,
   showCountdown: false,
   blackTitle: '直播信号调试中',
@@ -217,9 +222,9 @@ export const DEFAULT_SETTINGS = {
       visible: true,
       variant: 'school',
       showMark: true,
-      title: '中山市烟洲中学',
-      subtitle: 'YANZHOU · LIVE',
-      textColor: '#772B2C',
+      title: 'YZBTVS',
+      subtitle: '',
+      textColor: '#FFFFFF',
       weight: 500,
       x: 112,
       y: 70,
@@ -274,7 +279,7 @@ export const DEFAULT_SETTINGS = {
     },
     eventMark: {
       visible: true, showMark: true, label: '烟洲中学', title: '第四届歌手大赛', textColor: '#F5E2BC',
-      x: 1544, y: 940, scale: 1, opacity: 100,
+      x: 1460, y: 928, scale: 1, opacity: 100,
       animation: { enter: 'none', exit: 'none', duration: 200 },
     },
     countdown: {
@@ -297,7 +302,7 @@ export const DEFAULT_SETTINGS = {
       accentColor: '#772B2C',
       textColor: '#F4F0E8',
       x: 96,
-      y: 984,
+      y: 956,
       scale: 1,
       opacity: 100,
       animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 },
@@ -588,7 +593,10 @@ function validateCurtainCountdown(countdown, partial = false) {
 /** 全屏最高层幕布设置（可选）：缺省视为关闭，旧文件不需要补写。 */
 function validateCurtain(curtain, partial = false) {
   if (!isObject(curtain)) throw new Error('幕布设置格式不正确。');
-  const allowed = ['mode', 'title', 'subtitle', 'showMark', 'showCountdown', 'blackTitle', 'blackSubtitle', 'blackShowText', 'countdown'];
+  const allowed = [
+    'mode', 'title', 'subtitle', 'wingLeft', 'wingRight', 'year', 'seal', 'cornerBadge',
+    'showMark', 'showCountdown', 'blackTitle', 'blackSubtitle', 'blackShowText', 'countdown',
+  ];
   for (const key of Object.keys(curtain)) {
     if (!allowed.includes(key)) throw new Error(`不支持的幕布设置：${key}`);
   }
@@ -598,21 +606,26 @@ function validateCurtain(curtain, partial = false) {
     if (!CURTAIN_MODES.includes(mode)) throw new Error(`幕布模式无效，可选：${CURTAIN_MODES.join(' / ')}。`);
     result.mode = mode;
   }
-  if (Object.hasOwn(curtain, 'title')) {
-    if (typeof curtain.title !== 'string' || [...curtain.title].length > 60 || CONTROL_CHARS.test(curtain.title)) {
-      throw new Error('幕布主标题最多 60 个字符且不能含控制字符。');
+  const textRules = [
+    ['title', 60, '幕布主标题'],
+    ['subtitle', 80, '幕布副标题'],
+    ['wingLeft', 16, '幕布左翼题词'],
+    ['wingRight', 16, '幕布右翼题词'],
+    ['year', 12, '幕布年份'],
+    ['seal', 6, '幕布竖排小印'],
+    ['cornerBadge', 6, '幕布左上角印'],
+    ['blackTitle', 60, '黑幕应急主标题'],
+    ['blackSubtitle', 80, '黑幕应急副标题'],
+  ];
+  for (const [key, max, label] of textRules) {
+    if (Object.hasOwn(curtain, key)) {
+      if (typeof curtain[key] !== 'string' || [...curtain[key]].length > max || CONTROL_CHARS.test(curtain[key])) {
+        throw new Error(`${label}最多 ${max} 个字符且不能含控制字符。`);
+      }
+      result[key] = curtain[key];
+    } else if (!partial) {
+      result[key] = DEFAULT_CURTAIN[key];
     }
-    result.title = curtain.title;
-  } else if (!partial) {
-    result.title = DEFAULT_CURTAIN.title;
-  }
-  if (Object.hasOwn(curtain, 'subtitle')) {
-    if (typeof curtain.subtitle !== 'string' || [...curtain.subtitle].length > 80 || CONTROL_CHARS.test(curtain.subtitle)) {
-      throw new Error('幕布副标题最多 80 个字符且不能含控制字符。');
-    }
-    result.subtitle = curtain.subtitle;
-  } else if (!partial) {
-    result.subtitle = DEFAULT_CURTAIN.subtitle;
   }
   if (Object.hasOwn(curtain, 'showMark')) {
     if (typeof curtain.showMark !== 'boolean') throw new Error('幕布校徽开关必须是布尔值。');
@@ -625,22 +638,6 @@ function validateCurtain(curtain, partial = false) {
     result.showCountdown = curtain.showCountdown;
   } else if (!partial) {
     result.showCountdown = DEFAULT_CURTAIN.showCountdown;
-  }
-  if (Object.hasOwn(curtain, 'blackTitle')) {
-    if (typeof curtain.blackTitle !== 'string' || [...curtain.blackTitle].length > 60 || CONTROL_CHARS.test(curtain.blackTitle)) {
-      throw new Error('黑幕应急主标题最多 60 个字符且不能含控制字符。');
-    }
-    result.blackTitle = curtain.blackTitle;
-  } else if (!partial) {
-    result.blackTitle = DEFAULT_CURTAIN.blackTitle;
-  }
-  if (Object.hasOwn(curtain, 'blackSubtitle')) {
-    if (typeof curtain.blackSubtitle !== 'string' || [...curtain.blackSubtitle].length > 80 || CONTROL_CHARS.test(curtain.blackSubtitle)) {
-      throw new Error('黑幕应急副标题最多 80 个字符且不能含控制字符。');
-    }
-    result.blackSubtitle = curtain.blackSubtitle;
-  } else if (!partial) {
-    result.blackSubtitle = DEFAULT_CURTAIN.blackSubtitle;
   }
   if (Object.hasOwn(curtain, 'blackShowText')) {
     if (typeof curtain.blackShowText !== 'boolean') throw new Error('黑幕应急文案开关必须是布尔值。');
@@ -1532,8 +1529,9 @@ export async function createPackagingServer({
           if (scope !== 'layout' && scope !== 'all') {
             throw new Error('不支持的重置范围，仅支持 layout 或 all。');
           }
-          const candidate = scope === 'all' ? clone(DEFAULT_SETTINGS) : clone(settings);
+          let candidate;
           if (scope === 'layout') {
+            candidate = clone(settings);
             const geomKeys = ['x', 'y', 'scale', 'opacity', 'boxWidth'];
             for (const moduleId of MODULE_IDS) {
               const defMod = DEFAULT_SETTINGS.modules[moduleId];
@@ -1543,13 +1541,91 @@ export async function createPackagingServer({
             }
             candidate.layout = { autoAvoid: true };
           } else {
-            // 恢复全部默认时保留本地曲库列表顺序（不删除任何磁盘 .lrc 文件）
-            candidate.modules.lyrics.songOrder = orderedSongs().map((s) => s.id);
+            // 清空所有配置：所有开关默认关闭、文字/名单/预设清空、坐标/缩放/字号等数值归默认，完整保留磁盘曲库（.lrc 与封面）
+            const def = clone(DEFAULT_SETTINGS);
+            candidate = validateSettings({
+              version: def.version,
+              canvas: def.canvas,
+              layout: { autoAvoid: false },
+              curtain: {
+                mode: 'off',
+                title: '',
+                subtitle: '',
+                wingLeft: '',
+                wingRight: '',
+                year: '',
+                seal: '',
+                cornerBadge: '',
+                showMark: false,
+                showCountdown: false,
+                blackTitle: '',
+                blackSubtitle: '',
+                blackShowText: false,
+                countdown: { label: '', target: '', stretch: null },
+              },
+              modules: {
+                logo: { ...def.modules.logo, visible: false, showMark: false, title: '', subtitle: '' },
+                hosts: {
+                  ...def.modules.hosts,
+                  visible: false,
+                  label: '',
+                  names: '',
+                  customColors: false,
+                  people: [],
+                  slots: Array.from({ length: 4 }, () => ({
+                    personId: null,
+                    hidden: true,
+                    style: 'h',
+                    customColors: false,
+                    accentColor: '#143B83',
+                    textColor: '#123571',
+                  })),
+                },
+                program: {
+                  ...def.modules.program,
+                  visible: false,
+                  autoHideAfterTear: false,
+                  autoLoadLyrics: false,
+                  label: '',
+                  current: '',
+                  nextLabel: '',
+                  next: '',
+                  queue: '',
+                  items: [],
+                  selectedId: null,
+                },
+                lyrics: {
+                  ...def.modules.lyrics,
+                  visible: false,
+                  ...clone(DEFAULT_LYRICS),
+                  songOrder: orderedSongs().map((s) => s.id),
+                },
+                speech: { ...def.modules.speech, visible: false },
+                eventMark: { ...def.modules.eventMark, visible: false, showMark: false, label: '', title: '' },
+                countdown: { ...def.modules.countdown, visible: false, label: '', target: '', stretch: null },
+                ticker: { ...def.modules.ticker, visible: false, label: '', text: '', presets: [] },
+                scoreboard: {
+                  ...def.modules.scoreboard,
+                  visible: false,
+                  label: '',
+                  boardTitle: '',
+                  entries: [],
+                  selectedId: null,
+                  awards: { title: '', activeTierId: '', tiers: [], pool: [] },
+                },
+              },
+            });
           }
           const task = writeQueue.catch(() => {}).then(async () => {
             await atomicWrite(settingsPath, settingsForDisk(candidate));
             trackShown(settings.modules, candidate.modules);
             settings = candidate;
+            if (scope === 'all') {
+              lyrics.reset();
+              speech.clear();
+              cancelTicketHide();
+              ticket = { cycle: ticket.cycle + 1, tornAt: null };
+            }
             revision += 1;
             savedRevision = revision;
             savedAt = new Date().toISOString();
@@ -1562,9 +1638,16 @@ export async function createPackagingServer({
             scope,
             ok: true,
             id,
-            message: scope === 'layout' ? '已重置全部模块画面坐标与大小。' : '已恢复全部出厂默认设置（已保留曲库文件）。',
+            message: scope === 'layout'
+              ? '已重置全部模块画面坐标与大小。'
+              : '已清空所有配置，开关已全部关闭、数值已恢复默认（已保留曲库文件）。',
           });
           broadcast({ ...getWireState(), id });
+          if (scope === 'all') {
+            broadcast(lyricState({ doc: true, lines: true }));
+            broadcast(speech.snapshot());
+            broadcast({ type: 'program:ticket', ticket: { ...ticket }, id });
+          }
           broadcast(songState());
           return;
         }

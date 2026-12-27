@@ -961,7 +961,7 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   await dragCurtainToStops('black', ['off', 'off-copy'], 12);
   await control.wait(`!document.getElementById('curtainPopover').hidden && !document.querySelector('[data-curtain-pane="black"]').hidden && document.getElementById('curtainSlider').dataset.state === 'off-copy'`, 'copy prong opens popover auto-focused on black emergency tab without dropping live black curtain');
   await control.click('[data-black-preset="pause"]');
-  await saved((value) => value.settings.curtain?.blackTitle === '画面暂时中断 · 请稍候' && value.settings.curtain?.title === '序幕将启 · 静候华章', 'black emergency copy updated independently of crimson copy');
+  await saved((value) => value.settings.curtain?.blackTitle === '画面暂时中断 · 请稍候' && value.settings.curtain?.title === '元旦联欢晚会', 'black emergency copy updated independently of crimson copy');
   await control.click('[data-black-preset="signal"]');
   await saved((value) => value.settings.curtain?.blackTitle === '直播信号调试中', 'black emergency copy restored to default');
   await control.click('#curtainPopoverClose');
@@ -1145,6 +1145,29 @@ runBrowserTask('ui-smoke', async ({ base, page, state, patch, command, modules, 
   await lyrics.click('#bcCloseBtn');
   await lyrics.wait(`document.getElementById('brandCenterOverlay').hidden`, 'lyrics page brand center closes cleanly');
   check('centered macOS/DawnUI split-pane settings center works across all 3 categories, snapshots, inline reset, and both pages', true);
+  // 校验「清空所有配置」：全部开关关闭、文案与名单清空、数值恢复默认、本机快照清空、但磁盘曲库 LRC 完整保留
+  const songsBeforeClear = await lyrics.evaluate(`document.querySelectorAll('#songList .song-item, #songList [data-song-id]').length`);
+  await control.click('#brandCenterBtn');
+  await control.wait(`!document.getElementById('brandCenterOverlay').hidden`, 'reopen brand center for full config clear');
+  await control.click('#bcResetAllBtn');
+  await control.wait(`document.getElementById('bcResetAllBtn').classList.contains('is-confirming')`, 'inline full clear confirm armed');
+  await control.click('#bcResetAllBtn');
+  await saved((value) => {
+    const s = value.settings;
+    return Object.values(s.modules).every((m) => m.visible === false && m.scale === 1 && m.opacity === 100)
+      && s.layout?.autoAvoid === false
+      && s.modules.logo.showMark === false && s.modules.logo.title === ''
+      && s.modules.eventMark.showMark === false && s.modules.eventMark.title === ''
+      && s.modules.hosts.people.length === 0 && s.modules.program.items.length === 0
+      && s.modules.program.autoLoadLyrics === false && s.modules.program.autoHideAfterTear === false
+      && s.modules.ticker.presets.length === 0
+      && s.curtain.mode === 'off' && s.curtain.showMark === false && s.curtain.blackShowText === false;
+  }, 'full config clear switches everything off and resets numeric defaults');
+  await control.wait(`!document.getElementById('safeAreaToggle').checked && !document.getElementById('autoAvoidToggle').checked && document.querySelectorAll('#bcSnapList .bc-snap-item').length === 0`, 'client switches and local snapshots cleared');
+  const diagCleared = await (await fetch(`${base}/api/diagnostics`)).json();
+  check('clear all configs turns off every switch, resets numeric defaults, clears local snapshots, and preserves disk songs', diagCleared.library.songCount >= Math.max(1, songsBeforeClear));
+  await control.click('#bcCloseBtn');
+  await control.wait(`document.getElementById('brandCenterOverlay').hidden`, 'close brand center after full clear');
   // 14 寸 FHD 笔记本主控台（1280×610）检查收拢 OBS 顶栏零溢出
   await control.resize(1280, 610);
   await control.settle();

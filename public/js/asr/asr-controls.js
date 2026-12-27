@@ -499,6 +499,16 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
     if (hotwordHint) hotwordHint.textContent = defaultHotwordHint;
     render();
   });
+  window.addEventListener('yzb:config-cleared', () => {
+    if (local) stopCapture();
+    selectedModel = ASR_MODEL;
+    if (hotwords) hotwords.value = '';
+    saveOptions();
+    syncModelUI();
+    if ($('asr-correct')) $('asr-correct').checked = false;
+    if (hotwordHint) hotwordHint.textContent = defaultHotwordHint;
+    render();
+  });
   source.onchange = () => { refreshDevices().catch(() => {}); render(); };
   if ($('asr-correct')) $('asr-correct').onchange = ({ target }) => correct?.(target.checked);
   window.addEventListener('pagehide', () => { stopCapture(); deviceMeter.stop(); });

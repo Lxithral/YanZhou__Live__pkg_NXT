@@ -1571,12 +1571,52 @@ test('diagnostics, settings export, settings:import, and tiered settings:reset w
   assert.equal(afterLayout.settings.modules.logo.title, '自定义校徽标题');
   await control.waitFor((m) => m.type === 'lyrics:songs');
 
-  // 4. settings:reset all 恢复全部默认，同时保留磁盘歌曲
+  // 4. settings:reset all 清空全部配置、全部开关默认关闭、数值恢复默认，同时保留磁盘歌曲
   control.send({ type: 'settings:reset', id: 'reset-all', payload: { scope: 'all' } });
   const allRes = await control.waitFor((m) => m.type === 'settings:result' && m.id === 'reset-all');
   assert.equal(allRes.ok, true);
   const afterAll = await control.waitFor((m) => m.type === 'state' && m.id === 'reset-all');
-  assert.notEqual(afterAll.settings.modules.logo.title, '自定义校徽标题');
+  const cleared = afterAll.settings;
+  for (const modId of Object.keys(cleared.modules)) {
+    assert.equal(cleared.modules[modId].visible, false, `${modId}.visible should be false`);
+    assert.equal(cleared.modules[modId].scale, 1, `${modId}.scale should reset to 1`);
+    assert.equal(cleared.modules[modId].opacity, 100, `${modId}.opacity should reset to 100`);
+  }
+  assert.equal(cleared.layout.autoAvoid, false);
+  assert.equal(cleared.modules.logo.showMark, false);
+  assert.equal(cleared.modules.logo.title, '');
+  assert.equal(cleared.modules.logo.subtitle, '');
+  assert.equal(cleared.modules.logo.x, 112);
+  assert.equal(cleared.modules.logo.y, 70);
+  assert.equal(cleared.modules.logo.weight, 500);
+  assert.equal(cleared.modules.eventMark.showMark, false);
+  assert.equal(cleared.modules.eventMark.label, '');
+  assert.equal(cleared.modules.eventMark.title, '');
+  assert.equal(cleared.modules.eventMark.x, 1460);
+  assert.equal(cleared.modules.eventMark.y, 928);
+  assert.deepEqual(cleared.modules.hosts.people, []);
+  assert.ok(cleared.modules.hosts.slots.every((s) => s.personId === null && s.hidden === true && s.customColors === false));
+  assert.equal(cleared.modules.hosts.customColors, false);
+  assert.deepEqual(cleared.modules.program.items, []);
+  assert.equal(cleared.modules.program.selectedId, null);
+  assert.equal(cleared.modules.program.autoHideAfterTear, false);
+  assert.equal(cleared.modules.program.autoLoadLyrics, false);
+  assert.equal(cleared.modules.ticker.text, '');
+  assert.deepEqual(cleared.modules.ticker.presets, []);
+  assert.equal(cleared.modules.ticker.speed, 90);
+  assert.equal(cleared.modules.ticker.boxWidth, 1728);
+  assert.deepEqual(cleared.modules.scoreboard.entries, []);
+  assert.deepEqual(cleared.modules.scoreboard.awards.tiers, []);
+  assert.deepEqual(cleared.modules.scoreboard.awards.pool, []);
+  assert.equal(cleared.modules.scoreboard.awards.title, '');
+  assert.equal(cleared.modules.scoreboard.topCount, 5);
+  assert.equal(cleared.curtain.mode, 'off');
+  assert.equal(cleared.curtain.showMark, false);
+  assert.equal(cleared.curtain.showCountdown, false);
+  assert.equal(cleared.curtain.blackShowText, false);
+  assert.equal(cleared.curtain.title, '');
+  assert.equal(cleared.curtain.blackTitle, '');
+  assert.equal(cleared.curtain.countdown.target, '');
   const songsAfterAll = await control.waitFor((m) => m.type === 'lyrics:songs');
   assert.ok(songsAfterAll.songs.some((s) => s.id === keptSong.id));
   const diagAfterAll = await (await fetch(`${url}/api/diagnostics`)).json();

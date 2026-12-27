@@ -91,7 +91,7 @@ export function defaultScoreboardManagement() {
 export function validateAwards(raw) {
   if (raw === undefined || raw === null) return defaultAwards();
   fields(raw, ['title', 'activeTierId', 'tiers', 'pool']);
-  const title = text(raw.title ?? '获奖名单', 40).trim() || '获奖名单';
+  const title = raw.title === undefined || raw.title === null ? '获奖名单' : text(raw.title, 40).trim();
   const tiersRaw = raw.tiers ?? defaultAwards().tiers;
   if (!Array.isArray(tiersRaw) || tiersRaw.length > 20) throw new Error('奖项分组最多 20 个。');
   const tiers = tiersRaw.map(awardTierRecord);

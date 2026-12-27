@@ -47,26 +47,47 @@
           <button type="button" class="curtain-pop-close" id="curtainPopoverClose" aria-label="关闭幕布设置">×</button>
         </div>
         <div class="curtain-pop-tabs" id="curtainPopTabs" role="tablist" aria-label="选择要编辑的幕布文案">
-          <button type="button" role="tab" data-curtain-tab="crimson" aria-selected="true" class="active">朱红剧场幕</button>
+          <button type="button" role="tab" data-curtain-tab="crimson" aria-selected="true" class="active">朱红礼制幕</button>
           <button type="button" role="tab" data-curtain-tab="black" aria-selected="false">黑幕应急事故</button>
         </div>
         <div class="curtain-pop-pane" data-curtain-pane="crimson">
-          <div class="curtain-presets" role="group" aria-label="朱红幕常用文案预设">
-            <button type="button" class="curtain-preset-chip" data-curtain-preset="opening">等待开场</button>
+          <div class="curtain-presets is-four" role="group" aria-label="朱红幕常用文案预设">
+            <button type="button" class="curtain-preset-chip" data-curtain-preset="opening">2027 元旦</button>
+            <button type="button" class="curtain-preset-chip" data-curtain-preset="motto">校训礼制</button>
             <button type="button" class="curtain-preset-chip" data-curtain-preset="intermission">中场休息</button>
             <button type="button" class="curtain-preset-chip" data-curtain-preset="closing">圆满落幕</button>
           </div>
+          <div class="curtain-pop-row is-two">
+            <label class="field curtain-pop-field">
+              <span class="field-label">左侧题词</span>
+              <input type="text" id="curtainWingLeft" maxlength="16" placeholder="烟雨长洲">
+            </label>
+            <label class="field curtain-pop-field">
+              <span class="field-label">右侧题词</span>
+              <input type="text" id="curtainWingRight" maxlength="16" placeholder="岁启新章">
+            </label>
+          </div>
           <label class="field curtain-pop-field">
-            <span class="field-label">朱红幕主标题</span>
-            <input type="text" id="curtainTitle" maxlength="60" placeholder="序幕将启 · 静候华章">
+            <span class="field-label">主办署名</span>
+            <input type="text" id="curtainSubtitle" maxlength="80" placeholder="主办单位名称">
           </label>
           <label class="field curtain-pop-field">
-            <span class="field-label">朱红幕副标题</span>
-            <input type="text" id="curtainSubtitle" maxlength="80" placeholder="校园直播 · 敬请期待">
+            <span class="field-label">晚会主标题</span>
+            <input type="text" id="curtainTitle" maxlength="60" placeholder="元旦联欢晚会">
           </label>
+          <div class="curtain-pop-row is-two">
+            <label class="field curtain-pop-field">
+              <span class="field-label">年份</span>
+              <input type="text" id="curtainYear" maxlength="12" placeholder="2027">
+            </label>
+            <label class="field curtain-pop-field">
+              <span class="field-label">竖排小印</span>
+              <input type="text" id="curtainSeal" maxlength="6" placeholder="烟洲">
+            </label>
+          </div>
           <label class="curtain-pop-check">
             <input type="checkbox" id="curtainShowMark" checked>
-            <span>合幕时展示中央校徽与金纹</span>
+            <span>合幕时展示中轴烟洲鎏金主标识</span>
           </label>
           <button type="button" class="curtain-pop-link" id="curtainOpenCdSettings">前往设置独立幕布倒计时（07 倒计时 · 第二页）→</button>
         </div>

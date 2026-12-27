@@ -131,7 +131,13 @@ test('server curtain sync: validates dual curtain copy & independent curtain cou
     assert.equal(await fs.readFile(settingsPath, 'utf8'), beforeDisk);
 
     // 默认开场与黑幕应急文案、独立倒计时默认值核对
-    assert.equal(DEFAULT_CURTAIN.title, '序幕将启 · 静候华章');
+    assert.equal(DEFAULT_CURTAIN.title, '元旦联欢晚会');
+    assert.equal(DEFAULT_CURTAIN.subtitle, '中山市烟洲中学');
+    assert.equal(DEFAULT_CURTAIN.wingLeft, '烟雨长洲');
+    assert.equal(DEFAULT_CURTAIN.wingRight, '岁启新章');
+    assert.equal(DEFAULT_CURTAIN.year, '2027');
+    assert.equal(DEFAULT_CURTAIN.seal, '烟洲');
+    assert.equal(DEFAULT_CURTAIN.cornerBadge, '');
     assert.equal(DEFAULT_CURTAIN.blackTitle, '直播信号调试中');
     assert.equal(DEFAULT_CURTAIN.blackShowText, true);
     assert.equal(DEFAULT_CURTAIN_COUNTDOWN.label, '距离开场');
@@ -207,9 +213,23 @@ test('server curtain sync: validates dual curtain copy & independent curtain cou
     assert.equal(ackOff.settings.curtain.mode, 'off');
     assert.equal(ackOff.settings.curtain.blackShowText, false);
 
+    // 校验礼制题词、年份与角印读写
+    const ackGala = await sendCurtainPatch({
+      wingLeft: '厚德博学',
+      wingRight: '求是创新',
+      year: '2027',
+      seal: '烟中',
+      cornerBadge: '烟中',
+    });
+    assert.equal(ackGala.settings.curtain.wingLeft, '厚德博学');
+    assert.equal(ackGala.settings.curtain.wingRight, '求是创新');
+    assert.equal(ackGala.settings.curtain.cornerBadge, '烟中');
+
     // 拒绝非法字段与越界值
     await assert.rejects(() => sendCurtainPatch({ mode: 'gold' }), /幕布模式无效/);
     await assert.rejects(() => sendCurtainPatch({ title: '字'.repeat(61) }), /主标题最多 60/);
+    await assert.rejects(() => sendCurtainPatch({ wingLeft: '字'.repeat(17) }), /左翼题词最多 16/);
+    await assert.rejects(() => sendCurtainPatch({ seal: '字'.repeat(7) }), /竖排小印最多 6/);
     await assert.rejects(() => sendCurtainPatch({ blackTitle: '字'.repeat(61) }), /应急主标题最多 60/);
     await assert.rejects(() => sendCurtainPatch({ blackShowText: 'yes' }), /应急文案开关/);
     await assert.rejects(() => sendCurtainPatch({ showCountdown: 'yes' }), /倒计时开关/);

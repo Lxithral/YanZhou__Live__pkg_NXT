@@ -1184,9 +1184,42 @@ $('countdownTarget')?.addEventListener('input', () => {
 });
 
 const CURTAIN_PRESETS = Object.freeze({
-  opening: { label: '等待开场', title: '序幕将启 · 静候华章', subtitle: '中山市烟洲中学 · 校园直播' },
-  intermission: { label: '中场休息', title: '稍候精彩继续', subtitle: '中山市烟洲中学 · 校园直播' },
-  closing: { label: '圆满落幕', title: '盛会圆满落幕', subtitle: '感谢收看 · 中山市烟洲中学' },
+  opening: {
+    label: '2027 元旦',
+    wingLeft: '烟雨长洲',
+    wingRight: '岁启新章',
+    subtitle: '中山市烟洲中学',
+    title: '元旦联欢晚会',
+    year: '2027',
+    seal: '烟洲',
+  },
+  motto: {
+    label: '校训礼制',
+    wingLeft: '厚德博学',
+    wingRight: '求是创新',
+    subtitle: '中山市烟洲中学',
+    title: '元旦联欢晚会',
+    year: '2027',
+    seal: '烟洲',
+  },
+  intermission: {
+    label: '中场休息',
+    wingLeft: '雅韵暂歇',
+    wingRight: '精彩续章',
+    subtitle: '中山市烟洲中学广播电视总台',
+    title: '中场休息',
+    year: '2027',
+    seal: '直播',
+  },
+  closing: {
+    label: '圆满落幕',
+    wingLeft: '星河长明',
+    wingRight: '明年再会',
+    subtitle: '中山市烟洲中学',
+    title: '圆满落幕',
+    year: '2027',
+    seal: '烟洲',
+  },
 });
 const BLACK_CURTAIN_PRESETS = Object.freeze({
   signal: { label: '信号调试', title: '直播信号调试中', subtitle: '现场正在快速处理，稍候恢复播出 · 中山市烟洲中学' },
@@ -1451,6 +1484,10 @@ function updateCurtainControls({ immediate = false } = {}) {
   const fields = [
     ['curtainTitle', c.title],
     ['curtainSubtitle', c.subtitle],
+    ['curtainWingLeft', c.wingLeft],
+    ['curtainWingRight', c.wingRight],
+    ['curtainYear', c.year],
+    ['curtainSeal', c.seal],
     ['curtainBlackTitle', c.blackTitle],
     ['curtainBlackSubtitle', c.blackSubtitle],
   ];
@@ -1474,7 +1511,13 @@ function updateCurtainControls({ immediate = false } = {}) {
   for (const chip of document.querySelectorAll('[data-curtain-preset]')) {
     const preset = CURTAIN_PRESETS[chip.dataset.curtainPreset];
     chip.disabled = !ready;
-    chip.classList.toggle('is-matched', Boolean(preset && preset.title === c.title && preset.subtitle === c.subtitle));
+    chip.classList.toggle('is-matched', Boolean(
+      preset
+      && preset.title === c.title
+      && preset.subtitle === c.subtitle
+      && preset.wingLeft === c.wingLeft
+      && preset.wingRight === c.wingRight,
+    ));
   }
   for (const chip of document.querySelectorAll('[data-black-preset]')) {
     const preset = BLACK_CURTAIN_PRESETS[chip.dataset.blackPreset];
@@ -1512,7 +1555,14 @@ for (const chip of document.querySelectorAll('[data-curtain-preset]')) {
     const preset = CURTAIN_PRESETS[chip.dataset.curtainPreset];
     if (!preset || !ready) return;
     for (const clear of curtainTextClearers) clear();
-    sendCurtainPatch({ title: preset.title, subtitle: preset.subtitle }, { toastText: `已填入朱红幕「${preset.label}」文案，可随时自由微调` });
+    sendCurtainPatch({
+      title: preset.title,
+      subtitle: preset.subtitle,
+      wingLeft: preset.wingLeft,
+      wingRight: preset.wingRight,
+      year: preset.year,
+      seal: preset.seal,
+    }, { toastText: `已填入朱红礼幕「${preset.label}」文案，可随时自由微调` });
   });
 }
 for (const chip of document.querySelectorAll('[data-black-preset]')) {
@@ -1547,6 +1597,10 @@ function bindCurtainTextInput(id, key) {
 }
 bindCurtainTextInput('curtainTitle', 'title');
 bindCurtainTextInput('curtainSubtitle', 'subtitle');
+bindCurtainTextInput('curtainWingLeft', 'wingLeft');
+bindCurtainTextInput('curtainWingRight', 'wingRight');
+bindCurtainTextInput('curtainYear', 'year');
+bindCurtainTextInput('curtainSeal', 'seal');
 bindCurtainTextInput('curtainBlackTitle', 'blackTitle');
 bindCurtainTextInput('curtainBlackSubtitle', 'blackSubtitle');
 $('curtainShowMark')?.addEventListener('change', (event) => {
@@ -2814,6 +2868,14 @@ function bindGlobalControls() {
   $('lockLayoutToggle').addEventListener('change', (event) => {
     layoutLocked = event.target.checked;
     $('previewStage').classList.toggle('is-locked', layoutLocked);
+    syncTickerTransformBox();
+  });
+  window.addEventListener('yzb:config-cleared', () => {
+    $('safeAreaToggle').checked = false;
+    $('safeArea').hidden = true;
+    $('lockLayoutToggle').checked = false;
+    layoutLocked = false;
+    $('previewStage').classList.remove('is-locked');
     syncTickerTransformBox();
   });
   $('autoAvoidToggle').addEventListener('change', (event) => {

@@ -193,8 +193,8 @@ export function createBrandCenter({
                     <button type="button" class="bc-row-btn is-caution" id="bcResetLayoutBtn">重置</button>
                   </div>
                   <div class="bc-row">
-                    <div class="bc-row-copy"><strong>恢复出厂默认</strong><span>保留磁盘曲库</span></div>
-                    <button type="button" class="bc-row-btn is-danger" id="bcResetAllBtn">恢复默认</button>
+                    <div class="bc-row-copy"><strong>清空所有配置</strong><span>开关全关 · 数值归默认 · 保留曲库</span></div>
+                    <button type="button" class="bc-row-btn is-danger" id="bcResetAllBtn">清空配置</button>
                   </div>
                 </div>
               </div>
@@ -952,7 +952,7 @@ export function createBrandCenter({
     diagPollTimer = 0;
     stopMicMonitor();
     disarmConfirm(resetLayoutBtn, '重置');
-    disarmConfirm(resetAllBtn, '恢复默认');
+    disarmConfirm(resetAllBtn, '清空配置');
     triggerBtn.setAttribute('aria-expanded', 'false');
 
     const finishClose = () => {
@@ -1093,8 +1093,8 @@ export function createBrandCenter({
   });
 
   resetAllBtn.addEventListener('click', () => {
-    armOrConfirm(resetAllBtn, '恢复默认', '确认恢复', () => {
-      sendSettingsCommand('settings:reset', { scope: 'all' }, '已恢复出厂默认');
+    armOrConfirm(resetAllBtn, '清空配置', '确认清空', () => {
+      sendSettingsCommand('settings:reset', { scope: 'all' }, '已清空所有配置（保留曲库）');
     });
   });
 
@@ -1131,6 +1131,19 @@ export function createBrandCenter({
       setConfigStatus(errText, 'error');
       onToast?.(errText);
     } else {
+      if (msg.action === 'reset' && msg.scope === 'all') {
+        try {
+          localStorage.removeItem(SNAPSHOT_STORAGE_KEY);
+          localStorage.removeItem('yanzhou:custom-scenes-v2');
+          localStorage.removeItem('yanzhou:rack-tab-v1');
+          localStorage.removeItem('yanzhou:director-notes-v1');
+          localStorage.removeItem('yanzhou-asr-options');
+          localStorage.removeItem('yanzhou-asr-options-lyrics');
+          localStorage.removeItem('yanzhou-asr-options-speech');
+        } catch {}
+        renderSnapshots();
+        window.dispatchEvent(new CustomEvent('yzb:config-cleared'));
+      }
       setConfigStatus(label || '已同步生效', 'ok');
       onToast?.(label || '已同步生效');
       refreshDiagnostics();
