@@ -317,6 +317,24 @@ export function createLyricsSession(initial, onChange) {
       }
       return true;
     },
+    reset() {
+      clearTimeout(autoTimer);
+      autoTimer = undefined;
+      startedAt = null;
+      deadline = null;
+      adjustment = undefined;
+      lyricIndex = undefined;
+      lastAdjustment = -Infinity;
+      lastObservation = -Infinity;
+      source = DEFAULT_LYRICS.source;
+      armed = false;
+      doc = [];
+      documentLines = [];
+      end = 0;
+      transport = { ...DEFAULT_LYRICS.transport };
+      manual = { ...DEFAULT_LYRICS.manual, lines: [] };
+      correction = { enabled: false, offset: null, confidence: null, estimated: false, history: [] };
+    },
     close() { clearTimeout(autoTimer); },
   };
 }

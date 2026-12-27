@@ -565,6 +565,19 @@ html[data-theme=light] .curtain-slider[data-mode="off"] .curtain-thumb {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
 }
+.curtain-presets.is-four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.curtain-presets.is-four .curtain-preset-chip {
+  padding: 0 4px;
+  font-size: 11px;
+}
+.curtain-pop-row {
+  display: grid;
+  gap: 7px;
+}
+.curtain-pop-row.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.curtain-pop-row.is-three { grid-template-columns: 1.15fr 1fr 1fr; }
 .curtain-preset-chip {
   height: 26px;
   padding: 0 8px;

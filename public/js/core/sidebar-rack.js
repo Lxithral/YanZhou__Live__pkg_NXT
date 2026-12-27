@@ -615,6 +615,16 @@ export function createSidebarRack({
     }
   }
   window.addEventListener('storage', onStorage);
+  window.addEventListener('yzb:config-cleared', () => {
+    savedSlots = {};
+    renderScenes();
+    if (managing) renderManagePanel();
+    if (notesInput) {
+      notesInput.value = '';
+      updateNotesMeta();
+    }
+    setActiveTab('rundown', { animate: false });
+  });
 
   setActiveTab(activeTab, { animate: false });
 
