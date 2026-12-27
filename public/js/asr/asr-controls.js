@@ -228,7 +228,8 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
     socket.onerror = () => {
       if (local === session && session.socket === socket) stopCapture('识别服务连接失败。');
     };
-    socket.onclose = ({ wasClean }) => {
+    socket.onclose = ({ code, wasClean }) => {
+      if (code === 4001) return;
       if (local === session && session.socket === socket) stopCapture(wasClean ? '' : '识别服务已断开。');
     };
   }
@@ -260,16 +261,22 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
     url.searchParams.set('replace', '1');
     const nextSocket = new WebSocket(url);
     session.pendingSocket = nextSocket;
-    session.switchTimer = setTimeout(() => {
-      if (local !== session || session.pendingSocket !== nextSocket) return;
+
+    const rollbackSwitch = (message = '') => {
+      clearTimeout(session.switchTimer);
       session.pendingSocket = null;
       hotSwitching = false;
-      nextSocket.close();
       selectedModel = previousModel;
       saveOptions();
       syncModelUI();
-      failure = '动态切换超时，已保持原接口继续识别。';
+      if (message) failure = message;
       render();
+    };
+
+    session.switchTimer = setTimeout(() => {
+      if (local !== session || session.pendingSocket !== nextSocket) return;
+      nextSocket.close();
+      rollbackSwitch('动态切换超时，已保持原接口继续识别。');
     }, 12_000);
 
     nextSocket.onopen = () => {
@@ -281,12 +288,8 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
       let packet;
       try { packet = JSON.parse(data); } catch { return; }
       if (packet.type === 'error') {
-        clearTimeout(session.switchTimer);
-        session.pendingSocket = null;
-        hotSwitching = false;
         nextSocket.close();
-        failure = packet.message || '动态切换失败。';
-        render();
+        rollbackSwitch(packet.message || '动态切换失败。');
         return;
       }
       if (packet.type !== 'ready') return;
@@ -306,18 +309,11 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
     };
     nextSocket.onerror = () => {
       if (local !== session || session.pendingSocket !== nextSocket) return;
-      clearTimeout(session.switchTimer);
-      session.pendingSocket = null;
-      hotSwitching = false;
-      failure = '动态切换连接失败，请重试。';
-      render();
+      rollbackSwitch('动态切换连接失败，请重试。');
     };
     nextSocket.onclose = () => {
       if (local !== session || session.pendingSocket !== nextSocket) return;
-      clearTimeout(session.switchTimer);
-      session.pendingSocket = null;
-      hotSwitching = false;
-      render();
+      rollbackSwitch();
     };
   }
 
@@ -407,6 +403,7 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
           };
           input.connect(worklet).connect(mute).connect(session.context.destination);
           session.worklet = worklet;
+          render();
           refreshDevices().catch(() => {});
         } catch (error) {
           stopCapture(explain(error));

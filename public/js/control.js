@@ -280,7 +280,7 @@ let toastTimer;
 let previewZoom = 1;
 let activeModule = 'logo';
 const stageControls = bindStageControls({
-  send: (message) => socket.send(JSON.stringify(message)),
+  send: (message) => { if (ready && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message)); },
   edit, toast,
 });
 const tickerControls = bindTickerControls({ edit: (id, patch) => { edit(id, patch); flush(); }, toast });
@@ -1914,6 +1914,7 @@ function connect() {
       liveDeck.update({ lyricClock: lyricsClock });
       sidebarRack.update({ lyricClock: lyricsClock });
       revision = message.revision ?? revision;
+      if (message.savedRevision !== undefined) savedRevision = Math.max(savedRevision, message.savedRevision);
       updateSaveStatus();
     } else if (message.type === 'lyrics:songs') {
       if (message.activeId && lyricCuePrompt.getCurrent()?.songId === message.activeId) {

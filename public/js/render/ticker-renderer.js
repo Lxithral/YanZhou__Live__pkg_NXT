@@ -363,9 +363,14 @@ export function createTickerRenderer(container, { sample = false } = {}) {
       const scale = Number(lastSettings?.scale) || 1;
       return { width: boxWidth * scale, height: BAR_HEIGHT * scale };
     },
-    update(settings) {
+    update(settings, { constrain = true } = {}) {
       boxWidth = clampTickerBoxWidth(settings.boxWidth);
-      lastSettings = { ...settings, boxWidth };
+      const scale = Number(settings.scale) || 1;
+      const maxX = Math.max(0, Math.floor(1920 - boxWidth * scale));
+      const maxY = Math.max(0, Math.floor(1080 - BAR_HEIGHT * scale));
+      const x = constrain ? Math.min(maxX, Math.max(0, Number(settings.x) || 0)) : settings.x;
+      const y = constrain ? Math.min(maxY, Math.max(0, Number(settings.y) || 0)) : settings.y;
+      lastSettings = { ...settings, boxWidth, x, y };
       const label = String(settings.label ?? '').trim();
       const lines = splitTickerLines(settings.text);
       const activeLines = lines.length ? lines : (sample ? ['底部滚动公告将在这里显示'] : []);

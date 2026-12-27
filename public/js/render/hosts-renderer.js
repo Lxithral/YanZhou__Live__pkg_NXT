@@ -283,7 +283,7 @@ export function createHostsRenderer(container) {
       lastSignature = rosterKey;
       lastVisible = visibleNow;
 
-      layer.update({ ...hosts, x, y });
+      layer.update({ ...hosts, visible: visibleNow, x, y });
       const scale = hosts.scale || 1;
       const symmetricWidth = Math.max(360, 1920 - 2 * x) / scale;
       layer.body.style.width = `${symmetricWidth}px`;

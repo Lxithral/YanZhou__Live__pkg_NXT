@@ -1640,3 +1640,171 @@ test('diagnostics, settings export, settings:import, and tiered settings:reset w
   lyrics.close();
   await app.close();
 });
+
+test('regression: settings:import syncs lyrics session & legacy management; settings:reset(all) stops ASR', async (t) => {
+  const { EventEmitter } = await import('node:events');
+  const setup = await fixture(t, {
+    asr: {
+      apiKey: 'test-key-only',
+      connect() {
+        const fake = new EventEmitter();
+        fake.readyState = 1;
+        fake.send = (raw) => {
+          const pkt = JSON.parse(raw);
+          if (pkt.type === 'session.update') setImmediate(() => fake.emit('message', Buffer.from(JSON.stringify({ type: 'session.updated' })), false));
+          if (pkt.type === 'session.finish') setImmediate(() => fake.emit('message', Buffer.from(JSON.stringify({ type: 'session.finished' })), false));
+        };
+        fake.close = () => { fake.readyState = 3; setImmediate(() => fake.emit('close')); };
+        fake.terminate = fake.close;
+        fake.ping = () => {};
+        setImmediate(() => fake.emit('open'));
+        return fake;
+      },
+    },
+  });
+  const { app, wsUrl } = await setup.start();
+  const control = await setup.connect(`${wsUrl}?role=control`);
+  await control.waitFor((m) => m.type === 'state');
+
+  // 1. 导入带歌词的配置前先重置，验证导入后新连接收到的是导入歌词且后续操作不覆盖清空
+  const doc = [
+    { start: 0, text: '导入第一句', tokens: [], credit: false },
+    { start: 30000, text: '导入第二句', tokens: [], credit: false },
+    { start: 60000, text: '导入第三句', tokens: [], credit: false },
+  ];
+  const withLyrics = structuredClone(app.getState().settings);
+  withLyrics.modules.lyrics.doc = doc;
+  withLyrics.modules.lyrics.armed = true;
+  withLyrics.modules.lyrics.source = 'timeline';
+  withLyrics.modules.lyrics.manual = { lines: null, index: 0, current: '导入第一句', autoSeconds: 0 };
+
+  control.send({ type: 'settings:reset', id: 'rst-before-imp', payload: { scope: 'all' } });
+  await control.waitFor((m) => m.type === 'settings:result' && m.id === 'rst-before-imp');
+
+  control.send({ type: 'settings:import', id: 'imp-lyrics', payload: { settings: withLyrics } });
+  await control.waitFor((m) => m.type === 'settings:result' && m.id === 'imp-lyrics');
+
+  const overlay = await setup.connect(`${wsUrl}?role=overlay`);
+  const overlayLyrics = await overlay.waitFor((m) => m.type === 'lyrics:state' && Array.isArray(m.doc));
+  assert.equal(overlayLyrics.armed, true);
+  assert.equal(overlayLyrics.doc.length, 3);
+  await lyricCommand(control, 'lyrics:transport', { action: 'seek', value: 1000 });
+  assert.equal(app.getState().settings.modules.lyrics.doc.length, 3);
+  overlay.close();
+
+  // 2. 导入缺失 people/items 的旧版配置应自动初始化管理资料，后续 program:manage 不崩
+  const legacyV3 = structuredClone(DEFAULT_SETTINGS);
+  legacyV3.version = 3;
+  delete legacyV3.modules.hosts.people;
+  delete legacyV3.modules.hosts.slots;
+  delete legacyV3.modules.hosts.activeSlot;
+  delete legacyV3.modules.program.items;
+  delete legacyV3.modules.program.selectedId;
+  delete legacyV3.modules.program.autoHideAfterTear;
+  delete legacyV3.modules.program.autoLoadLyrics;
+  delete legacyV3.modules.ticker;
+  delete legacyV3.modules.scoreboard;
+  delete legacyV3.layout;
+  delete legacyV3.curtain;
+  control.send({ type: 'settings:import', id: 'imp-v3', payload: { settings: legacyV3 } });
+  const v3Res = await control.waitFor((m) => m.type === 'settings:result' && m.id === 'imp-v3');
+  assert.equal(v3Res.ok, true);
+  control.send({ type: 'program:manage', id: 'nav-after-v3', payload: { action: 'navigate', direction: 1 } });
+  const navRes = await control.waitFor((m) => m.id === 'nav-after-v3' && (m.type === 'management:result' || m.type === 'error'));
+  assert.equal(navRes.type, 'management:result');
+
+  // 3. ASR 采集中执行 settings:reset(all) 必须停止采集
+  const audio = new WebSocket(`${wsUrl.replace(/\/ws$/, '/asr')}?owner=speech&options=1`, { origin: wsUrl.replace(/^ws/, 'http').replace(/\/ws$/, '') });
+  await new Promise((resolve) => audio.once('open', resolve));
+  audio.send(JSON.stringify({ model: 'qwen3-asr-flash-realtime', hotwords: '' }));
+  await control.waitFor((m) => m.type === 'lyrics:asr' && m.phase === 'listening');
+  control.send({ type: 'settings:reset', id: 'rst-stop-asr', payload: { scope: 'all' } });
+  await control.waitFor((m) => m.type === 'settings:result' && m.id === 'rst-stop-asr');
+  await control.waitFor((m) => m.type === 'lyrics:asr' && m.phase === 'idle');
+  audio.close();
+  control.close();
+  await app.close();
+});
+
+test('regression: slow remote cover does not block stage:clear/curtain, manual auto does not hijack timeline, scoreboard bulk 100 items passes', async (t) => {
+  const setup = await fixture(t, {
+    coverFetch: async () => {
+      await new Promise((r) => setTimeout(r, 900));
+      return { ok: false, status: 504 };
+    },
+  });
+  const { app, wsUrl } = await setup.start();
+  const control = await setup.connect(`${wsUrl}?role=control`);
+  await control.waitFor((m) => m.type === 'state');
+
+  // 1. 慢封面不阻塞应急清屏和黑幕
+  control.send({
+    type: 'lyrics:save',
+    id: 'slow-cover-save',
+    payload: {
+      title: '慢封面测试',
+      coverUrl: 'https://y.gtimg.cn/slow.png',
+      doc: [{ start: 0, text: '第一句', tokens: [], credit: false }],
+    },
+  });
+  await new Promise((r) => setTimeout(r, 40));
+  const t0 = Date.now();
+  control.send({ type: 'patch', id: 'fast-black', patch: { curtain: { mode: 'black' } } });
+  await control.waitFor((m) => m.type === 'state' && m.id === 'fast-black');
+  const elapsed = Date.now() - t0;
+  assert.ok(elapsed < 300, `curtain black was blocked for ${elapsed}ms by slow cover fetch`);
+  await control.waitFor((m) => m.type === 'lyrics:saved' && m.id === 'slow-cover-save', 4000);
+
+  // 2. manual auto timer 在 timeline 播放期间不拉扯走表进度
+  await lyricCommand(control, 'lyrics:load', {
+    title: '不劫持进度测试',
+    doc: [
+      { start: 0, text: '第一句', tokens: [], credit: false },
+      { start: 30000, text: '第二句', tokens: [], credit: false },
+      { start: 60000, text: '第三句', tokens: [], credit: false },
+    ],
+  });
+  await lyricCommand(control, 'lyrics:manual', { action: 'auto', value: 5 });
+  await lyricCommand(control, 'lyrics:onair', { source: 'timeline' });
+  await lyricCommand(control, 'lyrics:transport', { action: 'play', value: null });
+  await control.waitFor((m) => m.type === 'lyrics:state' && m.manual.current === '第二句', 6500);
+  const afterAuto = await lyricCommand(control, 'lyrics:transport', { action: 'pause', value: null });
+  assert.ok(afterAuto.transport.position < 15000, `timeline hijacked to ${afterAuto.transport.position}ms`);
+
+  // 3. scoreboard:manage 批量添加 100 条合法中文条目（>16 KiB）不被拒收，>128 KiB 仍被拒绝
+  const items = Array.from({ length: 100 }, (_, i) => ({
+    label: `高二(${i + 1})班 · 最长班级合唱展示名称测试条目`,
+    detail: `《这是一首用于验证批量粘贴超过十六KB载荷上限的测试曲目第${i + 1}首》`,
+  }));
+  const payload = JSON.stringify({ type: 'scoreboard:manage', id: 'bulk-100', payload: { action: 'awards-add-items', items } });
+  assert.ok(Buffer.byteLength(payload) > 16 * 1024 && Buffer.byteLength(payload) < 128 * 1024);
+  control.send(JSON.parse(payload));
+  const bulkRes = await control.waitFor((m) => m.id === 'bulk-100' && (m.type === 'management:result' || m.type === 'error'));
+  assert.equal(bulkRes.type, 'management:result');
+
+  const hugeItems = Array.from({ length: 100 }, (_, i) => ({ label: 'A'.repeat(700) + i, detail: 'B'.repeat(700) }));
+  control.send({ type: 'scoreboard:manage', id: 'bulk-huge', payload: { action: 'awards-add-items', items: hugeItems } });
+  const hugeRes = await control.waitFor((m) => m.id === 'bulk-huge');
+  assert.equal(hugeRes.type, 'error');
+  assert.match(hugeRes.message, /128 KiB/);
+
+  control.close();
+  await app.close();
+});
+
+test('regression: lyrics library duplicate save returns coverUrl', async (t) => {
+  const [{ openLyricLibrary }, { rm }] = await Promise.all([
+    import('../server/lyrics-library.js'),
+    import('node:fs/promises'),
+  ]);
+  const dir = await mkdtemp(path.join(tmpdir(), 'yanzhou-lib-cover-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const library = await openLyricLibrary(dir);
+  const doc = [{ start: 0, text: '封面测试句', tokens: [], credit: false }];
+  const saveKey = '0123456789abcdef0123456789abcdef';
+  const saved = await library.save('封面曲', doc, undefined, saveKey, '测试歌手');
+  const coverUrl = await library.saveCover(saved.id, Buffer.from([137, 80, 78, 71]), '.png');
+  const dup = await library.save('封面曲', doc, undefined, saveKey, '测试歌手');
+  assert.equal(dup.id, saved.id);
+  assert.equal(dup.coverUrl, coverUrl);
+});
