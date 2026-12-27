@@ -12,6 +12,7 @@ import {
   computeStealthMaxExtraMs,
   formatLocalDateTime,
   MIN_STEALTH_PACE,
+  parseCountdownTarget,
 } from '../public/js/render/countdown-renderer.js';
 import { resolveVisibleHostSlots } from '../public/js/render/hosts-renderer.js';
 import { computeStealthVisualRatio, getStealthButtonBracket } from '../public/js/core/stealth-slider.js';
@@ -174,4 +175,31 @@ test('server validation: accepts countdown stretch & hosts multi/focus modes and
     await app.close();
     await fs.rm(dir, { recursive: true, force: true });
   }
+});
+
+test('countdown resume preserves displayed second across sub-second boundaries and target parsing rejects invalid dates/clocks', () => {
+  for (const frac of [50, 500, 950]) {
+    const baseSec = new Date(2027, 0, 1, 19, 0, 0).getTime();
+    const nowMs = baseSec + frac;
+    const mod = {
+      target: formatLocalDateTime(baseSec + 60_000),
+      stretch: { anchorAt: nowMs, anchorDisplayMs: 60_050, realEndAt: nowMs + 90_000, pace: 0.7 },
+    };
+    const before = Math.ceil(computeCountdownState(mod, nowMs).displayMs / 1000);
+    const resumed = computeResumeNormalPatch(mod, nowMs);
+    assert.equal(resumed.ok, true);
+    const after = Math.ceil(computeCountdownState({ ...mod, ...resumed.patch }, nowMs).displayMs / 1000);
+    assert.equal(after, before, `frac=${frac}ms should preserve displayed ${before}s`);
+  }
+  assert.equal(parseCountdownTarget('25:99'), null);
+  assert.equal(parseCountdownTarget('12:60'), null);
+  assert.equal(parseCountdownTarget('12:00:60'), null);
+  assert.equal(parseCountdownTarget('2027-02-30'), null);
+  const localMidnight = parseCountdownTarget('2027-01-01');
+  assert.ok(localMidnight);
+  assert.equal(localMidnight.getFullYear(), 2027);
+  assert.equal(localMidnight.getMonth(), 0);
+  assert.equal(localMidnight.getDate(), 1);
+  assert.equal(localMidnight.getHours(), 0);
+  assert.equal(localMidnight.getMinutes(), 0);
 });

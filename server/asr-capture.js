@@ -60,6 +60,7 @@ export function createAsrCapture({
   const endpoint = () => 'wss://' + (configured && workspace ? `${workspace}.cn-beijing.maas.aliyuncs.com` : 'dashscope.aliyuncs.com');
   let message = invalid || '百炼已配置 · 可测试连接或启动识别';
   let active;
+  let pending;
   let closed = false;
   let configuring = false;
 
@@ -67,9 +68,23 @@ export function createAsrCapture({
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(payload));
   }
 
+  function closeReplaced(previous) {
+    if (!previous) return;
+    clearTimeout(previous.timer);
+    clearInterval(previous.heartbeat);
+    previous.upstream.terminate();
+    if (previous.socket?.readyState === WebSocket.OPEN) {
+      previous.socket.close(4001, 'replaced');
+    }
+    previous.resolveFinished();
+  }
+
   function done(session, reason = '', force = false, { silent = false } = {}) {
-    if (active !== session) return;
-    active = undefined;
+    const wasPending = pending === session;
+    const wasActive = active === session;
+    if (!wasPending && !wasActive) return;
+    if (wasPending) pending = undefined;
+    else active = undefined;
     clearTimeout(session.timer);
     clearInterval(session.heartbeat);
     if (force || reason || session.upstream.readyState === WebSocket.CONNECTING) session.upstream.terminate();
@@ -77,7 +92,7 @@ export function createAsrCapture({
       if (reason) send(session.socket, { type: 'error', message: reason });
       session.socket.close(1000);
     }
-    if (!silent) {
+    if (!wasPending && !silent) {
       message = reason || (session.ready ? '百炼连接正常' : '百炼已配置 · 可测试连接或启动采集');
       if (session.probe) onService();
       else onStatus({ phase: reason ? 'error' : 'idle', owner: null, message: reason });
@@ -129,7 +144,7 @@ export function createAsrCapture({
       : { type: 'session.finish', event_id: randomUUID() });
   }
 
-  function start({ socket, owner, probe = false, model, vocabulary }) {
+  function start({ socket, owner, probe = false, model, vocabulary, replacing = false }) {
     const taskId = usesStreamingProtocol(model) ? randomUUID() : null;
     const url = new URL(taskId ? '/api-ws/v1/inference' : '/api-ws/v1/realtime', endpoint());
     if (!taskId) url.searchParams.set('model', model);
@@ -142,6 +157,11 @@ export function createAsrCapture({
         followRedirects: false, perMessageDeflate: false, maxPayload: 64 * 1024,
       });
     } catch {
+      if (replacing) {
+        send(socket, { type: 'error', message: CONNECTION_FAILED });
+        socket.close(1008);
+        return;
+      }
       message = CONNECTION_FAILED;
       if (probe) onService();
       else {
@@ -156,11 +176,15 @@ export function createAsrCapture({
       itemOrder: 0, lastResultOrder: 0, alive: true, ready: false, finishing: false,
     };
     session.finished = new Promise((resolve) => { session.resolveFinished = resolve; });
-    active = session;
-    if (probe) {
-      message = '正在测试百炼连接…';
-      onService();
-    } else onStatus({ phase: 'loading', owner, message: '' });
+    if (replacing) {
+      pending = session;
+    } else {
+      active = session;
+      if (probe) {
+        message = '正在测试百炼连接…';
+        onService();
+      } else onStatus({ phase: 'loading', owner, message: '' });
+    }
 
     session.timer = setTimeout(() => done(session, '百炼连接超时，请检查直播机网络后重试。'), connectTimeoutMs);
     upstream.on('unexpected-response', (request, response) => {
@@ -172,7 +196,7 @@ export function createAsrCapture({
     upstream.on('error', () => done(session, CONNECTION_FAILED));
     upstream.on('close', () => done(session, session.finishing && !probe ? '' : '百炼连接已断开，请重新启动识别。'));
     upstream.on('open', () => {
-      if (active !== session) return;
+      if (active !== session && pending !== session) return;
       send(upstream, taskId ? {
         header: { action: 'run-task', task_id: taskId, streaming: 'duplex' },
         payload: { task_group: 'audio', task: 'asr', function: 'recognition', model,
@@ -187,7 +211,7 @@ export function createAsrCapture({
     });
     upstream.on('pong', () => { session.alive = true; });
     upstream.on('message', (data, binary) => {
-      if (active !== session) return;
+      if (active !== session && pending !== session) return;
       try {
         if (binary) return done(session, PROTOCOL_FAILED);
         const packet = JSON.parse(data.toString());
@@ -195,6 +219,19 @@ export function createAsrCapture({
         if (typeof event !== 'string') return done(session, PROTOCOL_FAILED);
         if (taskId && packet.header.task_id !== taskId) return;
         if (event === (taskId ? 'task-started' : 'session.updated') && !session.ready) {
+          if (pending === session) {
+            const previous = active;
+            pending = undefined;
+            active = session;
+            session.ready = true;
+            clearTimeout(session.timer);
+            session.timer = setTimeout(() => done(session, '未收到音频，请检查音源后重新启动识别。'), 15_000);
+            message = '百炼连接正常';
+            send(socket, { type: 'ready' });
+            onStatus({ phase: 'listening', owner, message: '' });
+            closeReplaced(previous);
+            return;
+          }
           session.ready = true;
           clearTimeout(session.timer);
           if (probe) return taskId ? done(session) : stop(session);
@@ -226,8 +263,15 @@ export function createAsrCapture({
         }
       } catch { done(session, PROTOCOL_FAILED); }
     });
-    socket?.on('close', () => stop(session));
+    socket?.on('close', () => {
+      if (pending === session) done(session, '', true, { silent: true });
+      else if (active === session) stop(session);
+    });
     socket?.on('message', (pcm, binary) => {
+      if (pending === session) {
+        done(session, '音频格式无效，需使用 16 kHz 单声道 PCM16。');
+        return;
+      }
       if (active !== session || session.finishing) return;
       if (!binary || pcm.length !== FRAME_BYTES || !session.ready) {
         done(session, '音频格式无效，需使用 16 kHz 单声道 PCM16。');
@@ -254,12 +298,12 @@ export function createAsrCapture({
     get model() { return active?.model ?? null; },
     get message() { return message; },
     test(options) {
-      if (!closed && !active && !configuring && configured) start({ probe: true, ...validateAsrOptions(options) });
+      if (!closed && !active && !pending && !configuring && configured) start({ probe: true, ...validateAsrOptions(options) });
     },
     async configure(options, persist) {
       const credentials = validateDashScopeCredentials(options);
       if (closed) throw new Error('服务正在关闭，请稍后重试。');
-      if (active || configuring) throw new Error('请先停止识别或等待连接测试结束，再保存 API Key。');
+      if (active || pending || configuring) throw new Error('请先停止识别或等待连接测试结束，再保存 API Key。');
       configuring = true;
       try {
         await persist(credentials);
@@ -272,9 +316,10 @@ export function createAsrCapture({
       onService();
     },
     attach(socket, owner, options, { replace = false } = {}) {
-      const canReplace = Boolean(replace && active && !active.probe && active.owner === owner);
-      if (closed || (active && !canReplace) || configuring || !configured || !['lyrics', 'speech'].includes(owner)) {
-        send(socket, { type: 'error', message: configuring ? '正在保存百炼凭证，请稍候。' : invalid || (active?.probe ? '正在测试百炼连接，请稍候。' :
+      const canReplace = Boolean(replace && active && !active.probe && active.owner === owner && !pending);
+      if (closed || pending || (active && !canReplace) || configuring || !configured || !['lyrics', 'speech'].includes(owner)) {
+        send(socket, { type: 'error', message: configuring ? '正在保存百炼凭证，请稍候。' : invalid || (pending ? '正在切换识别接口，请稍候。' :
+          active?.probe ? '正在测试百炼连接，请稍候。' :
           active ? '已有页面使用共用音源，请先停止当前识别。' : '识别请求无效。') });
         socket.close(1008);
         return;
@@ -287,20 +332,20 @@ export function createAsrCapture({
         socket.close(1008);
         return;
       }
-      if (canReplace) {
-        // 动态热切换 API 模型：静默结束旧百炼连接并立刻用新模型启动，不闪清字幕、不断本地麦。
-        done(active, '', true, { silent: true });
-      }
-      start({ socket, owner, ...validated });
+      // Make-before-break 热切换：先连新百炼上游，ready 后再原子切换并静默关闭旧连接。
+      start({ socket, owner, ...validated, replacing: canReplace });
     },
-    stop() { if (active && !active.probe) stop(active); },
+    stop() {
+      if (pending) done(pending, '', true, { silent: true });
+      if (active && !active.probe) stop(active);
+    },
     async close() {
       closed = true;
+      const pendingSession = pending;
       const session = active;
-      if (session) {
-        stop(session);
-        await session.finished;
-      }
+      if (pendingSession) done(pendingSession, '', true, { silent: true });
+      if (session) stop(session);
+      await Promise.all([pendingSession?.finished, session?.finished]);
     },
   };
 }

@@ -105,11 +105,11 @@ export function createLyricsSession(initial, onChange) {
     adjustment = undefined;
   }
 
-  function selectLine(index) {
+  function selectLine(index, { syncTimeline = true } = {}) {
     const lines = manualLines();
     if (!Number.isInteger(index) || index < 0 || index >= lines.length) return false;
     manual = { ...manual, index, current: lines[index] };
-    syncTimelineFromManual(index);
+    if (syncTimeline) syncTimelineFromManual(index);
     return true;
   }
 
@@ -124,7 +124,7 @@ export function createLyricsSession(initial, onChange) {
     const delay = manual.autoSeconds * 1000;
     deadline = performance.now() + delay;
     autoTimer = setTimeout(() => {
-      if (manual.index === null || !selectLine(manual.index + 1)) {
+      if (manual.index === null || !selectLine(manual.index + 1, { syncTimeline: source !== 'timeline' })) {
         manual = { ...manual, autoSeconds: 0 };
       }
       scheduleAuto();
@@ -316,6 +316,29 @@ export function createLyricsSession(initial, onChange) {
         startedAt = null;
       }
       return true;
+    },
+    restore(nextInitial) {
+      clearTimeout(autoTimer);
+      autoTimer = undefined;
+      startedAt = null;
+      deadline = null;
+      adjustment = undefined;
+      lyricIndex = undefined;
+      lastAdjustment = -Infinity;
+      lastObservation = -Infinity;
+      const saved = validateLyricSettings(nextInitial);
+      source = saved.source;
+      armed = saved.armed;
+      doc = saved.doc;
+      documentLines = doc.map((line) => line.text);
+      manual = saved.manual;
+      if (documentLines.length && manual.lines?.length === 0) {
+        manual = { ...manual, lines: null };
+      }
+      end = documentEnd(doc);
+      transport = saved.transport;
+      correction = { enabled: false, offset: null, confidence: null, estimated: false, history: [] };
+      if (manual.autoSeconds > 0) scheduleAuto();
     },
     reset() {
       clearTimeout(autoTimer);

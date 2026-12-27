@@ -255,7 +255,7 @@ export function createBrandCenter({
                 <div class="bc-list bc-hotkey-list">
                   <div class="bc-hk-row"><span>微调选中图层 1 px</span><span class="bc-hk-keys"><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></span></div>
                   <div class="bc-hk-row"><span>快移选中图层 10 px</span><span class="bc-hk-keys"><kbd>Shift</kbd><kbd>方向键</kbd></span></div>
-                  <div class="bc-hk-row"><span>导播条快速开关图层</span><span class="bc-hk-keys"><kbd>Alt</kbd><kbd>1~9</kbd></span></div>
+                  <div class="bc-hk-row"><span>导播条快速开关图层</span><span class="bc-hk-keys"><kbd>点击激活</kbd><kbd>1~9</kbd></span></div>
                   <div class="bc-hk-row"><span>歌词台手动切句 / 清屏</span><span class="bc-hk-keys"><kbd>Enter</kbd><kbd>→</kbd><kbd>Esc</kbd></span></div>
                 </div>
               </div>

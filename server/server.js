@@ -1026,11 +1026,11 @@ export async function createPackagingServer({
     return true;
   }
 
-  async function persistSongCover(songId, rawCoverUrl) {
+  async function persistSongCover(songId, rawCoverUrl, prefetched = null) {
     if (typeof rawCoverUrl !== 'string') return '';
     const trimmed = rawCoverUrl.trim();
     if (!trimmed || trimmed.length > 2048 || CONTROL_CHARS.test(trimmed)) return '';
-    const fetched = await fetchAllowedCover(trimmed, resolveCoverFetch());
+    const fetched = prefetched ?? await fetchAllowedCover(trimmed, resolveCoverFetch());
     if (!fetched.ok) return '';
     try {
       return await library.saveCover(songId, fetched.buffer, fetched.ext);
@@ -1040,7 +1040,7 @@ export async function createPackagingServer({
     }
   }
 
-  async function saveSongOnly(payload, id, client) {
+  async function saveSongOnly(payload, id, client, prefetchedCover = null) {
     const keys = ['doc', 'title', 'artist', 'replaceId', 'saveKey', 'programId', 'coverUrl'];
     if (!isObject(payload) || Object.keys(payload).some((key) => !keys.includes(key)) ||
         (payload.replaceId !== undefined && typeof payload.title !== 'string') ||
@@ -1056,7 +1056,7 @@ export async function createPackagingServer({
       payload.saveKey,
       payload.artist,
     );
-    const savedCoverUrl = payload.coverUrl ? await persistSongCover(song.id, payload.coverUrl) : '';
+    const savedCoverUrl = payload.coverUrl ? await persistSongCover(song.id, payload.coverUrl, prefetchedCover) : '';
     if (!order.includes(song.id)) {
       settings.modules.lyrics.songOrder = [...order, song.id];
       revision += 1;
@@ -1073,7 +1073,7 @@ export async function createPackagingServer({
     });
   }
 
-  async function changeSong(type, payload, id) {
+  async function changeSong(type, payload, id, prefetchedCover = null) {
     const keys = type === 'lyrics:load' ? ['doc', 'title', 'artist', 'replaceId', 'saveKey', 'programId', 'coverUrl'] : ['id'];
     if (!isObject(payload) || Object.keys(payload).some((key) => !keys.includes(key)) ||
         (type === 'lyrics:load' && payload.replaceId !== undefined && typeof payload.title !== 'string') ||
@@ -1086,7 +1086,7 @@ export async function createPackagingServer({
       ? await library.save(payload.title === undefined ? '未命名歌曲' : payload.title, payload.doc, payload.replaceId, payload.saveKey, payload.artist)
       : await library.load(payload.id);
     if (type === 'lyrics:load' && payload.coverUrl) {
-      await persistSongCover(song.id, payload.coverUrl);
+      await persistSongCover(song.id, payload.coverUrl, prefetchedCover);
     }
     const include = lyrics.apply('lyrics:load', { doc: song.doc });
     if (!order.includes(song.id)) {
@@ -1440,7 +1440,7 @@ export async function createPackagingServer({
     send(client, songState());
     send(client, asrState());
     send(client, speech.snapshot());
-    const handleMessage = async (data, isBinary) => {
+    const handleMessage = async (data, isBinary, { prefetchedCover = null } = {}) => {
       let id;
       try {
         if (closing) throw new Error('服务正在关闭。');
@@ -1458,7 +1458,8 @@ export async function createPackagingServer({
           }
           return;
         }
-        if (!['lyrics:load', 'lyrics:save', 'settings:import'].includes(message.type) && data.length > 16 * 1024) throw new Error('消息超过 16 KiB。');
+        if (message.type === 'scoreboard:manage' && data.length > 128 * 1024) throw new Error('消息超过 128 KiB。');
+        if (!['lyrics:load', 'lyrics:save', 'settings:import', 'scoreboard:manage'].includes(message.type) && data.length > 16 * 1024) throw new Error('消息超过 16 KiB。');
         if (message.type === 'settings:import') {
           if (Object.keys(message).some((key) => !['type', 'id', 'payload'].includes(key)) || !isObject(message.payload)) {
             throw new Error('配置导入格式无效。');
@@ -1496,20 +1497,35 @@ export async function createPackagingServer({
             }
           }
           const migrated = migrateSettings(rawImport);
-          const candidate = validateSettings(migrated);
-          // 保留现有歌词播放会话，若导入配置指向曲库内存在的歌则尝试同步，缺失则静默忽略歌曲引用
+          let candidate = validateSettings(migrated);
+          const needsManagement = !candidate.modules.hosts.people || !candidate.modules.program.items;
+          if (needsManagement) {
+            for (const kind of ['hosts', 'program']) {
+              const module = candidate.modules[kind];
+              if (!(kind === 'hosts' ? module.people : module.items)) Object.assign(module, defaultManagement(kind, module));
+            }
+            candidate = validateSettings(candidate);
+          }
+          // 若导入配置指向曲库内存在的歌则同步，缺失则静默忽略歌曲引用
           if (candidate.modules.lyrics.song && !existingSongs.has(candidate.modules.lyrics.song.id)) {
             delete candidate.modules.lyrics.song;
             candidate.modules.lyrics.doc = [];
             candidate.modules.lyrics.transport = { ...candidate.modules.lyrics.transport, position: 0 };
+            if (candidate.modules.lyrics.manual?.lines === null) {
+              candidate.modules.lyrics.manual = { ...candidate.modules.lyrics.manual, index: null, current: '' };
+            }
           }
           if (Array.isArray(candidate.modules.lyrics.songOrder)) {
             candidate.modules.lyrics.songOrder = candidate.modules.lyrics.songOrder.filter((sid) => existingSongs.has(sid));
           }
           const task = writeQueue.catch(() => {}).then(async () => {
+            clearTimeout(saveTimer);
+            saveTimer = undefined;
             await atomicWrite(settingsPath, settingsForDisk(candidate));
             trackShown(settings.modules, candidate.modules);
             settings = candidate;
+            lyrics.restore(candidate.modules.lyrics);
+            skippedSong = null;
             revision += 1;
             savedRevision = revision;
             savedAt = new Date().toISOString();
@@ -1518,6 +1534,8 @@ export async function createPackagingServer({
           await task;
           send(client, { type: 'settings:result', action: 'import', ok: true, id, message: '配置已导入并同步至所有端。' });
           broadcast({ ...getWireState(), id });
+          broadcast(lyricState({ doc: true, lines: true }));
+          broadcast(asrState());
           broadcast(songState());
           return;
         }
@@ -1617,12 +1635,16 @@ export async function createPackagingServer({
             });
           }
           const task = writeQueue.catch(() => {}).then(async () => {
+            clearTimeout(saveTimer);
+            saveTimer = undefined;
             await atomicWrite(settingsPath, settingsForDisk(candidate));
             trackShown(settings.modules, candidate.modules);
             settings = candidate;
             if (scope === 'all') {
+              capture.stop();
               lyrics.reset();
               speech.clear();
+              skippedSong = null;
               cancelTicketHide();
               ticket = { cycle: ticket.cycle + 1, tornAt: null };
             }
@@ -1645,6 +1667,7 @@ export async function createPackagingServer({
           broadcast({ ...getWireState(), id });
           if (scope === 'all') {
             broadcast(lyricState({ doc: true, lines: true }));
+            broadcast(asrState());
             broadcast(speech.snapshot());
             broadcast({ type: 'program:ticket', ticket: { ...ticket }, id });
           }
@@ -1805,9 +1828,9 @@ export async function createPackagingServer({
           const task = songQueue.then(async () => {
             if (closing) throw new Error('服务正在关闭。');
             if (['lyrics:load', 'lyrics:select-song'].includes(message.type)) {
-              await changeSong(message.type, message.payload, id);
+              await changeSong(message.type, message.payload, id, prefetchedCover);
             } else if (message.type === 'lyrics:save') {
-              await saveSongOnly(message.payload, id, client);
+              await saveSongOnly(message.payload, id, client, prefetchedCover);
             } else if (message.type === 'lyrics:move-song') {
               moveSong(message.payload, id);
             } else if (message.type === 'lyrics:clear-correction-log') {
@@ -1900,6 +1923,27 @@ export async function createPackagingServer({
             send(client, lyricState({ doc: true, lines: true }));
             send(client, speech.snapshot());
             return;
+          }
+        } catch {
+          // 交给主处理流程统一报错
+        }
+      }
+      // 远程封面拉取放在 commandQueue 之外预取，避免外网慢响应阻塞全站应急清屏与幕布操作
+      if (!closing && !isBinary && data.length <= 256 * 1024 && data.includes('coverUrl')) {
+        try {
+          const parsed = JSON.parse(data.toString());
+          if ((parsed?.type === 'lyrics:load' || parsed?.type === 'lyrics:save') && typeof parsed?.payload?.coverUrl === 'string') {
+            const trimmed = parsed.payload.coverUrl.trim();
+            if (trimmed && trimmed.length <= 2048 && !CONTROL_CHARS.test(trimmed)) {
+              Promise.resolve()
+                .then(() => fetchAllowedCover(trimmed, resolveCoverFetch()))
+                .then((prefetchedCover) => {
+                  if (closing) return;
+                  const task = commandQueue.then(() => handleMessage(data, isBinary, { prefetchedCover }));
+                  commandQueue = task.catch(() => {});
+                });
+              return;
+            }
           }
         } catch {
           // 交给主处理流程统一报错

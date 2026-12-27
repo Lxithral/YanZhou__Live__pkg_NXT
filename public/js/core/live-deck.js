@@ -39,7 +39,7 @@ function hasVisibleHosts(hosts) {
 }
 
 function activeHostList(hosts) {
-  return resolveVisibleHostSlots(hosts).map(({ index, person }) => ({ index, person }));
+  return resolveVisibleHostSlots(hosts).map(({ slotIndex, person }) => ({ index: slotIndex, person }));
 }
 
 /**

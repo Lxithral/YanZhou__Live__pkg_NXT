@@ -1690,15 +1690,23 @@ function setConnection(state) {
   $('dockConnectionText').textContent = silentConnecting ? '' : state === 'connected' ? '已连接' : state === 'disconnected' ? '已断线' : '连接中';
 }
 
+let dockDisposed = false;
+
 function connect() {
+  if (dockDisposed) return;
   clearTimeout(reconnectTimer);
+  reconnectTimer = 0;
+  if (socket && (socket.readyState === WebSocket.CONNECTING || socket.readyState === WebSocket.OPEN)) return;
   stopClockSync();
   setConnection('connecting');
-  socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=dock');
-  socket.addEventListener('open', () => {
+  const current = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=dock');
+  socket = current;
+  current.addEventListener('open', () => {
+    if (socket !== current) return;
     stopClockSync = startClockSync(sendWs);
   });
-  socket.addEventListener('message', (event) => {
+  current.addEventListener('message', (event) => {
+    if (socket !== current) return;
     let message;
     try { message = JSON.parse(event.data); } catch { return; }
     if (message.type === 'time:sync') {
@@ -1728,19 +1736,28 @@ function connect() {
       toast(message.message);
     }
   });
-  socket.addEventListener('close', () => {
+  current.addEventListener('close', () => {
+    if (socket !== current) return;
+    socket = undefined;
     stopClockSync();
     ready = false;
+    speechState = { text: '' };
     disarmClear();
     clearTimeout(lyricTimer);
     clearTimeout(countdownTimer);
     setConnection('disconnected');
     render();
     renderObsUi(obsBridge.getState());
-    reconnectTimer = setTimeout(connect, reconnectDelay);
+    if (dockDisposed) return;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = 0;
+      connect();
+    }, reconnectDelay);
     reconnectDelay = Math.min(reconnectDelay * 1.6, 5000);
   });
-  socket.addEventListener('error', () => socket.close());
+  current.addEventListener('error', () => {
+    if (socket === current) current.close();
+  });
 }
 
 onClockSync(() => {
@@ -1755,12 +1772,24 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+window.addEventListener('pageshow', () => {
+  if (dockDisposed) {
+    dockDisposed = false;
+    connect();
+  }
+});
+
 window.addEventListener('pagehide', () => {
+  dockDisposed = true;
+  clearTimeout(reconnectTimer);
+  reconnectTimer = 0;
   saveDockSnapshot();
   flushPatches();
   stopClockSync();
   obsBridge.destroy();
-  socket?.close();
+  const closingSocket = socket;
+  socket = undefined;
+  closingSocket?.close();
 });
 
 applyThemeButton();

@@ -92,6 +92,8 @@ const CSS = `
   border-radius: 50%;
   background: #e5b869;
   box-shadow: 0 0 0 4px rgba(229, 184, 105, .18), 0 0 14px rgba(229, 184, 105, .55);
+}
+.curtain-stage.is-black-on .curtain-black-signal i {
   animation: curtain-standby-pulse 2.6s ease-in-out infinite;
 }
 @keyframes curtain-standby-pulse {

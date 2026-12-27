@@ -403,3 +403,40 @@ test('hot-switching speech ASR via replace=1 swaps upstream cleanly without drop
   const afterSpeech = await control.wait((m) => m.type === 'speech:state' && m.text === '热切后第二句');
   assert.equal(afterSpeech.text, '热切后第二句');
 });
+
+test('hot-switching speech ASR via replace=1 is make-before-break: keeps live subtitle and old session on upstream failure', async (t) => {
+  const setup = await fixture(t, { streaming: false });
+  const control = await setup.connect();
+  const seenSpeech = [];
+  control.socket.on('message', (bytes) => {
+    const msg = JSON.parse(bytes.toString());
+    if (msg.type === 'speech:state') seenSpeech.push(msg.text);
+  });
+  await control.wait((m) => m.type === 'lyrics:asr');
+
+  const first = await setup.connect(true, { model: REALTIME });
+  await first.wait((m) => m.type === 'ready');
+  setup.state.response = { text: '热切中不能清屏', final: true };
+  first.socket.send(PCM);
+  await control.wait((m) => m.type === 'speech:state' && m.text === '热切中不能清屏');
+  seenSpeech.length = 0;
+
+  // 若新上游拒绝连接，旧会话必须继续存活且不闪清字幕
+  setup.state.statusCode = 500;
+  const failedReplace = await setup.connect(true, { model: REALTIME }, 'speech', { replace: true });
+  assert.equal((await failedReplace.wait((m) => m.type === 'error')).type, 'error');
+  assert.equal(first.socket.readyState, WebSocket.OPEN);
+  setup.state.response = { text: '失败后旧连接仍存活', final: true, item: 'after-fail' };
+  first.socket.send(PCM);
+  await control.wait((m) => m.type === 'speech:state' && m.text === '失败后旧连接仍存活');
+  assert.ok(!seenSpeech.includes(''), 'must never clear speech during failed hot-switch');
+
+  // 正常热切：新连接 ready 后旧连接才以 4001 关闭，且全程不清空在播字幕
+  setup.state.statusCode = 0;
+  seenSpeech.length = 0;
+  const oldClosed = new Promise((resolve) => first.socket.once('close', (code) => resolve(code)));
+  const replaced = await setup.connect(true, { model: REALTIME }, 'speech', { replace: true });
+  await replaced.wait((m) => m.type === 'ready');
+  assert.equal(await oldClosed, 4001);
+  assert.ok(!seenSpeech.includes(''), 'must never clear speech during successful hot-switch');
+});

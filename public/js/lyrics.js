@@ -11,7 +11,7 @@ import { attachSlidingSegmented } from './core/dawn-ui.js';
 import { createLyricCuePrompt } from './core/cue-prompt.js';
 import { createLocalMicGuard } from './asr/mic-guard.js';
 import { createBrandCenter } from './core/brand-center.js';
-import { handleTimeSyncPong, startClockSync, syncFromServerTime } from './core/server-clock.js';
+import { handleTimeSyncPong, sendTimeSync, startClockSync, syncFromServerTime } from './core/server-clock.js';
 
 const $ = (id) => document.getElementById(id);
 initThemedSelects();
@@ -743,22 +743,32 @@ const lyricCuePrompt = createLyricCuePrompt({
 });
 
 let stopClockSync = () => {};
+let disposed = false;
+let reconnectTimer = 0;
 
 function connect() {
+  if (disposed) return;
+  clearTimeout(reconnectTimer);
+  reconnectTimer = 0;
+  if (socket && (socket.readyState === WebSocket.CONNECTING || socket.readyState === WebSocket.OPEN)) return;
   stopClockSync();
-  socket = new WebSocket(new URL('/ws?role=lyrics', location.href.replace(/^http/, 'ws')));
+  const current = new WebSocket(new URL('/ws?role=lyrics', location.href.replace(/^http/, 'ws')));
+  socket = current;
   const sendClockPacket = (packet) => {
-    if (socket?.readyState !== WebSocket.OPEN) return false;
-    socket.send(JSON.stringify(packet));
+    if (socket !== current || current.readyState !== WebSocket.OPEN) return false;
+    current.send(JSON.stringify(packet));
     return true;
   };
-  socket.addEventListener('open', () => {
+  current.addEventListener('open', () => {
+    if (socket !== current) return;
     stopClockSync();
     stopClockSync = startClockSync(sendClockPacket);
     brandCenter?.syncConnection();
   });
-  socket.addEventListener('message', ({ data }) => {
-    const state = JSON.parse(data);
+  current.addEventListener('message', ({ data }) => {
+    if (socket !== current) return;
+    let state;
+    try { state = JSON.parse(data); } catch { return; }
     if (state.type === 'time:sync') {
       handleTimeSyncPong(state);
       return;
@@ -862,7 +872,9 @@ function connect() {
       updateControls();
     }
   });
-  socket.addEventListener('close', () => {
+  current.addEventListener('close', () => {
+    if (socket !== current) return;
+    socket = undefined;
     stopClockSync();
     ready = false;
     endConnectGrace();
@@ -882,13 +894,45 @@ function connect() {
     $('connection').className = 'connection-status disconnected';
     updateControls();
     updateOutput();
-    setTimeout(connect, reconnectDelay);
+    if (disposed) return;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = 0;
+      connect();
+    }, reconnectDelay);
     reconnectDelay = Math.min(reconnectDelay * 2, 5000);
   });
-  socket.addEventListener('error', () => socket.close());
+  current.addEventListener('error', () => {
+    if (socket === current) current.close();
+  });
 }
 
-window.addEventListener('pagehide', () => stopClockSync());
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && ready && socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: 'state:sync' }));
+    sendTimeSync((packet) => {
+      if (socket?.readyState !== WebSocket.OPEN) return false;
+      socket.send(JSON.stringify(packet));
+      return true;
+    });
+  }
+});
+
+window.addEventListener('pageshow', () => {
+  if (disposed) {
+    disposed = false;
+    connect();
+  }
+});
+
+window.addEventListener('pagehide', () => {
+  disposed = true;
+  clearTimeout(reconnectTimer);
+  reconnectTimer = 0;
+  stopClockSync();
+  const closingSocket = socket;
+  socket = undefined;
+  closingSocket?.close();
+});
 
 function renderReplaceChoices() {
   const select = $('replace-song');

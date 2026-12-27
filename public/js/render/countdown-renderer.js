@@ -37,15 +37,27 @@ export function formatClockMMSS(ms) {
   return `${pad(Math.floor(totalSeconds / 60))}:${pad(totalSeconds % 60)}`;
 }
 
-/** 支持 datetime-local（2026-11-27T19:30）和只写钟点（19:30 / 19:30:00，按服务端当日算）。 */
+/** 支持 datetime-local（2026-11-27T19:30）、纯日期（2027-01-01，按本地零点算）和只写钟点（19:30 / 19:30:00，按服务端当日算）。 */
 export function parseCountdownTarget(value, nowMs = serverNow()) {
   const text = String(value ?? '').trim();
   if (!text) return null;
   const clock = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/u.exec(text);
   if (clock) {
+    const h = Number(clock[1]);
+    const m = Number(clock[2]);
+    const s = Number(clock[3] ?? 0);
+    if (h > 23 || m > 59 || s > 59) return null;
     const now = new Date(nowMs);
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate(),
-      Number(clock[1]), Number(clock[2]), Number(clock[3] ?? 0));
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, s);
+  }
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(text);
+  if (dateOnly) {
+    const year = Number(dateOnly[1]);
+    const month = Number(dateOnly[2]);
+    const day = Number(dateOnly[3]);
+    const d = new Date(year, month - 1, day, 0, 0, 0);
+    if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return null;
+    return d;
   }
   const parsed = new Date(text);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
@@ -207,7 +219,9 @@ export function computeStealthExtraPatch(module, extraSeconds, nowMs = serverNow
 export function computeResumeNormalPatch(module, nowMs = serverNow()) {
   const cur = computeCountdownState(module, nowMs);
   if (!cur.hasTarget) return { ok: false };
-  const nextTarget = formatLocalDateTime(nowMs + cur.displayMs);
+  const displayedSeconds = Math.max(0, Math.ceil(cur.displayMs / 1000));
+  const targetMs = (Math.floor(nowMs / 1000) + displayedSeconds) * 1000;
+  const nextTarget = formatLocalDateTime(targetMs);
   return {
     ok: true,
     patch: { target: nextTarget, stretch: null },
@@ -244,6 +258,8 @@ export function createCountdownRenderer(container) {
   }
 
   function tick() {
+    clearTimeout(timer);
+    timer = 0;
     if (disposed || !module) return;
     let minutes = '--';
     let seconds = '--';
@@ -255,13 +271,13 @@ export function createCountdownRenderer(container) {
     }
     if (minutesEl.textContent !== minutes) minutesEl.textContent = minutes;
     if (secondsEl.textContent !== seconds) secondsEl.textContent = seconds;
-    if (state.hasTarget) scheduleNext(state.displayMs, state.pace);
+    if (module.visible && state.hasTarget) scheduleNext(state.displayMs, state.pace);
   }
 
   const offSync = onClockSync(() => {
-    if (module) tick();
+    if (module?.visible) tick();
   });
-  const onVisible = () => { if (!document.hidden) tick(); };
+  const onVisible = () => { if (!document.hidden && module?.visible) tick(); };
   document.addEventListener('visibilitychange', onVisible);
   document.fonts?.ready.then(tick);
 

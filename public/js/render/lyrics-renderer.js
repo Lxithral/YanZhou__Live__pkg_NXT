@@ -284,7 +284,7 @@ export function createLyricsRenderer(container, { sample = false } = {}) {
           outgoing = null;
         };
         const animation = oldLine.getAnimations()[0];
-        if (animation) animation.finished.then(finish, () => {});
+        if (animation) animation.finished.then(finish, finish);
         else finish();
       }
       lineEnteredAt = performance.now();
@@ -364,6 +364,7 @@ export function createLyricsRenderer(container, { sample = false } = {}) {
       layer.element.dataset.boxWidth = String(boxWidth);
       viewport.dataset.boxWidth = String(boxWidth);
       const wasHidden = layer.element.hidden;
+      if (!settings.visible || settings.immediate) clearTransition();
       layer.update(module);
       layer.element.style.setProperty('--lyrics-accent', settings.accentColor);
       layer.element.style.setProperty('--lyrics-text', settings.textColor);

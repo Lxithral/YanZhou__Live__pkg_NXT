@@ -244,7 +244,7 @@ export async function openLyricLibrary(directory) {
     if (!fileName) throw new Error('曲库中找不到这首歌，请检查 config/lyrics。');
     const loaded = await readLrcFile(fileName, { fallbackId: id });
     if (loaded.id !== id) throw new Error('歌词文件编号已变更，请重新载入曲库。');
-    return loaded;
+    return { ...loaded, coverUrl: coverUrlOf(id) };
   }
 
   async function writeSong(id, title, artist, doc) {

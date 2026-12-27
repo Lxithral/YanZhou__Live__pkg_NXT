@@ -32,8 +32,28 @@ const avoidance = createAvoidance(RENDERERS, () => stage);
 
 let disposed = false;
 let reconnectAttempt = 0;
+let reconnectTimer = 0;
+let canvasSize = { width: 1920, height: 1080 };
 let socket;
 let stopClockSync = () => {};
+
+function fitCanvas() {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const cw = canvasSize.width || 1920;
+  const ch = canvasSize.height || 1080;
+  if (!(vw > 0 && vh > 0)) return;
+  if (Math.abs(vw - cw) <= 0.5 && Math.abs(vh - ch) <= 0.5) {
+    canvas.style.transformOrigin = '';
+    canvas.style.transform = '';
+    return;
+  }
+  const scale = Math.min(vw / cw, vh / ch);
+  const ox = (vw - cw * scale) / 2;
+  const oy = (vh - ch * scale) / 2;
+  canvas.style.transformOrigin = 'top left';
+  canvas.style.transform = `translate3d(${ox}px, ${oy}px, 0) scale(${scale})`;
+}
 
 function sendJson(payload) {
   if (socket && socket.readyState === WebSocket.OPEN) {
@@ -47,8 +67,10 @@ function applyState(settings, stageState, cleared = [], serverTime) {
   if (serverTime !== undefined) syncFromServerTime(serverTime);
   if (!settings?.canvas || !settings?.modules) return;
   stage = { settings, showOrder: stageState?.showOrder };
-  canvas.style.width = `${settings.canvas.width}px`;
-  canvas.style.height = `${settings.canvas.height}px`;
+  canvasSize = { width: settings.canvas.width, height: settings.canvas.height };
+  canvas.style.width = `${canvasSize.width}px`;
+  canvas.style.height = `${canvasSize.height}px`;
+  fitCanvas();
   for (const [moduleId, renderer] of Object.entries(RENDERERS)) {
     const module = settings.modules[moduleId];
     if (module) renderer.update(cleared.includes(moduleId) ? { ...module, immediate: true } : module);
@@ -71,13 +93,19 @@ function requestResync() {
 
 function connect() {
   if (disposed) return;
+  clearTimeout(reconnectTimer);
+  reconnectTimer = 0;
+  if (socket && (socket.readyState === WebSocket.CONNECTING || socket.readyState === WebSocket.OPEN)) return;
   stopClockSync();
-  socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=overlay');
-  socket.addEventListener('open', () => {
+  const current = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=overlay');
+  socket = current;
+  current.addEventListener('open', () => {
+    if (socket !== current) return;
     reconnectAttempt = 0;
     stopClockSync = startClockSync(sendJson);
   });
-  socket.addEventListener('message', (event) => {
+  current.addEventListener('message', (event) => {
+    if (socket !== current) return;
     let message;
     try { message = JSON.parse(event.data); } catch { return; }
     if (message.type === 'time:sync') {
@@ -96,24 +124,43 @@ function connect() {
       avoidance.schedule();
     }
   });
-  socket.addEventListener('close', () => {
+  current.addEventListener('close', () => {
+    if (socket !== current) return;
+    socket = undefined;
     stopClockSync();
     if (disposed) return;
     RENDERERS.speech.updateSpeech({ text: '' });
     const delay = Math.min(500 * 2 ** reconnectAttempt, 5000);
     reconnectAttempt += 1;
-    setTimeout(connect, delay);
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = 0;
+      connect();
+    }, delay);
   });
-  socket.addEventListener('error', () => socket.close());
+  current.addEventListener('error', () => {
+    if (socket === current) current.close();
+  });
 }
 
 // OBS 切回可见或浏览器源唤醒时主动拉取最新画面与服务端校时，避免旧帧残留
+window.addEventListener('resize', fitCanvas);
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(fitCanvas).observe(document.documentElement);
+}
 document.addEventListener('visibilitychange', () => { if (!document.hidden) requestResync(); });
-window.addEventListener('pageshow', requestResync);
+window.addEventListener('pageshow', () => {
+  disposed = false;
+  requestResync();
+});
 window.addEventListener('focus', requestResync);
 window.addEventListener('pagehide', () => {
   disposed = true;
+  clearTimeout(reconnectTimer);
+  reconnectTimer = 0;
   stopClockSync();
-  if (socket) socket.close();
+  const closingSocket = socket;
+  socket = undefined;
+  closingSocket?.close();
 });
+fitCanvas();
 connect();

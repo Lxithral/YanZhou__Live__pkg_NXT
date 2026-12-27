@@ -1053,31 +1053,44 @@ export function createScoreboardRenderer(container, { sample = false } = {}) {
       lastVisible = visible;
       lastMode = mode;
 
-      // 与单人/得分榜共用 X/Y 坐标；宽版获奖名单超出 1920×1080 右/下边缘时自动往回限位进安全区
+      // 所有模式在非预览态下超出 1920×1080 边缘时自动回拉进画布；awards 保留 48px 安全边距
       let effective = settings;
-      if (mode === 'awards' && !sample) {
+      const clampCoords = (useActual) => {
         const scale = Number(settings.scale) || 1;
-        const estW = { mega: 1560, grand: 1380, wide: 980, normal: 580 }[awardsPane.dataset.density] || 580;
-        const cardW = (awardsPane.offsetWidth || estW) * scale;
-        const cardH = (awardsPane.offsetHeight || 360) * scale;
-        const clampedX = Math.min(Math.max(48, Number(settings.x) || 0), Math.max(48, Math.round(1920 - cardW - 48)));
-        const clampedY = Math.min(Math.max(48, Number(settings.y) || 0), Math.max(48, Math.round(1080 - cardH - 48)));
-        if (clampedX !== settings.x || clampedY !== settings.y) {
-          effective = { ...settings, x: clampedX, y: clampedY };
+        if (mode === 'awards') {
+          const estW = { mega: 1560, grand: 1380, wide: 980, normal: 580 }[awardsPane.dataset.density] || 580;
+          const cardW = (useActual ? (layer.body.offsetWidth || awardsPane.offsetWidth) : (layer.body.offsetWidth || awardsPane.offsetWidth || estW)) * scale;
+          const cardH = (useActual ? (layer.body.offsetHeight || awardsPane.offsetHeight) : (layer.body.offsetHeight || awardsPane.offsetHeight || 360)) * scale;
+          if (useActual && !(cardW > 0 && cardH > 0)) return null;
+          return {
+            x: Math.min(Math.max(48, Number(settings.x) || 0), Math.max(48, Math.round(1920 - cardW - 48))),
+            y: Math.min(Math.max(48, Number(settings.y) || 0), Math.max(48, Math.round(1080 - cardH - 48))),
+          };
+        }
+        const pane = mode === 'single' ? singlePane : rankingPane;
+        const estW = mode === 'ranking' ? 460 : 440;
+        const cardW = (useActual ? (layer.body.offsetWidth || pane.offsetWidth) : (layer.body.offsetWidth || pane.offsetWidth || estW)) * scale;
+        const cardH = (useActual ? (layer.body.offsetHeight || pane.offsetHeight) : (layer.body.offsetHeight || pane.offsetHeight || 160)) * scale;
+        if (useActual && !(cardW > 0 && cardH > 0)) return null;
+        return {
+          x: Math.min(Math.max(0, Number(settings.x) || 0), Math.max(0, Math.floor(1920 - cardW))),
+          y: Math.min(Math.max(0, Number(settings.y) || 0), Math.max(0, Math.floor(1080 - cardH))),
+        };
+      };
+      if (!sample) {
+        const clamped = clampCoords(false);
+        if (clamped && (clamped.x !== settings.x || clamped.y !== settings.y)) {
+          effective = { ...settings, x: clamped.x, y: clamped.y };
         }
       }
       layer.update(effective);
-      if (mode === 'awards' && !sample) {
+      if (!sample) {
         requestAnimationFrame(() => {
           if (disposed || layer.element.hidden) return;
-          const scale = Number(settings.scale) || 1;
-          const rectW = awardsPane.offsetWidth * scale;
-          const rectH = awardsPane.offsetHeight * scale;
-          if (!(rectW > 0 && rectH > 0)) return;
-          const clampedX = Math.min(Math.max(48, Number(settings.x) || 0), Math.max(48, Math.round(1920 - rectW - 48)));
-          const clampedY = Math.min(Math.max(48, Number(settings.y) || 0), Math.max(48, Math.round(1080 - rectH - 48)));
-          layer.element.style.left = `${clampedX}px`;
-          layer.element.style.top = `${clampedY}px`;
+          const clamped = clampCoords(true);
+          if (!clamped) return;
+          layer.element.style.left = `${clamped.x}px`;
+          layer.element.style.top = `${clamped.y}px`;
         });
       }
     },
