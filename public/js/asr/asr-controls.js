@@ -1,6 +1,6 @@
 import { attachSlidingSegmented } from '../core/dawn-ui.js';
-import { ASR_MODEL, ASR_MODELS, CONTEST_HOTWORDS_2026, MAX_HOTWORD_TEXT, MAX_HOTWORDS, REALTIME_MODEL,
-  SCHOOL_HOTWORDS, STREAMING_MODEL, splitHotwords, usesStreamingProtocol, validateAsrOptions } from './asr-settings.js';
+import { ASR_MODEL, ASR_MODELS, DEFAULT_EVENT_HOTWORDS, MAX_HOTWORD_TEXT, MAX_HOTWORDS, REALTIME_MODEL,
+  STREAMING_MODEL, mergePresetHotwords, usesStreamingProtocol, validateAsrOptions } from './asr-settings.js';
 import { createDeviceMeter } from './device-meter.js';
 
 const CABLE = /cable output|vb-audio|vb-cable/i;
@@ -97,7 +97,7 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
     const savedHotwords = typeof saved?.hotwords === 'string' ? saved.hotwords : readSavedOptions(ASR_OPTIONS_KEY)?.hotwords;
     if (hotwords) hotwords.value = typeof savedHotwords === 'string'
       ? savedHotwords.slice(0, MAX_HOTWORD_TEXT)
-      : SCHOOL_HOTWORDS.join('\n');
+      : DEFAULT_EVENT_HOTWORDS.join('\n');
     syncModelUI();
   }
   function saveOptions() {
@@ -475,19 +475,21 @@ export function bindAsrControls({ correct, timecode, prefix = '', owner = 'lyric
       if (failure) { failure = ''; render(); }
     };
     preset.onclick = () => {
-      const existing = splitHotwords(hotwords.value);
-      const combined = [...new Set([...existing, ...CONTEST_HOTWORDS_2026])];
-      if (combined.length > MAX_HOTWORDS) {
-        hotwordHint.textContent = `共 ${combined.length} 项，超过 ${MAX_HOTWORDS} 项上限，请删减。`;
+      const merged = mergePresetHotwords(hotwords.value, DEFAULT_EVENT_HOTWORDS);
+      if (merged.overflow) {
+        hotwordHint.textContent = `共 ${merged.words.length} 项，超过 ${MAX_HOTWORDS} 项上限，请删减。`;
         return;
       }
-      const draft = combined.join('\n');
+      const draft = merged.words.join('\n');
       try { validateAsrOptions({ model: STREAMING_MODEL, hotwords: draft }); }
       catch (error) { hotwordHint.textContent = error.message; return; }
       hotwords.value = draft;
       hotwords.oninput();
-      const added = combined.length - existing.length;
-      hotwordHint.textContent = added ? `新增 ${added} 项，共 ${combined.length} 项；重启识别生效。` : '活动词表已在列表中。';
+      hotwordHint.textContent = merged.replacedLegacy
+        ? `已切换为 2027 元旦晚会词表，共 ${merged.words.length} 项；重启识别生效。`
+        : merged.added
+          ? `新增 ${merged.added} 项，共 ${merged.words.length} 项；重启识别生效。`
+          : '2027 元旦晚会词表已在列表中。';
     };
   }
   window.addEventListener('storage', ({ key }) => {

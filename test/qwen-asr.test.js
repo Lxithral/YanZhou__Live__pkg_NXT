@@ -8,7 +8,8 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { createPackagingServer } from '../server/server.js';
 import { createSpeechSession } from '../server/speech-session.js';
 import { readDashScopeConfig } from '../server/asr-capture.js';
-import { ASR_MODEL, CONTEST_HOTWORDS_2026, usesStreamingProtocol, validateAsrOptions } from '../public/js/asr/asr-settings.js';
+import { ASR_MODEL, CONTEST_HOTWORDS_2026, DEFAULT_EVENT_HOTWORDS, MAX_HOTWORDS, NEW_YEAR_GALA_HOTWORDS_2027,
+  SCHOOL_HOTWORDS, mergePresetHotwords, usesStreamingProtocol, validateAsrOptions } from '../public/js/asr/asr-settings.js';
 const EVENTS = 'conversation.item.input_audio_transcription.';
 const PCM = Buffer.alloc(1280);
 // 界面只提供流式模型；实时会话接口仍由服务端兼容，用这个 ID 覆盖那条分支。
@@ -150,14 +151,42 @@ async function fixture(t, { statusCode = 0, autoFinish = true, streaming = false
   return { state, app, connect, settingsPath, asr };
 }
 
+test('2027 New Year Gala hotword preset validates cleanly and merges or replaces legacy presets safely', () => {
+  assert.equal(DEFAULT_EVENT_HOTWORDS, NEW_YEAR_GALA_HOTWORDS_2027);
+  assert.ok(NEW_YEAR_GALA_HOTWORDS_2027.length <= MAX_HOTWORDS);
+  assert.equal(new Set(NEW_YEAR_GALA_HOTWORDS_2027).size, NEW_YEAR_GALA_HOTWORDS_2027.length);
+  const validated = validateAsrOptions({ model: ASR_MODEL, hotwords: NEW_YEAR_GALA_HOTWORDS_2027.join('\n') });
+  for (const word of ['韦国仁', '杨加璐', '汤子勋', '瞿洁', '潘章丽', '宋键威', '颜慕雅', '王馨媛',
+    '李泽林', '陈浩天', '赵家淳', '部珊伊', '星火烟洲', '新岁同歌', '烟中大舞台', '跃起新年', '依昕逆袭',
+    'Bonse Ab', 'Ignis 炽', '丝路天青', '筝乐团', '烟雨话剧社', '国防战术社', 'Nocturne Marionette The One']) {
+    assert.equal(validated.vocabulary[word], 5, `missing hotword: ${word}`);
+  }
+  const fromSchool = mergePresetHotwords(`${SCHOOL_HOTWORDS.join('\n')}\n特邀领导`);
+  assert.equal(fromSchool.overflow, false);
+  assert.equal(fromSchool.replacedLegacy, false);
+  assert.ok(fromSchool.words.includes('特邀领导'));
+  assert.equal(fromSchool.words.length, NEW_YEAR_GALA_HOTWORDS_2027.length + 1);
+
+  const fromLegacy = mergePresetHotwords(`${CONTEST_HOTWORDS_2026.join('\n')}\n特邀嘉宾`);
+  assert.equal(fromLegacy.overflow, false);
+  assert.equal(fromLegacy.replacedLegacy, true);
+  assert.ok(fromLegacy.words.includes('特邀嘉宾'));
+  assert.ok(!fromLegacy.words.includes('第四届歌手大赛'));
+  assert.ok(fromLegacy.words.includes('星火烟洲'));
+  assert.equal(fromLegacy.words.length, NEW_YEAR_GALA_HOTWORDS_2027.length + 1);
+
+  const customOverflow = mergePresetHotwords(Array.from({ length: 10 }, (_, i) => `自定义嘉宾${i}`).join('\n'));
+  assert.equal(customOverflow.overflow, true);
+});
+
 test('streaming probe and capture send temporary vocabulary and binary audio', async (t) => {
   const setup = await fixture(t, { streaming: true });
   const control = await setup.connect();
   const options = {
     model: ASR_MODEL,
-    hotwords: [...CONTEST_HOTWORDS_2026, '烟洲中学，彩排嘉宾'].join('\n'),
+    hotwords: [...NEW_YEAR_GALA_HOTWORDS_2027, '烟洲中学，彩排嘉宾'].join('\n'),
   };
-  const expected = Object.fromEntries([...CONTEST_HOTWORDS_2026, '彩排嘉宾'].map((word) => [word, 5]));
+  const expected = Object.fromEntries([...NEW_YEAR_GALA_HOTWORDS_2027, '彩排嘉宾'].map((word) => [word, 5]));
   const rejected = await setup.connect(true, { model: REALTIME, hotwords: '烟洲中学' });
   await rejected.wait((event) => event.type === 'error' && /切换/.test(event.message));
   assert.equal(setup.state.opens, 0);

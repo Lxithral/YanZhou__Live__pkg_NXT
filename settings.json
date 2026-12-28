@@ -110,9 +110,9 @@
       "autoHideAfterTear": true,
       "autoLoadLyrics": true,
       "label": "正在演出",
-      "current": "反恐行动",
+      "current": "跃起新年",
       "nextLabel": "接下来",
-      "next": "Ignis 炽",
+      "next": "手心的蔷薇",
       "queue": "",
       "accentColor": "#D4AB78",
       "textColor": "#F4F0E8",
@@ -127,53 +127,26 @@
       },
       "items": [
         {
-          "id": "ny2027-01",
+          "id": "f7b763e2-3f44-4c84-8937-9ee8d86835e6",
           "number": "01",
-          "type": "语言类",
-          "title": "反恐行动",
-          "performer": "高二13班 朱逸峰",
-          "desc": "指导教师：穆舒琪",
+          "type": "健美操",
+          "title": "跃起新年",
+          "performer": "",
+          "desc": "指导教师：张锦达",
           "cover": ""
         },
         {
-          "id": "ny2027-02",
+          "id": "ny2027-12",
           "number": "02",
-          "type": "舞蹈类",
-          "title": "Ignis 炽",
-          "performer": "高二25班 莫蕴晴",
-          "desc": "指导教师：曾韵钰",
-          "cover": ""
-        },
-        {
-          "id": "ny2027-03",
-          "number": "03",
-          "type": "舞蹈类",
-          "title": "Nocturne Marionette · The One",
-          "performer": "高二22班 杨梓玉",
-          "desc": "指导教师：曾韵钰",
-          "cover": ""
-        },
-        {
-          "id": "ny2027-04",
-          "number": "04",
-          "type": "器乐类",
-          "title": "我们的明天",
-          "performer": "高二23班 赵雅涵",
-          "desc": "指导教师：刘丁郡",
-          "cover": ""
-        },
-        {
-          "id": "ny2027-05",
-          "number": "05",
-          "type": "语言类",
-          "title": "课间十分钟",
-          "performer": "高二23班 吴嘉豪",
-          "desc": "指导教师：穆舒琪",
+          "type": "歌唱类",
+          "title": "手心的蔷薇",
+          "performer": "潘章丽、宋键威",
+          "desc": "",
           "cover": ""
         },
         {
           "id": "ny2027-06",
-          "number": "06",
+          "number": "03",
           "type": "舞蹈类",
           "title": "forever",
           "performer": "高二29班 吴心妍",
@@ -181,8 +154,108 @@
           "cover": ""
         },
         {
-          "id": "ny2027-07",
+          "id": "ny2027-10",
+          "number": "04",
+          "type": "歌唱类",
+          "title": "组合演唱《letting go》",
+          "performer": "高二1班 颜慕雅",
+          "desc": "指导教师：宋键威",
+          "cover": ""
+        },
+        {
+          "id": "ny2027-11",
+          "number": "05",
+          "type": "语言类",
+          "title": "依昕逆袭",
+          "performer": "高二13班 詹宇、张依昕",
+          "desc": "指导教师：穆舒琪",
+          "cover": ""
+        },
+        {
+          "id": "ny2027-13",
+          "number": "06",
+          "type": "合唱类",
+          "title": "Bonse Ab",
+          "performer": "合唱团",
+          "desc": "指导教师：曾琰",
+          "cover": ""
+        },
+        {
+          "id": "ny2027-04",
           "number": "07",
+          "type": "器乐类",
+          "title": "我们的明天",
+          "performer": "高二23班 赵雅涵",
+          "desc": "指导教师：刘丁郡",
+          "cover": ""
+        },
+        {
+          "id": "ny2027-14",
+          "number": "08",
+          "type": "舞蹈类",
+          "title": "雄鹰",
+          "performer": "舞蹈团",
+          "desc": "指导教师：曾韵钰",
+          "cover": ""
+        },
+        {
+          "id": "ny2027-09",
+          "number": "09",
+          "type": "歌唱类",
+          "title": "奉献",
+          "performer": "高二23班 王馨媛",
+          "desc": "指导教师：曾琰、翁晓仪",
+          "cover": "",
+          "songId": "a62cf3328fbb173707761b4298713fea"
+        },
+        {
+          "id": "ny2027-02",
+          "number": "10",
+          "type": "舞蹈类",
+          "title": "Ignis 炽",
+          "performer": "高二25班 莫蕴晴",
+          "desc": "指导教师：曾韵钰",
+          "cover": ""
+        },
+        {
+          "id": "ny2027-01",
+          "number": "11",
+          "type": "语言类",
+          "title": "反恐行动",
+          "performer": "高二13班 朱逸峰",
+          "desc": "指导教师：穆舒琪",
+          "cover": ""
+        },
+        {
+          "id": "ny2027-15",
+          "number": "12",
+          "type": "歌唱类",
+          "title": "任我行",
+          "performer": "李泽林、陈浩天",
+          "desc": "",
+          "cover": ""
+        },
+        {
+          "id": "ny2027-16",
+          "number": "13",
+          "type": "器乐类",
+          "title": "丝路天青",
+          "performer": "筝乐团",
+          "desc": "指导教师：翁晓仪",
+          "cover": ""
+        },
+        {
+          "id": "ny2027-03",
+          "number": "14",
+          "type": "舞蹈类",
+          "title": "Nocturne Marionette · The One",
+          "performer": "高二22班 杨梓玉",
+          "desc": "指导教师：曾韵钰",
+          "cover": ""
+        },
+        {
+          "id": "ny2027-07",
+          "number": "15",
           "type": "歌唱类",
           "title": "光年之外",
           "performer": "高一12班 赵家淳",
@@ -191,8 +264,17 @@
           "songId": "b70dea5a877d777604c389b2dd6ac309"
         },
         {
+          "id": "ny2027-05",
+          "number": "16",
+          "type": "语言类",
+          "title": "课间十分钟",
+          "performer": "高二23班 吴嘉豪",
+          "desc": "指导教师：穆舒琪",
+          "cover": ""
+        },
+        {
           "id": "ny2027-08",
-          "number": "08",
+          "number": "17",
           "type": "歌唱类",
           "title": "明天会更好",
           "performer": "高一14班 部珊伊",
@@ -201,35 +283,16 @@
           "songId": "2012a38a41a907565a6911c1e5f31c74"
         },
         {
-          "id": "ny2027-09",
-          "number": "09",
-          "type": "歌唱类",
-          "title": "奉献",
-          "performer": "高二23班 王玺媛",
-          "desc": "指导教师：曾琰、翁晓仪",
-          "cover": "",
-          "songId": "a62cf3328fbb173707761b4298713fea"
-        },
-        {
-          "id": "ny2027-10",
-          "number": "10",
-          "type": "歌唱类",
-          "title": "组合演唱（《心墙》+《爱的回归线》+《刻在我心底的名字》）",
-          "performer": "高二1班 颜嘉雅",
-          "desc": "指导教师：宋键威",
-          "cover": ""
-        },
-        {
-          "id": "ny2027-11",
-          "number": "11",
-          "type": "语言类",
-          "title": "依昕逆袭",
-          "performer": "高二13班 詹宇、张依昕",
-          "desc": "指导教师：穆舒琪",
+          "id": "ny2027-17",
+          "number": "18",
+          "type": "合唱类",
+          "title": "演员全体大合唱",
+          "performer": "全体演职人员",
+          "desc": "指导教师：翁晓仪",
           "cover": ""
         }
       ],
-      "selectedId": "ny2027-01"
+      "selectedId": "f7b763e2-3f44-4c84-8937-9ee8d86835e6"
     },
     "lyrics": {
       "visible": true,
@@ -391,7 +454,7 @@
     "seal": "烟洲",
     "cornerBadge": "",
     "showMark": true,
-    "showCountdown": false,
+    "showCountdown": true,
     "blackTitle": "直播信号调试中",
     "blackSubtitle": "现场正在快速处理，稍候恢复播出 · 中山市烟洲中学",
     "blackShowText": true,

@@ -19,7 +19,24 @@ export const SCHOOL_HOTWORDS = Object.freeze([
   '烟洲中学广播电视总台', '中山市烟洲中学广播电视总台',
 ]);
 
-// 活动称呼和主持人来自本届主持稿，选手、嘉宾代号和曲名来自节目单。
+// 2027“星火烟洲·新岁同歌”元旦联欢晚会主持稿与节目单专有名词词表（预留 4 项给现场领导/嘉宾）。
+export const NEW_YEAR_GALA_HOTWORDS_2027 = Object.freeze([
+  ...SCHOOL_HOTWORDS,
+  '星火烟洲', '新岁同歌', '元旦联欢晚会',
+  '烟中大舞台', '烟洲大舞台', '烟中人', '烟中儿',
+  '韦国仁', '杨加璐', '汤子勋', '瞿洁',
+  '潘章丽', '宋键威', '颜慕雅', '王馨媛',
+  '李泽林', '陈浩天', '赵家淳', '部珊伊',
+  'KPY', 'KIC', '器乐社', '拉丁舞社团',
+  '国防战术社', '筝乐团', '烟雨话剧社',
+  '跃起新年', '手心的蔷薇', 'forever', 'letting go',
+  '依昕逆袭', 'Bonse Ab', '飞花令',
+  'Ignis 炽', '任我行', '丝路天青',
+  'Nocturne Marionette The One', 'Jazz', 'Hiphop',
+  '光年之外', '课间十分钟',
+]);
+
+// 活动称呼和主持人来自第四届歌手大赛主持稿，选手、嘉宾代号和曲名来自节目单。
 export const CONTEST_HOTWORDS_2026 = Object.freeze([
   ...SCHOOL_HOTWORDS,
   '第四届歌手大赛', '校园歌手大赛',
@@ -43,8 +60,43 @@ export const CONTEST_HOTWORDS_2026 = Object.freeze([
   'RUDE',
 ]);
 
+export const DEFAULT_EVENT_HOTWORDS = NEW_YEAR_GALA_HOTWORDS_2027;
+
 export function splitHotwords(text) {
   return [...new Set(text.split(/[,，、\n]/u).map((word) => word.trim()).filter(Boolean))];
+}
+
+// 补入当前活动词表：优先保留手工新增词；若因旧活动词表残留导致超限，则自动替换为当前活动词表。
+export function mergePresetHotwords(
+  currentText,
+  preset = DEFAULT_EVENT_HOTWORDS,
+  legacyPresets = [CONTEST_HOTWORDS_2026],
+) {
+  const existing = splitHotwords(currentText);
+  const combined = [...new Set([...existing, ...preset])];
+  if (combined.length <= MAX_HOTWORDS) {
+    return {
+      words: combined,
+      added: combined.length - existing.length,
+      replacedLegacy: false,
+      overflow: false,
+    };
+  }
+  const presetSet = new Set(preset);
+  const legacyOnly = new Set(legacyPresets.flat().filter((word) => !presetSet.has(word)));
+  const retained = existing.filter((word) => !legacyOnly.has(word));
+  if (retained.length < existing.length) {
+    const replaced = [...new Set([...retained, ...preset])];
+    if (replaced.length <= MAX_HOTWORDS) {
+      return {
+        words: replaced,
+        added: replaced.length - retained.length,
+        replacedLegacy: true,
+        overflow: false,
+      };
+    }
+  }
+  return { words: combined, added: 0, replacedLegacy: false, overflow: true };
 }
 
 export function validateAsrOptions(options = {}) {
