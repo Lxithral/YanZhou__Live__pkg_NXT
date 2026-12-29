@@ -309,15 +309,24 @@ let ticketState;
 let pendingTicketId;
 let pendingClearId;
 const programTear = $('programTear');
-programTear.onclick = () => {
-  if (programTear.disabled || socket?.readyState !== WebSocket.OPEN) return;
+function sendProgramTicket(torn, { hideAfter = false } = {}) {
+  if (!ticketState || socket?.readyState !== WebSocket.OPEN) return false;
   flush();
-  if (socket.readyState !== WebSocket.OPEN) return;
+  if (socket.readyState !== WebSocket.OPEN) return false;
   pendingTicketId = `ticket-${crypto.randomUUID()}`;
-  socket.send(JSON.stringify({
-    type: 'program:ticket-set', id: pendingTicketId, cycle: ticketState.cycle, torn: ticketState.tornAt === null,
-  }));
+  const payload = {
+    type: 'program:ticket-set', id: pendingTicketId, cycle: ticketState.cycle, torn,
+  };
+  if (torn && hideAfter && !settings?.modules?.program?.autoHideAfterTear) {
+    payload.hideAfter = true;
+  }
+  socket.send(JSON.stringify(payload));
   renderTicketControl();
+  return true;
+}
+programTear.onclick = () => {
+  if (programTear.disabled) return;
+  sendProgramTicket(ticketState.tornAt === null);
 };
 const avoidance = createAvoidance(previewRenderers, () => ({ settings, showOrder }));
 let renderFrame = 0;
@@ -603,6 +612,11 @@ const sidebarRack = createSidebarRack({
     toast(`已切换场景：${name}`);
   },
   onSelectProgram: (id) => stageControls.selectProgram(id),
+  onSaveNotes(notes, id) {
+    if (!ready || socket?.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify({ type: 'patch', id, patch: { notes } }));
+    return true;
+  },
   onNotify: toast,
 });
 const TIMED_MODULES = MODULE_ORDER.filter((id) => id !== 'logo' && id !== 'eventMark');
@@ -614,6 +628,25 @@ const layerTimers = createLayerTimers({
   isVisible: (moduleId) => Boolean(settings?.modules?.[moduleId]?.visible),
   onSetVisible(moduleId, visible) {
     edit(moduleId, { visible });
+    flush();
+  },
+  onEnsureShown(moduleId) {
+    if (moduleId === 'program' && Number.isFinite(ticketState?.tornAt)) {
+      sendProgramTicket(false);
+    }
+  },
+  onExpire(moduleId) {
+    if (moduleId === 'program') {
+      const program = settings?.modules?.program;
+      const canTear = Boolean(
+        ticketState &&
+        ticketState.tornAt === null &&
+        program?.visible &&
+        (program.current || program.next),
+      );
+      if (canTear && sendProgramTicket(true, { hideAfter: true })) return;
+    }
+    edit(moduleId, { visible: false });
     flush();
   },
   onNotify: toast,
@@ -1781,7 +1814,7 @@ function applyServerState(message) {
   saveError = '';
   updateConnection('connected');
   liveDeck.update({ connected: ready, settings, stage: { ticket: ticketState }, lyricClock: lyricsClock, speechState });
-  sidebarRack.update({ connected: ready, settings, lyricClock: lyricsClock, speechState, sharedAsr });
+  sidebarRack.update({ connected: ready, settings, fromServer: true, ackId: message.id, lyricClock: lyricsClock, speechState, sharedAsr });
   captionFloatDock.update({ connected: ready, settings });
   // 拖动中收到的回执只更新数据，松手后统一重绘；首次同步立即首帧渲染，避免空白延迟与旧占位闪烁。
   saveSnapshot();
@@ -1953,6 +1986,7 @@ function connect() {
     } else if (message.type === 'error') {
       if (brandCenter?.handleResult(message)) return;
       if (stageControls.result(message)) return;
+      if (sidebarRack.handleError?.(message)) return;
       if (pendingClearId && message.id === pendingClearId) {
         pendingClearId = undefined;
         toast(message.message);

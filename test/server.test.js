@@ -960,6 +960,81 @@ test('pending ticket auto-hide is cancelled by restoring, changing programs, rea
   })));
 });
 
+test('program:ticket-set hideAfter tears and hides even when autoHideAfterTear is off, surviving unrelated patches and cancelling on restore', async (t) => {
+  const setup = await fixture(t);
+  const { app, wsUrl } = await setup.start();
+  const controller = await setup.connect(wsUrl);
+  const overlay = await setup.connect(wsUrl);
+  await overlay.waitFor((message) => message.type === 'state');
+  controller.send({ type: 'patch', id: 'show-manual-ticket', patch: { modules: { program: { visible: true, autoHideAfterTear: false } } } });
+  const shown = await controller.waitFor((message) => message.type === 'state' && message.id === 'show-manual-ticket');
+
+  // 非法 hideAfter 参数被拒绝
+  controller.send({ type: 'program:ticket-set', id: 'bad-hide-after', cycle: shown.stage.ticket.cycle, torn: true, hideAfter: 'yes' });
+  assert.equal((await controller.waitFor((message) => message.id === 'bad-hide-after')).type, 'error');
+
+  // 触发定时到期的强撕票隐藏，即使 autoHideAfterTear 为 false 且期间有其他模块更新，动画结束后仍自动隐藏
+  controller.send({ type: 'program:ticket-set', id: 'timed-tear', cycle: shown.stage.ticket.cycle, torn: true, hideAfter: true });
+  const torn = await overlay.waitFor((message) => message.type === 'program:ticket' && message.id === 'timed-tear');
+  assert.equal(app.getState().settings.modules.program.visible, true);
+  controller.send({ type: 'patch', id: 'unrelated-patch', patch: { modules: { ticker: { visible: true } } } });
+  await controller.waitFor((message) => message.type === 'state' && message.id === 'unrelated-patch');
+  const hidden = await overlay.waitFor((message) => message.type === 'state' && !message.settings.modules.program.visible);
+  assert.ok(Date.now() - torn.ticket.tornAt >= 1050, 'waits for tear animation before hiding');
+  assert.equal(hidden.settings.modules.program.autoHideAfterTear, false, 'preserves user autoHideAfterTear preference');
+
+  // 撕票动画期间恢复票根（例如重新定时或转常驻）会取消自动隐藏
+  controller.send({ type: 'patch', id: 'reshow-manual-ticket', patch: { modules: { program: { visible: true } } } });
+  const reshown = await controller.waitFor((message) => message.type === 'state' && message.id === 'reshow-manual-ticket');
+  controller.send({ type: 'program:ticket-set', id: 'timed-tear-2', cycle: reshown.stage.ticket.cycle, torn: true, hideAfter: true });
+  await overlay.waitFor((message) => message.type === 'program:ticket' && message.id === 'timed-tear-2');
+  controller.send({ type: 'program:ticket-set', id: 'timed-restore-2', cycle: reshown.stage.ticket.cycle, torn: false });
+  await overlay.waitFor((message) => message.type === 'program:ticket' && message.id === 'timed-restore-2');
+  await new Promise((resolve) => setTimeout(resolve, 1150));
+  assert.equal(app.getState().settings.modules.program.visible, true, 'restoring ticket cancels forced timed hide');
+});
+
+test('director notes sync across clients, persist across restart, validate limits and clear on full reset', async (t) => {
+  const setup = await fixture(t);
+  const first = await setup.start();
+  const clientA = await setup.connect(first.wsUrl);
+  const clientB = await setup.connect(first.wsUrl);
+  await clientA.waitFor((m) => m.type === 'state');
+  await clientB.waitFor((m) => m.type === 'state');
+
+  // A 端写入多行便签，B 端立即收到规范化后的内容
+  clientA.send({ type: 'patch', id: 'notes-1', patch: { notes: '第3个节目后校领导致辞\r\n注意提前切机位' } });
+  const syncedB = await clientB.waitFor((m) => m.type === 'state' && m.id === 'notes-1');
+  assert.equal(syncedB.settings.notes, '第3个节目后校领导致辞\n注意提前切机位');
+
+  // 校验非法类型、超长与控制字符
+  for (const [index, bad] of [123, null, 'x'.repeat(3001), 'bad\u0007bell'].entries()) {
+    const id = `bad-notes-${index}`;
+    clientA.send({ type: 'patch', id, patch: { notes: bad } });
+    assert.equal((await clientA.waitFor((m) => m.id === id)).type, 'error');
+  }
+
+  // 重启服务后仍持久保留便签
+  await setup.stop(first.app);
+  assert.equal(JSON.parse(await readFile(setup.settingsPath, 'utf8')).notes, '第3个节目后校领导致辞\n注意提前切机位');
+  const second = await setup.start();
+  const clientC = await setup.connect(second.wsUrl);
+  const initialC = await clientC.waitFor((m) => m.type === 'state');
+  assert.equal(initialC.settings.notes, '第3个节目后校领导致辞\n注意提前切机位');
+
+  // 清空便签同步到其他客户端
+  clientC.send({ type: 'patch', id: 'notes-clear', patch: { notes: '' } });
+  const clearedC = await clientC.waitFor((m) => m.type === 'state' && m.id === 'notes-clear');
+  assert.equal(clearedC.settings.notes, '');
+
+  // settings:reset(all) 同样清空便签
+  clientC.send({ type: 'patch', id: 'notes-before-reset', patch: { notes: '临时备注' } });
+  await clientC.waitFor((m) => m.type === 'state' && m.id === 'notes-before-reset');
+  clientC.send({ type: 'settings:reset', id: 'reset-all-notes', payload: { scope: 'all' } });
+  const afterReset = await clientC.waitFor((m) => m.type === 'state' && m.id === 'reset-all-notes');
+  assert.equal(afterReset.settings.notes ?? '', '');
+});
+
 test('manual confirmation, stepping, and clear produce complete display states', async (t) => {
   const setup = await fixture(t);
   const { wsUrl } = await setup.start();

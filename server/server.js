@@ -66,6 +66,7 @@ const DEFAULT_ANIMATION = { enter: 'fade-up', exit: 'fade-down', duration: 600 }
 // 与 program-renderer.js 的撕开动画时长一致；撕完后才执行节目单退场。
 const PROGRAM_TEAR_DURATION_MS = 1080;
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/u;
+const MAX_NOTES_LENGTH = 3000;
 const ALLOWED_COVER_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif']);
 const COVER_MIME_TO_EXT = Object.freeze({
   'image/jpeg': '.jpg',
@@ -544,7 +545,18 @@ function validateSettings(settings) {
     modules,
     ...(Object.hasOwn(settings, 'layout') && { layout: validateLayout(settings.layout) }),
     ...(Object.hasOwn(settings, 'curtain') && { curtain: validateCurtain(settings.curtain) }),
+    ...(Object.hasOwn(settings, 'notes') && { notes: validateNotes(settings.notes) }),
   };
+}
+
+/** 导播现场便签（可选）：多端实时同步并随设置落盘，旧文件缺省为空。 */
+function validateNotes(notes) {
+  if (typeof notes !== 'string') throw new Error('导播便签必须是文字。');
+  const normalized = notes.replace(/\r\n?/gu, '\n');
+  if ([...normalized].length > MAX_NOTES_LENGTH || CONTROL_CHARS.test(normalized) || normalized.includes('\u007F')) {
+    throw new Error(`导播便签最多 ${MAX_NOTES_LENGTH} 字，且不能包含控制字符。`);
+  }
+  return normalized;
 }
 
 /** 画面整体设置（可选）：autoAvoid 自动避让，缺省视为开启，旧文件不需要补写。 */
@@ -835,9 +847,11 @@ export async function createPackagingServer({
   let ticket = { cycle: 0, tornAt: null };
   let ticketHideTimer;
   let ticketHideGeneration = 0;
+  let ticketHideForced = false;
   const cancelTicketHide = () => {
     clearTimeout(ticketHideTimer);
     ticketHideTimer = undefined;
+    ticketHideForced = false;
     ticketHideGeneration += 1;
   };
   const stageSnapshot = () => ({ showOrder: [...getShowOrder()], ticket: { ...ticket } });
@@ -848,7 +862,7 @@ export async function createPackagingServer({
       ticket = { cycle: ticket.cycle + 1, tornAt: null };
       cancelTicketHide();
     }
-    if (!next.program.visible || !next.program.autoHideAfterTear) cancelTicketHide();
+    if (!next.program.visible || (!ticketHideForced && !next.program.autoHideAfterTear)) cancelTicketHide();
     let order = getShowOrder();
     for (const id of MODULE_IDS) {
       const was = Boolean(previous[id]?.visible);
@@ -938,17 +952,19 @@ export async function createPackagingServer({
   const broadcast = (message) => {
     for (const client of clients) send(client, message);
   };
-  const scheduleTicketHide = () => {
+  const scheduleTicketHide = ({ forceHide = false } = {}) => {
     cancelTicketHide();
-    if (!settings.modules.program.autoHideAfterTear || ticket.tornAt === null) return;
+    if ((!forceHide && !settings.modules.program.autoHideAfterTear) || ticket.tornAt === null) return;
     const tornTicket = ticket;
     const generation = ticketHideGeneration;
+    ticketHideForced = forceHide;
     ticketHideTimer = setTimeout(() => {
       ticketHideTimer = undefined;
       // 与控制指令串行执行，避免资料库保存期间旧节目把新节目隐藏。
       const task = commandQueue.then(() => {
         const program = settings.modules.program;
-        if (closing || generation !== ticketHideGeneration || ticket !== tornTicket || !program.visible || !program.autoHideAfterTear) return;
+        if (closing || generation !== ticketHideGeneration || ticket !== tornTicket || !program.visible ||
+            (!forceHide && !program.autoHideAfterTear)) return;
         const next = { ...settings, modules: { ...settings.modules, program: { ...program, visible: false } } };
         trackShown(settings.modules, next.modules);
         settings = next;
@@ -1688,15 +1704,16 @@ export async function createPackagingServer({
           return;
         }
         if (message.type === 'program:ticket-set') {
-          if (Object.keys(message).some((key) => !['type', 'id', 'cycle', 'torn'].includes(key)) ||
-              !Number.isSafeInteger(message.cycle) || typeof message.torn !== 'boolean') {
+          if (Object.keys(message).some((key) => !['type', 'id', 'cycle', 'torn', 'hideAfter'].includes(key)) ||
+              !Number.isSafeInteger(message.cycle) || typeof message.torn !== 'boolean' ||
+              (message.hideAfter !== undefined && typeof message.hideAfter !== 'boolean')) {
             throw new Error('票根指令格式无效。');
           }
           const program = settings.modules.program;
           if (message.cycle === ticket.cycle && (ticket.tornAt !== null) !== message.torn &&
               program.visible && (program.current || program.next)) {
             ticket = { ...ticket, tornAt: message.torn ? Date.now() : null };
-            scheduleTicketHide();
+            scheduleTicketHide({ forceHide: message.torn && message.hideAfter === true });
             broadcast({ type: 'program:ticket', ticket: { ...ticket }, id });
           } else send(client, { type: 'program:ticket', ticket: { ...ticket }, id });
           return;
@@ -1854,6 +1871,18 @@ export async function createPackagingServer({
             return;
           }
           settings = { ...settings, layout };
+          revision += 1;
+          broadcast({ ...getWireState(), id });
+          scheduleSave();
+          return;
+        }
+        if (message.type === 'patch' && isObject(message.patch) && Object.keys(message.patch).length === 1 && Object.hasOwn(message.patch, 'notes')) {
+          const notes = validateNotes(message.patch.notes);
+          if (notes === (settings.notes ?? '')) {
+            send(client, { ...getWireState(), id });
+            return;
+          }
+          settings = { ...settings, notes };
           revision += 1;
           broadcast({ ...getWireState(), id });
           scheduleSave();

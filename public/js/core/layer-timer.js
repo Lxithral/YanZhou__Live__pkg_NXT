@@ -38,6 +38,8 @@ export function createLayerTimers({
   isReady,
   isVisible,
   onSetVisible,
+  onExpire,
+  onEnsureShown,
   onNotify = () => {},
   holdOpenMs = HOLD_OPEN_MS,
 }) {
@@ -142,6 +144,7 @@ export function createLayerTimers({
     const now = performance.now();
 
     if (!isVisible(moduleId)) onSetVisible(moduleId, true);
+    else onEnsureShown?.(moduleId);
 
     clearTimers(state);
     state.active = true;
@@ -171,7 +174,10 @@ export function createLayerTimers({
         return;
       }
       cancel(moduleId);
-      if (isVisible(moduleId)) onSetVisible(moduleId, false);
+      if (isVisible(moduleId)) {
+        if (onExpire) onExpire(moduleId);
+        else onSetVisible(moduleId, false);
+      }
     }, durationMs);
 
     if (isRenew) {
@@ -184,6 +190,7 @@ export function createLayerTimers({
     if (!entry || !isReady()) return;
     const wasTimed = entry.state.active;
     if (!isVisible(moduleId)) onSetVisible(moduleId, true);
+    else onEnsureShown?.(moduleId);
     cancel(moduleId);
     flashCardAnim(entry.card, 'is-timer-pin-pop', 380);
     onNotify(wasTimed

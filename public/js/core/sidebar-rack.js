@@ -8,6 +8,8 @@ const MODULE_IDS = ['logo', 'eventMark', 'hosts', 'program', 'lyrics', 'speech',
 const SCENE_STORAGE_KEY = 'yanzhou:custom-scenes-v2';
 const TAB_STORAGE_KEY = 'yanzhou:rack-tab-v1';
 const NOTES_STORAGE_KEY = 'yanzhou:director-notes-v1';
+const NOTES_MAX_LENGTH = 3000;
+const NOTES_SYNC_DEBOUNCE_MS = 220;
 const TAB_ORDER = ['rundown', 'status', 'notes'];
 
 const SCENE_SLOTS = [
@@ -114,6 +116,7 @@ function pulseClass(node, cls, duration = 260) {
 export function createSidebarRack({
   onApplyScene,
   onSelectProgram,
+  onSaveNotes,
   onNotify = () => {},
 }) {
   const $ = (id) => document.getElementById(id);
@@ -135,7 +138,7 @@ export function createSidebarRack({
   const notesClear = $('rackNotesClear');
 
   if (!sceneGrid || !rundownList) {
-    return { update() {}, destroy() {} };
+    return { update() {}, handleError() { return false; }, destroy() {} };
   }
 
   let connected = false;
@@ -342,26 +345,157 @@ export function createSidebarRack({
     });
   }
 
-  // 导播现场便签（本地持久化）
+  // 导播现场便签（服务端多端实时同步 + 本地离线兜底）
+  let notesDebounceTimer = 0;
+  let notesDirty = false;
+  let notesComposing = false;
+  let pendingNotesId = '';
+  let pendingNotesValue = '';
+  let lastServerNotes = null;
+  let notesReqSeq = 0;
+
+  function normalizeNotes(value) {
+    return String(value ?? '').replace(/\r\n?/gu, '\n').slice(0, NOTES_MAX_LENGTH);
+  }
+
+  function saveLocalNotes(value) {
+    try {
+      if (value) localStorage.setItem(NOTES_STORAGE_KEY, value);
+      else localStorage.removeItem(NOTES_STORAGE_KEY);
+    } catch {}
+  }
+
   function updateNotesMeta() {
     if (!notesInput || !notesMeta) return;
     const len = notesInput.value.trim().length;
-    notesMeta.textContent = len ? `已保存 · ${len} 字` : '本地自动保存';
+    if (pendingNotesId || (notesDirty && connected)) {
+      notesMeta.textContent = len ? `同步中… · ${len} 字` : '同步中…';
+    } else if (!connected && notesDirty) {
+      notesMeta.textContent = len ? `离线暂存 · ${len} 字` : '离线暂存 · 待同步';
+    } else if (len) {
+      notesMeta.textContent = connected && onSaveNotes ? `多端已同步 · ${len} 字` : `已保存 · ${len} 字`;
+    } else {
+      notesMeta.textContent = onSaveNotes ? '多端自动同步' : '本地自动保存';
+    }
     if (notesClear) notesClear.disabled = !notesInput.value.length;
   }
 
-  if (notesInput) {
-    notesInput.value = loadNotes();
-    updateNotesMeta();
-    notesInput.addEventListener('input', () => {
-      try { localStorage.setItem(NOTES_STORAGE_KEY, notesInput.value); } catch {}
+  function flushNotes() {
+    clearTimeout(notesDebounceTimer);
+    notesDebounceTimer = 0;
+    if (!notesInput || !notesDirty || !connected || !onSaveNotes) return;
+    const value = normalizeNotes(notesInput.value);
+    if (notesInput.value !== value) notesInput.value = value;
+    if (lastServerNotes !== null && value === lastServerNotes && !pendingNotesId) {
+      notesDirty = false;
       updateNotesMeta();
+      return;
+    }
+    const id = `notes-${Date.now()}-${++notesReqSeq}`;
+    if (onSaveNotes(value, id)) {
+      pendingNotesId = id;
+      pendingNotesValue = value;
+      updateNotesMeta();
+    }
+  }
+
+  function scheduleNotesFlush() {
+    clearTimeout(notesDebounceTimer);
+    notesDebounceTimer = setTimeout(flushNotes, NOTES_SYNC_DEBOUNCE_MS);
+  }
+
+  function applyServerNotes(nextSettings, ackId) {
+    if (!notesInput || !nextSettings) return;
+    const hasServerField = Object.hasOwn(nextSettings, 'notes') && typeof nextSettings.notes === 'string';
+    const serverNotes = hasServerField ? nextSettings.notes : '';
+
+    if (lastServerNotes === null) {
+      lastServerNotes = serverNotes;
+      const localValue = normalizeNotes(notesInput.value);
+      // 首次接入服务端同步：旧配置尚未包含 notes 字段但本机已有便签时，自动迁移上云同步给其他端。
+      if (!hasServerField && !notesDirty && localValue.trim().length > 0 && connected && onSaveNotes) {
+        notesDirty = true;
+        flushNotes();
+        return;
+      }
+      if (notesDirty) {
+        if (connected && !notesComposing) flushNotes();
+        else updateNotesMeta();
+        return;
+      }
+      if (notesInput.value !== serverNotes) notesInput.value = serverNotes;
+      saveLocalNotes(serverNotes);
+      updateNotesMeta();
+      return;
+    }
+
+    if (ackId && pendingNotesId && ackId === pendingNotesId) {
+      lastServerNotes = serverNotes;
+      pendingNotesId = '';
+      const currentVal = normalizeNotes(notesInput.value);
+      if (currentVal === pendingNotesValue) {
+        notesDirty = false;
+        if (currentVal !== serverNotes) {
+          notesInput.value = serverNotes;
+          saveLocalNotes(serverNotes);
+        }
+      } else {
+        notesDirty = true;
+        if (!notesComposing) scheduleNotesFlush();
+      }
+      updateNotesMeta();
+      return;
+    }
+
+    lastServerNotes = serverNotes;
+    if (pendingNotesId || notesComposing) return;
+    if (notesDirty) {
+      if (connected && !notesDebounceTimer) flushNotes();
+      else updateNotesMeta();
+      return;
+    }
+    if (notesInput.value !== serverNotes) {
+      notesInput.value = serverNotes;
+      saveLocalNotes(serverNotes);
+    }
+    updateNotesMeta();
+  }
+
+  function onPageHide() {
+    if (notesDirty && !notesComposing) flushNotes();
+  }
+
+  if (notesInput) {
+    notesInput.value = normalizeNotes(loadNotes());
+    updateNotesMeta();
+    notesInput.addEventListener('compositionstart', () => {
+      notesComposing = true;
+      clearTimeout(notesDebounceTimer);
+      notesDebounceTimer = 0;
     });
+    notesInput.addEventListener('compositionend', () => {
+      notesComposing = false;
+      if (notesDirty) scheduleNotesFlush();
+    });
+    notesInput.addEventListener('input', () => {
+      saveLocalNotes(notesInput.value);
+      notesDirty = true;
+      updateNotesMeta();
+      if (!notesComposing) scheduleNotesFlush();
+    });
+    notesInput.addEventListener('blur', () => {
+      if (notesDirty && !notesComposing) flushNotes();
+    });
+    window.addEventListener('pagehide', onPageHide);
   }
   notesClear?.addEventListener('click', () => {
     if (!notesInput || !notesInput.value.length) return;
+    clearTimeout(notesDebounceTimer);
+    notesDebounceTimer = 0;
     notesInput.value = '';
-    try { localStorage.removeItem(NOTES_STORAGE_KEY); } catch {}
+    saveLocalNotes('');
+    notesDirty = true;
+    flushNotes();
     updateNotesMeta();
     onNotify('已清空导播便签');
   });
@@ -609,8 +743,8 @@ export function createSidebarRack({
       renderScenes();
       if (managing) renderManagePanel();
     }
-    if ((event.key === NOTES_STORAGE_KEY || event.key === null) && notesInput && document.activeElement !== notesInput) {
-      notesInput.value = loadNotes();
+    if ((event.key === NOTES_STORAGE_KEY || event.key === null) && notesInput && !notesDirty && !notesComposing && !pendingNotesId) {
+      notesInput.value = normalizeNotes(loadNotes());
       updateNotesMeta();
     }
   }
@@ -619,6 +753,11 @@ export function createSidebarRack({
     savedSlots = {};
     renderScenes();
     if (managing) renderManagePanel();
+    clearTimeout(notesDebounceTimer);
+    notesDebounceTimer = 0;
+    notesDirty = false;
+    pendingNotesId = '';
+    lastServerNotes = '';
     if (notesInput) {
       notesInput.value = '';
       updateNotesMeta();
@@ -630,18 +769,40 @@ export function createSidebarRack({
 
   return {
     update(next = {}) {
+      const wasConnected = connected;
       if (Object.hasOwn(next, 'connected')) connected = Boolean(next.connected);
+      if (!connected) pendingNotesId = '';
       if (Object.hasOwn(next, 'settings')) settings = next.settings;
       if (Object.hasOwn(next, 'lyricClock')) lyricClock = next.lyricClock;
       if (Object.hasOwn(next, 'speechState')) speechState = next.speechState;
       if (Object.hasOwn(next, 'sharedAsr')) sharedAsr = next.sharedAsr;
       renderScenes();
       renderRundown();
+      if (next.fromServer && next.settings) {
+        applyServerNotes(next.settings, next.ackId);
+      } else if (wasConnected !== connected) {
+        if (connected && notesDirty && !notesComposing && !pendingNotesId) flushNotes();
+        else updateNotesMeta();
+      }
       if (activeTab === 'status') renderTelemetry({ animate: true });
+    },
+    handleError(message) {
+      if (!pendingNotesId || message?.id !== pendingNotesId) return false;
+      pendingNotesId = '';
+      notesDirty = false;
+      if (notesInput && lastServerNotes !== null) {
+        notesInput.value = lastServerNotes;
+        saveLocalNotes(lastServerNotes);
+      }
+      updateNotesMeta();
+      onNotify(message.message || '导播便签同步失败');
+      return true;
     },
     destroy() {
       clearTimeout(telemetryTimer);
+      clearTimeout(notesDebounceTimer);
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener('pagehide', onPageHide);
       offSync();
     },
   };
