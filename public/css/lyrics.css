@@ -408,7 +408,8 @@ html[data-theme=light] .lyric-column:has(.on-air:not([hidden])) { box-shadow: 0 
   border: 1px solid var(--line-2);
 }
 .tempo-nudge-group {
-  flex: 1 1 220px;
+  flex: 1 1 268px;
+  min-width: 0;
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 4px;
@@ -1097,7 +1098,7 @@ html[data-theme=light] .lyric-workspace > .skip-notice { box-shadow: 0 0 0 1px v
   .column-controls input:not([type=checkbox], [type=file]) { height: 26px; font-size: 12px; padding-inline: 8px; }
   #position { height: 26px; padding: 0 8px; font-size: 12px; }
   .tempo-rescue-pad { padding: 4px 6px; gap: 4px; }
-  .tempo-nudge-group { gap: 3px; flex: 1 1 180px; }
+  .tempo-nudge-group { gap: 3px; flex: 1 1 240px; min-width: 0; }
   .tempo-btn { height: 23px; font-size: 10.5px; }
   .tempo-rate-btn { height: 20px; padding: 0 6px; font-size: 10px; }
   .manual-cue-box { padding: 5px 8px; gap: 2px; }

@@ -5,6 +5,7 @@ import { indexLyrics, matchLyric } from './asr-match.js';
 export const LYRIC_COMMANDS = ['lyrics:load', 'lyrics:transport', 'lyrics:manual', 'lyrics:onair', 'lyrics:correct', 'lyrics:clear-correction-log'];
 const SOURCES = ['timeline', 'manual'];
 const AUTO_SECONDS = [0, 5, 10];
+const NUDGE_VALUES = [-2000, -500, -200, 200, 500, 2000];
 const MANUAL_BYTES = 15 * 1024;
 
 export const DEFAULT_LYRICS = {
@@ -153,7 +154,7 @@ export function createLyricsSession(initial, onChange) {
         nextPosition = value;
         break;
       case 'nudge':
-        if (value !== 500 && value !== -500) throw new Error('微调幅度必须为 ±0.5 秒。');
+        if (!NUDGE_VALUES.includes(value)) throw new Error('微调幅度无效。');
         nextPosition = Math.min(end, Math.max(0, nextPosition + value));
         break;
       case 'rate':

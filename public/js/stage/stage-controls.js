@@ -53,7 +53,7 @@ export function queueManagement(queue, command, limit = 30) {
 export function hasVisibleHosts(hosts) {
   return Boolean(hosts?.visible && resolveVisibleHostSlots(hosts).length > 0);
 }
-export function bindStageControls({ send, edit, toast }) {
+export function bindStageControls({ send, edit, flush, toast, onOptimisticChange }) {
   let settings;
   let ready = false;
   let request;
@@ -66,6 +66,8 @@ export function bindStageControls({ send, edit, toast }) {
   let pendingHostSlot;
   let songCatalog = [];
   const editors = new Map();
+  const inFlightSlotRequests = new Map();
+  const slotOptimistic = new Map();
   const areas = {};
   for (const kind of ['hosts', 'program']) {
     const panel = document.querySelector(`[data-module-panel="${kind}"]`);
@@ -485,15 +487,121 @@ export function bindStageControls({ send, edit, toast }) {
       return option;
     }));
   }
+  function effectiveSlotHidden(hosts, index) {
+    if (slotOptimistic.has(index)) return slotOptimistic.get(index).hidden;
+    return Boolean(hosts?.slots?.[index]?.hidden);
+  }
+  function applyOptimistic(targetSettings) {
+    const slots = targetSettings?.modules?.hosts?.slots;
+    if (!Array.isArray(slots) || !slotOptimistic.size) return;
+    for (const [index, entry] of slotOptimistic) {
+      if (slots[index]) slots[index].hidden = entry.hidden;
+    }
+  }
+  function sendFastSlotHidden(index, nextHidden) {
+    const id = `slot-${crypto.randomUUID()}`;
+    inFlightSlotRequests.set(id, index);
+    let entry = slotOptimistic.get(index);
+    if (!entry) {
+      entry = { hidden: nextHidden, ids: new Set() };
+      slotOptimistic.set(index, entry);
+    }
+    entry.hidden = nextHidden;
+    entry.ids.add(id);
+    const hosts = settings.modules.hosts;
+    if (hosts.slots?.[index]) hosts.slots[index].hidden = nextHidden;
+    send({ type: 'hosts:manage', id, payload: { action: 'slot', index, patch: { hidden: nextHidden } } });
+    // 立即同步本地按钮、卡片与主持人实时预览（极速路径，不重绘其余 8 个无关模块）。
+    renderHostSlots(hosts);
+    const on = hasVisibleHosts(hosts);
+    areas.hosts.state.textContent = on ? '画面中' : '未显示';
+    areas.hosts.state.classList.toggle('is-live', on);
+    areas.hosts.area.dataset.live = String(on);
+    const program = settings.modules.program;
+    last = JSON.stringify([hosts.people,hosts.slots,hosts.slotCount,hosts.activeSlot,hosts.displayMode,hosts.focusMode,hosts.visible,program.items,program.selectedId,program.visible]);
+    if (onOptimisticChange) onOptimisticChange();
+  }
   function toggleHostSlot(index) {
+    if (!ready) return;
     const hosts = settings.modules.hosts;
     const slot = hosts.slots?.[index];
     if (!slot || !slot.personId) return;
-    const nextHidden = !slot.hidden;
+    const nextHidden = !effectiveSlotHidden(hosts, index);
     if (!nextHidden && (hosts.slotCount ?? 4) < 4) {
       edit('hosts', { slotCount: 4 });
+      flush?.();
     }
-    command('hosts', { action: 'slot', index, patch: { hidden: nextHidden } });
+    if (!request) {
+      sendFastSlotHidden(index, nextHidden);
+    } else {
+      command('hosts', { action: 'slot', index, patch: { hidden: nextHidden } });
+    }
+  }
+
+  const hostSlotCards = [];
+  function ensureHostSlotCard(index) {
+    if (hostSlotCards[index]) return hostSlotCards[index];
+    const card = node('div', undefined, 'stage-slot is-center-cluster');
+    card.dataset.slot = String(index);
+
+    const info = node('div', undefined, 'stage-slot-info');
+    const name = node('div', undefined, 'stage-slot-person');
+    const meta = node('div', undefined, 'stage-slot-meta');
+    const focusTag = node('span', '主讲', 'stage-slot-focus-tag');
+    focusTag.hidden = true;
+    const title = node('span', '', 'stage-slot-title');
+    meta.append(focusTag, title);
+    info.append(name, meta);
+
+    const bar = node('div', undefined, 'stage-slot-bar');
+    const pick = button('选择人物', (event) => {
+      event.stopPropagation();
+      openPersonPicker(index);
+    }, `pick-person-${index}`, 'stage-slot-picker');
+    pick.setAttribute('aria-haspopup', 'dialog');
+    pick.setAttribute('aria-label', `为第 ${index + 1} 个框选择人物`);
+
+    const checkBtn = button('未选', (event) => {
+      event.stopPropagation();
+      const hosts = settings?.modules?.hosts;
+      const slot = hosts?.slots?.[index];
+      const person = hosts?.people?.find(({ id }) => id === slot?.personId);
+      if (!person) {
+        openPersonPicker(index);
+        return;
+      }
+      toggleHostSlot(index);
+    }, `toggle-slot-${index}`, 'stage-slot-check');
+
+    bar.append(pick, checkBtn);
+    card.onclick = () => {
+      if (!ready) return;
+      const hosts = settings?.modules?.hosts;
+      const slot = hosts?.slots?.[index];
+      const person = hosts?.people?.find(({ id }) => id === slot?.personId);
+      if (!person) return;
+      const visibleSlots = resolveVisibleHostSlots(hosts);
+      const isSpotlight = visibleSlots.length > 1 && hosts.focusMode === 'spotlight';
+      const isShownSlot = !effectiveSlotHidden(hosts, index);
+      if (isSpotlight) {
+        if (isShownSlot) {
+          edit('hosts', { activeSlot: index });
+          flush?.();
+        } else if (!request) {
+          sendFastSlotHidden(index, false);
+          activateHostSlot(index);
+          flush?.();
+        } else {
+          selectHostSlot(index);
+        }
+      } else {
+        toggleHostSlot(index);
+      }
+    };
+    card.append(info, bar);
+    const entry = { card, name, focusTag, title, pick, checkBtn };
+    hostSlotCards[index] = entry;
+    return entry;
   }
 
   function renderHostSlots(hosts) {
@@ -506,11 +614,21 @@ export function bindStageControls({ send, edit, toast }) {
       ? (visibleSlots.some((e) => e.slotIndex === active) ? active : visibleSlots[0].slotIndex)
       : null;
 
+    const wasFocusHidden = focusRow.hidden;
     focusRow.hidden = !isMulti;
-    btnEqual.classList.toggle('active', !isSpotlight);
-    btnEqual.setAttribute('aria-pressed', String(!isSpotlight));
-    btnSpot.classList.toggle('active', isSpotlight);
-    btnSpot.setAttribute('aria-pressed', String(isSpotlight));
+    const eqPressed = String(!isSpotlight);
+    const spPressed = String(isSpotlight);
+    let focusChanged = wasFocusHidden !== focusRow.hidden;
+    if (btnEqual.getAttribute('aria-pressed') !== eqPressed) {
+      btnEqual.classList.toggle('active', !isSpotlight);
+      btnEqual.setAttribute('aria-pressed', eqPressed);
+      focusChanged = true;
+    }
+    if (btnSpot.getAttribute('aria-pressed') !== spPressed) {
+      btnSpot.classList.toggle('active', isSpotlight);
+      btnSpot.setAttribute('aria-pressed', spPressed);
+      focusChanged = true;
+    }
     if (visibleSlots.length === 0) {
       hostModeHint.textContent = '未勾选在屏人物：点击任意卡片内角「未选」即可自动上屏';
     } else if (visibleSlots.length === 1) {
@@ -520,63 +638,41 @@ export function bindStageControls({ send, edit, toast }) {
     } else {
       hostModeHint.textContent = `自动多人联名（${visibleSlots.length} 人同屏）：点击中心胶囊或卡片自由增减（1–4 人）`;
     }
-    if (isMulti) {
-      requestAnimationFrame(() => focusSegCtl.sync(false));
+    if (isMulti && focusChanged) {
+      requestAnimationFrame(() => focusSegCtl.sync(wasFocusHidden));
     }
 
-    areas.hosts.slots.replaceChildren(...(hosts.slots ?? []).slice(0, 4).map((slot, index) => {
+    const slotList = (hosts.slots ?? []).slice(0, 4);
+    for (let index = 0; index < slotList.length; index += 1) {
+      const slot = slotList[index];
       const person = people.find(({ id }) => id === slot.personId);
       const isShownSlot = Boolean(person && !slot.hidden);
       const isFocused = spotlightSlot !== null && index === spotlightSlot;
-      const card = node('div', undefined, `stage-slot is-center-cluster${isFocused ? ' is-spotlight-host' : ''}`);
-      card.dataset.slot = index;
+      const entry = ensureHostSlotCard(index);
+      const { card, name, focusTag, title, pick, checkBtn } = entry;
+      if (card.parentElement !== areas.hosts.slots) areas.hosts.slots.append(card);
+      card.hidden = false;
+      card.classList.toggle('is-spotlight-host', isFocused);
       card.dataset.state = isShownSlot ? (hosts.visible ? 'live' : 'cued') : 'hidden';
       card.style.cursor = person ? 'pointer' : '';
-
-      const info = node('div', undefined, 'stage-slot-info');
-      const name = node('div', undefined, 'stage-slot-person');
-      name.textContent = person?.name ?? '未选择人物';
-      const meta = node('div', undefined, 'stage-slot-meta');
-      if (isFocused) {
-        meta.append(node('span', '主讲', 'stage-slot-focus-tag'));
-      }
-      meta.append(node('span', person?.title ?? '', 'stage-slot-title'));
-      info.append(name, meta);
-
-      const bar = node('div', undefined, 'stage-slot-bar');
-      const pick = button(person ? '更换人物' : '选择人物', (event) => {
-        event.stopPropagation();
-        openPersonPicker(index);
-      }, `pick-person-${index}`, 'stage-slot-picker');
-      pick.setAttribute('aria-haspopup', 'dialog');
-      pick.setAttribute('aria-label', `为第 ${index + 1} 个框选择人物`);
-
-      const checkBtn = button(isShownSlot ? '在屏' : '未选', (event) => {
-        event.stopPropagation();
-        if (!person) {
-          openPersonPicker(index);
-          return;
-        }
-        toggleHostSlot(index);
-      }, `toggle-slot-${index}`, `stage-slot-check${isShownSlot ? ' is-on' : ''}`);
+      const nextName = person?.name ?? '未选择人物';
+      if (name.textContent !== nextName) name.textContent = nextName;
+      focusTag.hidden = !isFocused;
+      const nextTitle = person?.title ?? '';
+      if (title.textContent !== nextTitle) title.textContent = nextTitle;
+      const nextPickText = person ? '更换人物' : '选择人物';
+      if (pick.textContent !== nextPickText) pick.textContent = nextPickText;
+      const nextCheckText = isShownSlot ? '在屏' : '未选';
+      if (checkBtn.textContent !== nextCheckText) checkBtn.textContent = nextCheckText;
+      checkBtn.classList.toggle('is-on', isShownSlot);
+      checkBtn.dataset.unavailable = String(!person);
       checkBtn.disabled = !ready || !person;
       checkBtn.setAttribute('aria-pressed', String(isShownSlot));
       checkBtn.setAttribute('aria-label', person ? `${isShownSlot ? '移出' : '加入'}画面：${person.name}` : `槽位 ${index + 1} 未指派人物`);
-
-      bar.append(pick, checkBtn);
-
-      card.onclick = () => {
-        if (!person) return;
-        if (isSpotlight) {
-          if (isShownSlot) edit('hosts', { activeSlot: index });
-          else selectHostSlot(index);
-        } else {
-          toggleHostSlot(index);
-        }
-      };
-      card.append(info, bar);
-      return card;
-    }));
+    }
+    for (let index = slotList.length; index < hostSlotCards.length; index += 1) {
+      if (hostSlotCards[index]) hostSlotCards[index].card.hidden = true;
+    }
   }
   const libraryCache = { hosts: new Map(), program: new Map() };
   function renderLibraries(kind) {
@@ -758,6 +854,7 @@ export function bindStageControls({ send, edit, toast }) {
   }
   return {
     render,
+    applyOptimistic,
     setSongs(nextSongs = []) {
       songCatalog = nextSongs;
       quickCache.clear();
@@ -768,6 +865,8 @@ export function bindStageControls({ send, edit, toast }) {
     selectProgram: (id) => command('program', { action: 'select', id }),
     disconnected() {
       followUps = [];
+      inFlightSlotRequests.clear();
+      slotOptimistic.clear();
       pendingHostSlot = undefined;
       if (pendingMove) last = undefined;
       pendingMove = undefined; undoMove = undefined; sortingEnabled = false;
@@ -777,6 +876,21 @@ export function bindStageControls({ send, edit, toast }) {
       for (const { message } of editors.values()) message.textContent = '已断线，草稿保留。';
     },
     result(message) {
+      if (message.id && inFlightSlotRequests.has(message.id)) {
+        const slotIdx = inFlightSlotRequests.get(message.id);
+        inFlightSlotRequests.delete(message.id);
+        const entry = slotOptimistic.get(slotIdx);
+        if (entry) {
+          entry.ids.delete(message.id);
+          if (!entry.ids.size) slotOptimistic.delete(slotIdx);
+        }
+        if (message.type === 'error') {
+          slotOptimistic.delete(slotIdx);
+          toast(message.message);
+          send({ type: 'state:sync' });
+        }
+        return true;
+      }
       if (!request || message.id !== request) return false;
       if (message.type === 'error') {
         editors.get(savingKind)?.message.replaceChildren(document.createTextNode(message.message));

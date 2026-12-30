@@ -465,10 +465,13 @@ export function createResetDotManager() {
     const cur = entry.getValue ? entry.getValue() : entry.controlEl.value;
     const dirty = !valuesEqual(cur, def, entry.kind);
     const wasHidden = entry.dot.hidden;
-    entry.dot.hidden = !dirty;
-    entry.dot.setAttribute('aria-label', dirty ? `恢复默认值（${def}）` : '恢复默认值');
-    const isVisible = entry.dot.offsetParent !== null && !entry.dot.closest('details:not([open]), [hidden]');
-    if (allowPop && dirty && wasHidden && isVisible && !REDUCED_MOTION()) {
+    const nextHidden = !dirty;
+    if (wasHidden !== nextHidden) {
+      entry.dot.hidden = nextHidden;
+      entry.dot.setAttribute('aria-label', dirty ? `恢复默认值（${def}）` : '恢复默认值');
+    }
+    if (allowPop && dirty && wasHidden && !REDUCED_MOTION() &&
+        entry.dot.offsetParent !== null && !entry.dot.closest('details:not([open]), [hidden]')) {
       entry.dot.classList.remove('is-pop');
       void entry.dot.offsetWidth;
       entry.dot.classList.add('is-pop');
@@ -734,6 +737,9 @@ export function attachSlidingSegmented(container, {
 
   let initialized = false;
   let rafId = 0;
+  let lastActive = null;
+  let lastW = -1;
+  let lastX = -1;
 
   function sync(immediate = false) {
     if (!container.offsetWidth || container.closest('[hidden], details:not([open])')) return;
@@ -741,13 +747,22 @@ export function attachSlidingSegmented(container, {
     const active = items.find(isActive);
     if (!active || !active.offsetWidth) {
       pill.classList.remove('is-ready');
+      lastActive = null;
+      lastW = -1;
+      lastX = -1;
       return;
     }
+    const w = active.offsetWidth;
+    const x = active.offsetLeft;
+    if (initialized && active === lastActive && w === lastW && x === lastX) return;
+    lastActive = active;
+    lastW = w;
+    lastX = x;
     const skip = immediate || !initialized || REDUCED_MOTION();
     if (skip) pill.classList.add('is-no-anim');
     else pill.classList.remove('is-no-anim');
-    pill.style.width = `${active.offsetWidth}px`;
-    pill.style.transform = `translate3d(${active.offsetLeft}px, 0, 0)`;
+    pill.style.width = `${w}px`;
+    pill.style.transform = `translate3d(${x}px, 0, 0)`;
     pill.classList.add('is-ready');
     if (skip) {
       void pill.offsetWidth;

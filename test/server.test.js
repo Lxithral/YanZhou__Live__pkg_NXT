@@ -752,6 +752,20 @@ test('timeline transport progresses independently of the selected output and sen
   assert.equal(paused.transport.playing, false);
   const nudged = await send('transport', { action: 'nudge', value: -500 });
   assert.equal(nudged.transport.position, paused.transport.position - 500);
+  const nudged200 = await send('transport', { action: 'nudge', value: 200 });
+  assert.equal(nudged200.transport.position, nudged.transport.position + 200);
+  const nudged2000 = await send('transport', { action: 'nudge', value: 2000 });
+  assert.equal(nudged2000.transport.position, nudged200.transport.position + 2000);
+  const nudgedBack2000 = await send('transport', { action: 'nudge', value: -2000 });
+  assert.equal(nudgedBack2000.transport.position, nudged200.transport.position);
+  const nudgedBack200 = await send('transport', { action: 'nudge', value: -200 });
+  assert.equal(nudgedBack200.transport.position, nudged.transport.position);
+  const rate096 = await send('transport', { action: 'rate', value: 0.96 });
+  assert.equal(rate096.transport.rate, 0.96);
+  const rate104 = await send('transport', { action: 'rate', value: 1.04 });
+  assert.equal(rate104.transport.rate, 1.04);
+  const rate100 = await send('transport', { action: 'rate', value: 1 });
+  assert.equal(rate100.transport.rate, 1);
 });
 
 test('only a supported source is armed and a rejected payload does not change state', async (t) => {
@@ -1033,6 +1047,42 @@ test('director notes sync across clients, persist across restart, validate limit
   clientC.send({ type: 'settings:reset', id: 'reset-all-notes', payload: { scope: 'all' } });
   const afterReset = await clientC.waitFor((m) => m.type === 'state' && m.id === 'reset-all-notes');
   assert.equal(afterReset.settings.notes ?? '', '');
+});
+
+test('lyrics display style, alignment and karaoke toggle default cleanly for older settings, validate, sync and persist', async (t) => {
+  const setup = await fixture(t);
+  const legacy = structuredClone(DEFAULT_SETTINGS);
+  delete legacy.modules.lyrics.lyricStyle;
+  delete legacy.modules.lyrics.lyricAlign;
+  delete legacy.modules.lyrics.lyricKaraoke;
+  await writeFile(setup.settingsPath, JSON.stringify(legacy, null, 2) + '\n');
+  const first = await setup.start();
+  const control = await setup.connect(first.wsUrl);
+  const overlay = await setup.connect(first.wsUrl);
+  const init = await control.waitFor((m) => m.type === 'state');
+  assert.equal(init.settings.modules.lyrics.lyricStyle, 'bar');
+  assert.equal(init.settings.modules.lyrics.lyricAlign, 'left');
+  assert.equal(init.settings.modules.lyrics.lyricKaraoke, true);
+
+  control.send({ type: 'patch', id: 'apple-on', patch: { modules: { lyrics: { lyricStyle: 'apple', lyricAlign: 'center', lyricKaraoke: false, boxWidth: 680 } } } });
+  const synced = await overlay.waitFor((m) => m.type === 'state' && m.id === 'apple-on');
+  assert.equal(synced.settings.modules.lyrics.lyricStyle, 'apple');
+  assert.equal(synced.settings.modules.lyrics.lyricAlign, 'center');
+  assert.equal(synced.settings.modules.lyrics.lyricKaraoke, false);
+  assert.equal(synced.settings.modules.lyrics.boxWidth, 680);
+
+  control.send({ type: 'patch', id: 'bad-style', patch: { modules: { lyrics: { lyricStyle: 'vertical-neon' } } } });
+  assert.equal((await control.waitFor((m) => m.id === 'bad-style')).type, 'error');
+  control.send({ type: 'patch', id: 'bad-align', patch: { modules: { lyrics: { lyricAlign: 'justify' } } } });
+  assert.equal((await control.waitFor((m) => m.id === 'bad-align')).type, 'error');
+  control.send({ type: 'patch', id: 'bad-karaoke', patch: { modules: { lyrics: { lyricKaraoke: 'off' } } } });
+  assert.equal((await control.waitFor((m) => m.id === 'bad-karaoke')).type, 'error');
+
+  await setup.stop(first.app);
+  const disk = JSON.parse(await readFile(setup.settingsPath, 'utf8'));
+  assert.equal(disk.modules.lyrics.lyricStyle, 'apple');
+  assert.equal(disk.modules.lyrics.lyricAlign, 'center');
+  assert.equal(disk.modules.lyrics.lyricKaraoke, false);
 });
 
 test('manual confirmation, stepping, and clear produce complete display states', async (t) => {

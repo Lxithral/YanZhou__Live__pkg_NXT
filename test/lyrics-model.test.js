@@ -5,7 +5,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { openLyricLibrary } from '../server/lyrics-library.js';
 import { buildLyricDocument, documentEnd, extractLrcMeta, formatLrcDocument, parseLrc, timelineIndex, validateDocument } from '../public/js/lyrics/lyrics-model.js';
-import { clampLyricsBoxWidth, computeLyricsScrollOffset } from '../public/js/render/lyrics-renderer.js';
+import {
+  APPLE_BOARD_HEIGHT,
+  clampLyricsBoxWidth,
+  computeInterludeDots,
+  computeLyricsScrollOffset,
+  computeTokenProgress,
+  normalizeLyricAlign,
+  normalizeLyricStyle,
+} from '../public/js/render/lyrics-renderer.js';
 
 const BILINGUAL = [
   '[ti:Rolling in the Deep]',
@@ -166,6 +174,37 @@ test('lyrics fixed-width box clamps width cleanly and computes smooth horizontal
   assert.equal(computeLyricsScrollOffset({ overflow: 230, mode: 'manual', elapsedMs: 400 }), 0);
   const manMid = computeLyricsScrollOffset({ overflow: 230, mode: 'manual', elapsedMs: 1800 });
   assert.ok(manMid > 80 && manMid < 180, `expected manual scroll progress, got ${manMid}`);
+});
+
+test('Apple Music vertical lyrics helpers normalize style/align, compute capped karaoke progress, and drive interlude dots', () => {
+  assert.equal(normalizeLyricStyle('apple'), 'apple');
+  assert.equal(normalizeLyricStyle('bar'), 'bar');
+  assert.equal(normalizeLyricStyle('unknown'), 'bar');
+  assert.equal(normalizeLyricAlign('center'), 'center');
+  assert.equal(normalizeLyricAlign('right'), 'right');
+  assert.equal(normalizeLyricAlign('invalid'), 'left');
+  assert.ok(APPLE_BOARD_HEIGHT >= 480);
+
+  const tokens = [
+    { start: 1000, text: '感' },
+    { start: 1300, text: '受' },
+    { start: 1600, text: '星' },
+    { start: 1900, text: '海' },
+  ];
+  const mid = computeTokenProgress(tokens, 1450, 12000);
+  assert.equal(mid[0].progress, 1);
+  assert.ok(mid[1].progress > 0.45 && mid[1].progress < 0.55);
+  assert.ok(mid[1].lift < -1, `expected active syllable float, got ${mid[1].lift}`);
+  assert.equal(mid[2].progress, 0);
+  assert.ok(mid[3].end - 1900 <= 1800, `last token duration should be capped, got ${mid[3].end - 1900}`);
+  assert.equal(computeTokenProgress(tokens, 3800, 12000)[3].progress, 1);
+
+  assert.equal(computeInterludeDots(500, 0, 1500).visible, false);
+  const prelude = computeInterludeDots(6000, 0, 12000);
+  assert.equal(prelude.visible, true);
+  assert.equal(prelude.dots.length, 3);
+  assert.ok(prelude.dots[0].opacity > prelude.dots[2].opacity, 'earlier dot leads later dot');
+  assert.equal(computeInterludeDots(11900, 0, 12000).visible, false);
 });
 
 test('validateDocument rejects LRC syntax hazards and library normalizes edge spaces stably', async () => {

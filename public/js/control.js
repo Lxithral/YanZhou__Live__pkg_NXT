@@ -63,8 +63,8 @@ const ANIMATION_OPTIONS = [
   ['scale-in', '缩放'],
 ];
 const DEFAULT_ANIMATION = { enter: 'fade-up', exit: 'fade-down', duration: 600 };
-const GEOMETRY_KEYS = new Set(['x', 'y', 'scale', 'boxWidth']);
-const NO_CLAMP_KEYS = new Set(['x', 'y', 'scale', 'opacity', 'visible', 'autoHideAfterTear', 'autoLoadLyrics', 'animation', 'color', 'textColor', 'accentColor', 'queue', 'presets', 'speed', 'scrollMode']);
+const GEOMETRY_KEYS = new Set(['x', 'y', 'scale', 'boxWidth', 'lyricStyle']);
+const NO_CLAMP_KEYS = new Set(['x', 'y', 'scale', 'opacity', 'visible', 'autoHideAfterTear', 'autoLoadLyrics', 'animation', 'color', 'textColor', 'accentColor', 'queue', 'presets', 'speed', 'scrollMode', 'lyricAlign', 'lyricKaraoke']);
 
 const MODULES = {
   speech: {
@@ -170,6 +170,9 @@ const MODULES = {
     name: '歌词字幕',
     create: createLyricsRenderer,
     fields: [
+      { key: 'lyricStyle', id: 'lyricsStyle', kind: 'select', fallback: 'bar' },
+      { key: 'lyricAlign', id: 'lyricsAlign', kind: 'select', fallback: 'left' },
+      { key: 'lyricKaraoke', id: 'lyricsKaraoke', kind: 'boolean' },
       { key: 'accentColor', id: 'lyricsAccent', hexId: 'lyricsAccentHex', kind: 'color' },
       { key: 'textColor', id: 'lyricsTextColor', hexId: 'lyricsTextColorHex', kind: 'color' },
       { key: 'scale', id: 'lyricsScale', numberId: 'lyricsScaleNumber', kind: 'percent' },
@@ -242,7 +245,7 @@ const FALLBACK_SETTINGS = {
     logo: { visible: false, variant: 'rhythm', showMark: true, title: '', subtitle: '', textColor: '#F4F0E8', weight: 500, x: 112, y: 70, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
     hosts: { visible: false, label: '主持人', names: '', slotCount: 2, activeSlot: 0, displayMode: 'single', focusMode: 'equal', style: 'h', customColors: false, accentColor: '#71C4DE', textColor: '#2C2C2E', x: 96, y: 912, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
     program: { visible: false, autoHideAfterTear: false, autoLoadLyrics: true, label: '正在演出', current: '', nextLabel: '接下来', next: '', accentColor: '#A69AF5', textColor: '#F4F0E8', x: 1280, y: 770, scale: 1, opacity: 100, animation: { ...DEFAULT_ANIMATION } },
-    lyrics: { visible: false, accentColor: '#F4F0E8', textColor: '#F4F0E8', boxWidth: 1440, x: 240, y: 678, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
+    lyrics: { visible: false, lyricStyle: 'bar', lyricAlign: 'left', lyricKaraoke: true, accentColor: '#F4F0E8', textColor: '#F4F0E8', boxWidth: 1440, x: 240, y: 678, scale: 1, opacity: 100, animation: { enter: 'none', exit: 'none', duration: 200 } },
     ticker: { visible: false, scrollMode: 'scroll', label: '现场通知', text: '', speed: 90, boxWidth: 1728, presets: [], accentColor: '#772B2C', textColor: '#F4F0E8', x: 96, y: 984, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 400 } },
     scoreboard: { visible: false, viewMode: 'single', label: '现场得分', boardTitle: '实时得分榜', topCount: 5, entries: [], selectedId: null, awards: { title: '获奖名单', activeTierId: '', tiers: [], pool: [] }, x: 1360, y: 520, scale: 1, opacity: 100, animation: { enter: 'fade-up', exit: 'fade-down', duration: 500 } },
   },
@@ -279,9 +282,26 @@ let flushFrame = 0;
 let toastTimer;
 let previewZoom = 1;
 let activeModule = 'logo';
+function renderOptimisticHosts() {
+  if (!hasServerState) return;
+  const hosts = settings.modules.hosts;
+  previewRenderers.hosts.update(hosts);
+  const showing = moduleIsShowing('hosts');
+  const toggle = document.querySelector('[data-module-visibility="hosts"]');
+  document.querySelector('[data-module-button="hosts"]')?.classList.toggle('is-off', !showing);
+  toggle?.closest('.module-card')?.classList.toggle('is-live', showing);
+  if (activeModule === 'hosts') {
+    $('visibilityHint').textContent = showing ? '按退场动画隐藏' : hosts.visible ? '暂无上屏内容' : '按出场动画显示';
+    document.querySelector('.visibility-row')?.classList.toggle('is-live', showing);
+    updateSummary();
+    fitFocus();
+  }
+  avoidance.schedule();
+}
 const stageControls = bindStageControls({
   send: (message) => { if (ready && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message)); },
-  edit, toast,
+  edit, flush, toast,
+  onOptimisticChange: renderOptimisticHosts,
 });
 const tickerControls = bindTickerControls({ edit: (id, patch) => { edit(id, patch); flush(); }, toast });
 const scoreboardControls = bindScoreboardControls({
@@ -561,8 +581,10 @@ function createCaptionFloatDock({ onSelect }) {
       btn.disabled = !lastConnected;
     }
     dock.classList.toggle('is-suppressed', isSuppressed());
-    syncPosition();
-    syncPill(!isOpen && !changed);
+    if (isOpen) {
+      syncPosition();
+      syncPill(!changed);
+    }
   }
 
   requestAnimationFrame(() => syncPosition());
@@ -968,6 +990,9 @@ function renderControls() {
   for (const field of document.querySelectorAll('[data-school-logo]')) {
     field.hidden = settings.modules.logo.variant === 'rhythm';
   }
+  for (const field of document.querySelectorAll('[data-apple-lyrics]')) {
+    field.hidden = settings.modules.lyrics.lyricStyle !== 'apple';
+  }
   for (const moduleId of MODULE_ORDER) {
     const module = settings.modules[moduleId];
     for (const field of MODULES[moduleId].fields) {
@@ -992,7 +1017,8 @@ function renderControls() {
         const value = module[field.key] ?? field.fallback;
         for (const button of $(field.id).querySelectorAll('button')) {
           const checked = button.dataset.value === value;
-          button.setAttribute('aria-checked', String(checked));
+          const nextChecked = String(checked);
+          if (button.getAttribute('aria-checked') !== nextChecked) button.setAttribute('aria-checked', nextChecked);
           button.tabIndex = checked ? 0 : -1;
         }
         if (field.hintId) $(field.hintId).textContent = field.options.find(({ id }) => id === value)?.hint ?? '';
@@ -1008,7 +1034,7 @@ function renderControls() {
     setSelectValue(animation.exit, module.animation.exit);
     updateRange(animation.duration, module.animation.duration);
     setInput(animation.durationNumber, module.animation.duration);
-    updatePositionControls(moduleId);
+    if (moduleId === activeModule) updatePositionControls(moduleId);
     const toggle = document.querySelector(`[data-module-visibility="${moduleId}"]`);
     const showing = moduleIsShowing(moduleId);
     const toggleLabel = `${module.visible ? '隐藏' : '显示'}${MODULES[moduleId].name}`;
@@ -1701,7 +1727,6 @@ function render() {
   renderTicketControl();
   speechAsr.update(sharedAsr, ready);
   $('speech-clear').disabled = !ready;
-  captionFloatDock.update({ connected: ready, settings });
   updateCountdownStealthUI();
   for (const moduleId of MODULE_ORDER) previewRenderers[moduleId].update(settings.modules[moduleId]);
   const curtainState = getCurtainState();
@@ -1807,6 +1832,7 @@ function applyServerState(message) {
     if (sameValue(readValue(intent.module, intent.key), intent.value)) localIntent.delete(path);
     else writeValue(intent.module, intent.key, intent.value);
   }
+  stageControls.applyOptimistic(settings);
   revision = message.revision ?? revision;
   savedRevision = message.savedRevision ?? savedRevision;
   ready = true;

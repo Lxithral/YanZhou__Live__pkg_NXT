@@ -110,6 +110,7 @@ export function createHostsRenderer(container) {
   const ribbonFill = plate.querySelector('.solo-ribbon-fill');
   const ribbonInset = plate.querySelector('.solo-ribbon-inset');
   let lastRibbonWidth = 0;
+  let lastRibbonKey = '';
   let module;
   let lastSignature = '';
   let lastVisible = false;
@@ -159,6 +160,8 @@ export function createHostsRenderer(container) {
     }
 
     const total = Math.min(180, Math.max(95, Math.round(width * 0.24)));
+    const frag = document.createDocumentFragment();
+    const pendingDots = [];
     for (let i = 0; i < total; i += 1) {
       const dot = document.createElement('span');
       dot.className = 'solo-particle';
@@ -169,7 +172,11 @@ export function createHostsRenderer(container) {
       const dy = -12 - Math.random() * 48;
       const duration = 460 + Math.random() * 300;
       dot.style.cssText = `left:${progress * width}px;top:${cy}px;width:${size}px;height:${size}px;background:${i % 7 === 0 ? '#fbf0d6' : i % 3 === 0 ? '#b88a46' : '#e0b769'};opacity:0`;
-      group.append(dot);
+      frag.append(dot);
+      pendingDots.push({ dot, progress, dx, dy, duration });
+    }
+    group.append(frag);
+    for (const { dot, progress, dx, dy, duration } of pendingDots) {
       dot.animate([
         { transform: 'translate(0, 0) scale(.5)', opacity: 0 },
         { transform: `translate(${dx * .12}px, ${dy * .1}px) scale(1)`, opacity: .85, offset: .16 },
@@ -287,12 +294,18 @@ export function createHostsRenderer(container) {
       const scale = hosts.scale || 1;
       const symmetricWidth = Math.max(360, 1920 - 2 * x) / scale;
       layer.body.style.width = `${symmetricWidth}px`;
-      const ribbonWidth = plate.offsetWidth - 8;
-      if (ribbonWidth > 0 && ribbonWidth !== lastRibbonWidth) {
-        ribbon.setAttribute('viewBox', `0 0 ${ribbonWidth} 80`);
-        ribbonFill.setAttribute('d', `M18 1.5H${ribbonWidth - 18}L${ribbonWidth - 1.5} 18V62L${ribbonWidth - 18} 78.5H1.5Z`);
-        ribbonInset.setAttribute('d', `M22 4H${ribbonWidth - 20}L${ribbonWidth - 5} 18V62L${ribbonWidth - 20} 76H6`);
-        lastRibbonWidth = ribbonWidth;
+      const ribbonKey = `${rosterKey}|${useSpotlight}`;
+      if (shown && (ribbonKey !== lastRibbonKey || lastRibbonWidth === 0)) {
+        const ribbonWidth = plate.offsetWidth - 8;
+        if (ribbonWidth > 0) {
+          if (ribbonWidth !== lastRibbonWidth) {
+            ribbon.setAttribute('viewBox', `0 0 ${ribbonWidth} 80`);
+            ribbonFill.setAttribute('d', `M18 1.5H${ribbonWidth - 18}L${ribbonWidth - 1.5} 18V62L${ribbonWidth - 18} 78.5H1.5Z`);
+            ribbonInset.setAttribute('d', `M22 4H${ribbonWidth - 20}L${ribbonWidth - 5} 18V62L${ribbonWidth - 20} 76H6`);
+            lastRibbonWidth = ribbonWidth;
+          }
+          lastRibbonKey = ribbonKey;
+        }
       }
       layer.element.setAttribute(
         'aria-label',

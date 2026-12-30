@@ -2472,7 +2472,7 @@ input[type=checkbox] { width: 14px; height: 14px; margin: 0; accent-color: var(-
 [data-background=light] .safe-area { border-color: #20263078; }
 .preview-canvas .module-layer { cursor: grab; }
 .dragging .module-layer { cursor: grabbing; }
-.preview-canvas .module-layer.is-selected { outline: 3px solid #ffffffd9; outline-offset: 8px; border-radius: 2px; box-shadow: 0 0 0 11px #00000059; }
+.preview-canvas .module-layer.is-selected { z-index: 10; outline: 3px solid #ffffffd9; outline-offset: 8px; border-radius: 2px; box-shadow: 0 0 0 11px #00000059; }
 .preview-canvas .module-layer.is-selected.ticker-board { outline: none; box-shadow: none; }
 .preview-canvas .module-layer.is-selected.lyrics-board,
 .preview-canvas .module-layer.is-selected.speech-board {
@@ -3014,7 +3014,8 @@ body:has(.live-deck:not([hidden])) .toast { bottom: 82px; }
 .preview-canvas .lyrics-board[hidden] { pointer-events: none; }
 .preview-canvas .module-layer:not(.is-selected) { cursor: pointer; }
 .preview-canvas .speech-board { pointer-events: none; }
-.preview-canvas .speech-board[data-has-content=true] .speech-copy { pointer-events: auto; }
+.preview-canvas .speech-board.is-selected:not([hidden]),
+.preview-canvas .speech-board[data-has-content=true]:not([hidden]) .speech-copy { pointer-events: auto; }
 .preview-stage.is-locked .module-layer { cursor: default !important; }
 
 /* ─────────────── 人物与节目管理区（广播 Tally 语义：红=播出中 / 蓝=选中编辑） ─────────────── */
@@ -3245,6 +3246,7 @@ html.is-stage-dragging, html.is-stage-dragging * { user-select: none !important;
 .stage-quick-cell { transition: background-color 140ms ease, box-shadow 140ms ease, color 140ms ease; }
 .stage-management.is-pending button { pointer-events: none; }
 .stage-management.is-pending button.stage-nav-button,
+[data-management=hosts].is-pending button.stage-slot-check,
 [data-management=program].is-pending button.stage-quick-cell { pointer-events: auto; }
 .stage-management.is-pending { cursor: progress; }
 

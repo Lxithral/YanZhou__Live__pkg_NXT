@@ -180,6 +180,9 @@ const FIELD_RULES = {
   focusMode: { kind: 'choice', values: ['equal', 'spotlight'], label: '多人聚焦模式' },
   stretch: { kind: 'stretch', label: '倒计时暗延状态' },
   scrollMode: { kind: 'choice', values: ['scroll', 'static'], label: '公告模式' },
+  lyricStyle: { kind: 'choice', values: ['bar', 'apple'], label: '歌词样式' },
+  lyricAlign: { kind: 'choice', values: ['left', 'center', 'right'], label: '歌词对齐' },
+  lyricKaraoke: { kind: 'boolean', label: '逐字显示' },
   text: { kind: 'text', max: 1000, label: '公告内容' },
   speed: { kind: 'number', min: 30, max: 240, label: '滚动速度' },
   boxWidth: { kind: 'number', min: 480, max: 1920, label: '框体宽度' },
@@ -194,7 +197,7 @@ const OPTIONAL_DEFAULTS = {
   hosts: { style: 'h', customColors: false, activeSlot: 0, displayMode: 'auto', focusMode: 'equal' },
   program: { autoHideAfterTear: false, autoLoadLyrics: true },
   eventMark: { showMark: true, label: '烟洲中学', title: '第四届歌手大赛', textColor: '#F5E2BC' },
-  lyrics: { boxWidth: 1440 },
+  lyrics: { lyricStyle: 'bar', lyricAlign: 'left', lyricKaraoke: true, boxWidth: 1440 },
   speech: { boxWidth: 1440 },
   countdown: { stretch: null },
   ticker: { scrollMode: 'scroll', label: '现场通知', text: '', speed: 90, boxWidth: 1728, presets: [], accentColor: '#772B2C', textColor: '#F4F0E8' },
@@ -205,7 +208,7 @@ const MODULE_FIELDS = {
   logo: ['visible', 'variant', 'showMark', 'title', 'subtitle', 'textColor', 'weight', 'x', 'y', 'scale', 'opacity'],
   hosts: ['visible', 'label', 'names', 'slotCount', 'activeSlot', 'displayMode', 'focusMode', 'style', 'customColors', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
   program: ['visible', 'autoHideAfterTear', 'autoLoadLyrics', 'label', 'current', 'nextLabel', 'next', 'queue', 'accentColor', 'textColor', 'x', 'y', 'scale', 'opacity'],
-  lyrics: ['visible', 'accentColor', 'textColor', 'boxWidth', 'x', 'y', 'scale', 'opacity'],
+  lyrics: ['visible', 'lyricStyle', 'lyricAlign', 'lyricKaraoke', 'accentColor', 'textColor', 'boxWidth', 'x', 'y', 'scale', 'opacity'],
   speech: ['visible', 'textColor', 'boxWidth', 'x', 'y', 'scale', 'opacity'],
   eventMark: ['visible', 'showMark', 'label', 'title', 'textColor', 'x', 'y', 'scale', 'opacity'],
   countdown: ['visible', 'label', 'target', 'stretch', 'textColor', 'x', 'y', 'scale', 'opacity'],
@@ -268,7 +271,7 @@ export const DEFAULT_SETTINGS = {
       animation: clone(DEFAULT_ANIMATION),
     },
     lyrics: {
-      visible: true, accentColor: '#F4F0E8', textColor: '#F4F0E8', boxWidth: 1440,
+      visible: true, lyricStyle: 'bar', lyricAlign: 'left', lyricKaraoke: true, accentColor: '#F4F0E8', textColor: '#F4F0E8', boxWidth: 1440,
       x: 240, y: 678, scale: 1, opacity: 100,
       animation: { enter: 'none', exit: 'none', duration: 200 },
       ...clone(DEFAULT_LYRICS),
@@ -1759,6 +1762,20 @@ export async function createPackagingServer({
         if (['hosts:manage', 'program:manage'].includes(message.type)) {
           if (Object.keys(message).some((key) => !['type', 'id', 'payload'].includes(key))) throw new Error('管理消息包含未知字段。');
           const kind = message.type.split(':')[0];
+          // 主持人槽位上下屏（在屏开关）属于高频直播播控动作：校验后立即内存生效并广播，走防抖落盘，避免每次点击被磁盘 fsync 阻塞。
+          if (kind === 'hosts' && isObject(message.payload) && message.payload.action === 'slot') {
+            const next = applyManagement(settings.modules.hosts, 'hosts', message.payload);
+            if (JSON.stringify(next) !== JSON.stringify(settings.modules.hosts)) {
+              const candidateModules = { ...settings.modules, hosts: next };
+              trackShown(settings.modules, candidateModules);
+              settings = { ...settings, modules: candidateModules };
+              revision += 1;
+              broadcast({ ...getWireState(), id });
+              scheduleSave();
+            }
+            send(client, { type: 'management:result', id });
+            return;
+          }
           const previousSelectedId = kind === 'program' ? settings.modules.program.selectedId : null;
           const task = writeQueue.catch(() => {}).then(async () => {
             const next = applyManagement(settings.modules[kind], kind, message.payload);
